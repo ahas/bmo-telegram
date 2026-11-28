@@ -1,33 +1,48 @@
-# Reading one chat's recent messages
+# bmo/telegram_messages
 
-Use `telegram_messages` when the owner asks what one chat or person said recently and that chat is not a room
-of the provider's. Name the chat by its number, or by the name or handle the owner's account shows it by.
+Reads one chat's recent messages through the owner's account. It sends nothing into the chat and makes no room.
+Only a turn of the owner's may call it.
 
-Where a name could mean several chats or contacts, the answer lists the candidates with their numbers, names
-and kinds. Ask the owner which one is meant, then call again with that number.
-
-Arguments:
+## Arguments
 
 - `chat` (required): the chat's number, or the name or handle the owner's account shows it by.
-- `max` (optional): how many messages at most, newest first. Fifty where absent, two hundred the most.
-- `since` (optional): only messages sent at or after this moment, in epoch milliseconds.
+- `max`: how many messages at most, 1 to 200; default: 50.
+- `since`: only messages sent at or after this moment, in epoch milliseconds; default: no bound.
 
-The answer is newest first. Each line carries the moment in epoch milliseconds, the sender's name and number,
-and the words as they are; a picture, file, sound or other non-text line carries its kind's placeholder. A chat
-the owner's account cannot resolve is refused with the reason.
+```
+bmo use bmo/telegram_messages --json '{"chat": "<name or number>"}'
+bmo use bmo/telegram_messages --json '{"chat": "<number>", "max": 20, "since": <epoch ms>}'
+```
 
-The call is read-only and stands on the owner's word alone. It sends nothing into any chat and makes no room. A
-call outside the owner's turn is refused.
+## Answer
+
+Text. A read opens with `<n> messages, newest first:`, then one line per message:
+`<sentAt epoch ms> <sender name> (<sender number>): <words>`. A picture, file, sound or other non-text message
+shows its kind's placeholder in place of words.
+
+When the name could mean several chats or contacts, the answer is
+`no chat is read from that name alone; pick one by its number:` and one line per candidate,
+`<number> <name> (<kind>)`. Ask the owner which one, then call again with that number as `chat`.
+
+## Refusals
+
+An answer with `isError: true` is a refusal; its text says why.
+
+| Refusal | What to do |
+|---|---|
+| `Reading a chat is the owner's word alone: ...` | Only the owner's turn may read a chat; tell the person you cannot. |
+| `chat is required` / `the arguments of telegram_messages do not read` | Pass `chat`, and `max` 1 to 200. |
+| `the provider refused the read (<status>): <why>` | Act on the why: a chat the account cannot resolve needs another name or number. |
+| `the provider's token is not named ...` / `could not be called` / `did not answer` | The Telegram service is down or not deployed; tell the owner and stop. |
 
 ## Setting Telegram up
 
-- **Telegram needs two accounts in the service's settings.** The bot token speaks the answers under the bot's
-  name. A reading user account, its API id and hash from my.telegram.org and a session from the service's
-  sign-in, reads and lists the rooms. Without the reading account the room list stays empty.
-- **A bot in a group that sees only commands, mentions and replies has its privacy mode on.** Turn it off in
-  BotFather (`/setprivacy`, then Disable), then remove the bot from the group and invite it again so it takes
-  effect.
-- **A group room needs no new room mode to be answered.** Name the group's supervisors on the room (the
-  console's room settings, or the receiver's `PUT /rooms/{roomId}/supervisors`), or let the owner's allow command
-  put it on the listen list. Avatar mode answers as the owner's own account, not the bot. In a group a message
-  wakes the supervisor only by its name, a reply to its message, or the open window.
+- The service needs two accounts in its settings: the bot token, which speaks under the bot's name, and a reading
+  user account (API id and hash from my.telegram.org, and a session from the service's sign-in), which reads and
+  lists the rooms. Without the reading account the room list is empty.
+- A bot in a group that sees only commands, mentions and replies has privacy mode on: in BotFather send
+  `/setprivacy`, choose Disable, then remove the bot from the group and invite it again.
+- A group room needs no new room mode: name its supervisors on the room (the console's room settings, or the
+  receiver's `PUT /rooms/{roomId}/supervisors`), or let the owner's allow command add it to the listen list.
+  Avatar mode answers as the owner's own account, not the bot. In a group a message wakes the supervisor only by
+  its name, a reply to its message, or the open window.
