@@ -24,6 +24,9 @@ When the name could mean several chats or contacts, the answer is
 `no chat is read from that name alone; pick one by its number:` and one line per candidate,
 `<number> <name> (<kind>)`. Ask the owner which one, then call again with that number as `chat`.
 
+When the name matches no chat or contact, the answer is `no chat or contact is named`. Ask the owner for the
+chat's number or the exact name the account shows, then call again.
+
 ## Refusals
 
 An answer with `isError: true` is a refusal; its text says why.
@@ -33,7 +36,8 @@ An answer with `isError: true` is a refusal; its text says why.
 | `Reading a chat is the owner's word alone: ...` | Only the owner's turn may read a chat; tell the person you cannot. |
 | `chat is required` / `the arguments of telegram_messages do not read` | Pass `chat`, and `max` 1 to 200. |
 | `the provider refused the read (<status>): <why>` | Act on the why: a chat the account cannot resolve needs another name or number. |
-| `the provider's token is not named ...` / `could not be called` / `did not answer` | The Telegram service is down or not deployed; tell the owner and stop. |
+| `the provider's token is not named ...` / `could not be called` / `did not answer` / `the provider's address does not read: ...` | The Telegram service is down or not deployed; tell the owner and stop. |
+| `the provider answered unreadably: ...` / `the provider answered no messages` / `the provider answered no candidates` | The service answered in a shape this tool does not read. Call once more; if it fails again, tell the owner and stop. |
 
 ## Setting Telegram up
 
