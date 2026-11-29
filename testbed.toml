@@ -99,6 +99,13 @@ brain="$HOME/.local/share/bmo-brain/deploy/bin/bmo-brain"
 "$brain" holder withdraw telegram
 '''
 
+# The reader's packages, laid on the building machine from the lock and copied into the release, where its unit
+# runs it.
+[[build.step]]
+id = "reader-packages"
+dir = "reader"
+command = "bun install --frozen-lockfile --production && release=\"$(git rev-parse --show-toplevel)/../deploy-releases/$(git rev-parse HEAD | cut -c1-12)/reader\" && mkdir -p \"$release\" && rm -rf \"$release/node_modules\" && cp -r node_modules \"$release/\""
+
 # The release a person's machine runs, packed as an artifact (bmo-testbed's docs/artifacts.md): the binaries, the
 # reader with its packages, the placed tool and the brain holder, with Bun to run the reader.
 [artifact]
