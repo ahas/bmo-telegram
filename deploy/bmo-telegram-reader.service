@@ -8,7 +8,9 @@ Description=bmo-telegram: the owner's account reader
 Type=simple
 WorkingDirectory=%h/.local/share/bmo-telegram/deploy
 EnvironmentFile=-%h/.local/share/bmo-telegram/deploy/telegram.env
-ExecStart=%h/.bun/bin/bun reader/src/main.ts
+# Bun is the one the release carries where it carries one (an artifact's runtime/bun), else the account's own.
+ExecStart=/bin/sh -c 'exec bun reader/src/main.ts'
+Environment=PATH=%h/.local/share/bmo-telegram/deploy/runtime/bun:%h/.bun/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 Restart=always
 RestartSec=2
 # A stop signals the reader, which lets go of the account and the session lock and ends; the stop waits for it.

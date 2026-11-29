@@ -98,3 +98,10 @@ brain="$HOME/.local/share/bmo-brain/deploy/bin/bmo-brain"
 [ -x "$brain" ] || exit 0
 "$brain" holder withdraw telegram
 '''
+
+# The release a person's machine runs, packed as an artifact (bmo-testbed's docs/artifacts.md): the binaries, the
+# reader with its packages, the placed tool and the brain holder, with Bun to run the reader.
+[artifact]
+keep = ["reader"]
+drop = ["reader/tests"]
+runtimes = ["bun"]
