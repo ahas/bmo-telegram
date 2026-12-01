@@ -12,6 +12,7 @@ mod file_sends;
 mod gathering;
 mod lines;
 mod owner;
+mod people;
 mod picture_sends;
 mod policy;
 mod reading;

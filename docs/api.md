@@ -44,10 +44,9 @@ the reader」).
 A send is one `kind` and its `fields`, with an optional `mode`, `speaker`, `tag`, `prefix`,
 `replyToMessageId` and `accountId`. A refused send is a non-2xx answer in the error shape.
 
-The provider holds the owner's account alone and attaches no person's own messenger account, so a send, a
-start or a listing of contacts that carries a person's messenger account (`messengerAccount`, bmo-chat's
-`docs/contract.md`, "The account a call is for") is refused `platform` by bmo-chat before the provider is asked; a
-call that carries none is taken as for the owner's account, as every call is.
+A send, a start or a listing of contacts that carries a person's messenger account (`messengerAccount`, bmo-chat's
+`docs/contract.md`, "The account a call is for") acts in that person's account, on the node it names, and in no
+other (`docs/people.md`); one that carries none is the owner's account's, whatever `accountId` it names.
 
 ## Files
 

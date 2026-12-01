@@ -7,14 +7,11 @@
 [telegram]
 # What the platform is called where a person reads it.
 label = "Telegram"
-# The app registration the owner's account reads through (MTProto), declared so a person is told of it before their
-# account reads (docs/telegram.md, 「The app registration」): where it is made, and the values it gives, which the
-# reader takes as BMO_TG_API_ID and BMO_TG_API_HASH.
-registration_url = "https://my.telegram.org"
-registration_fields = ["api_id", "api_hash"]
 # What the provider can do. Fetching a picture on demand, avatars, history, the list of rooms, the contacts,
 # starting a conversation, and hearing who is typing and who is online are the owner's account's, and stop
-# being true where that mode is not active; a room's members the bot account tells on its own.
+# being true where that mode is not active, but for the contacts and starting a conversation, which a person's
+# own account does too while the road to people's nodes stands (docs/people.md); a room's members the bot account
+# tells on its own.
 can = ["text", "photo", "album", "document", "audio", "voice", "sticker", "reaction", "pin", "typing", "edit", "delete", "replyTo", "fetchMedia", "avatars", "history", "roomList", "contactList", "memberList", "startChat", "startGroup", "peopleTyping", "presence"]
 # The modes an answer cannot be pinned to a message of: what the owner's account read, the bot did not see.
 # How Telegram describes a message not there to act on — deleted, never sent, or past the time it could be
@@ -25,6 +22,40 @@ unchanged_description = "message is not modified"
 # How Telegram describes a voice's caption it will not take — markup it cannot read, or one too long — read
 # without regard to case; the voice then goes again with its reading as messages under it.
 caption_refused_descriptions = ["parse entities", "caption.*too long"]
+
+# A person's own account, reached on their node (docs/people.md).
+[people]
+# The secret in a person's own secret space their account signs in with, and the fields the console asks of them.
+sign_in_secret = "telegram-sign-in"
+sign_in_fields = ["phone", "code", "password"]
+# The command that tells the shell a node's host takes a command in, run once for a node in no shell named.
+shell_probe = "echo telegram"
+# The program's executable on a node of each system, as the release keeps it under person/ and as it is laid in its
+# folder on the node.
+program_powershell = "bmo-telegram-person-windows-x64.exe"
+program_linux = "bmo-telegram-person-linux-x64"
+placed_powershell = "bmo-telegram-person.exe"
+placed_linux = "bmo-telegram-person"
+# The command that makes the program's folder for {account} and ends with one line: the folder, a tab, and the
+# SHA-256 of the program there in lowercase hex, or `-` where it holds none.
+place_powershell = "$f = Join-Path $env:LOCALAPPDATA 'bmo-telegram\\{account}'; New-Item -ItemType Directory -Force -Path $f | Out-Null; $p = Join-Path $f 'bmo-telegram-person.exe'; $h = if (Test-Path $p) { (Get-FileHash -Algorithm SHA256 -Path $p).Hash.ToLower() } else { '-' }; Write-Output \"$f`t$h\""
+place_linux = "f=\"$HOME/.local/share/bmo-telegram/{account}\"; mkdir -p \"$f\"; p=\"$f/bmo-telegram-person\"; if [ -f \"$p\" ]; then h=$(sha256sum \"$p\" | cut -d' ' -f1); else h=-; fi; printf '%s\\t%s\\n' \"$f\" \"$h\""
+# The command that runs the program at {program}, quoted for the shell.
+run_powershell = "& {program}"
+run_linux = "chmod +x {program} && {program}"
+# The reasons a call for a person's account is refused with, each the detail of a `platform` refusal.
+own_way = "Telegram reads a person's account through a node of theirs alone; set the messenger account to a node."
+no_node = "The person's messenger account names no node to connect from."
+verb = "A person's own account sends only words, not {verb}."
+code_sent = "Telegram sent a login code to the person's Telegram app; type it into the code field of their Telegram messenger account, and the next call signs the account in."
+code_wrong = "Telegram called the login code wrong; type the code Telegram sent into the code field of the Telegram messenger account."
+password_needed = "The Telegram account asks for its two-step password; type it into the password field of the Telegram messenger account."
+password_wrong = "Telegram called the two-step password wrong; type the account's two-step password into the password field of the Telegram messenger account."
+sign_in_missing = "The Telegram messenger account holds no {field}; type it into its {field} field."
+signed_out = "Telegram no longer authorizes the session on the node ({why}); the next call asks for a login code again."
+flood = "Telegram asks the person's account to wait {seconds} seconds before it acts again."
+unreachable = "The person's account holds no message under the number the reply names."
+not_theirs = "This room is another account's own one-to-one, so a person's account does not send into it."
 
 # The provider's own reasons, each the detail of a `platform` refusal.
 [refusals]

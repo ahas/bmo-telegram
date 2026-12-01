@@ -106,9 +106,17 @@ id = "reader-packages"
 dir = "reader"
 command = "bun install --frozen-lockfile --production && release=\"$(git rev-parse --show-toplevel)/../deploy-releases/$(git rev-parse HEAD | cut -c1-12)/reader\" && mkdir -p \"$release\" && rm -rf \"$release/node_modules\" && cp -r node_modules \"$release/\""
 
+# The person's program (docs/people.md, 「The program on the node」), compiled on the building machine from the reader's
+# packages into one executable for each system a node runs, kept in the release's person/, which the service lays on
+# a person's node.
+[[build.step]]
+id = "person-programs"
+dir = "reader"
+command = "release=\"$(git rev-parse --show-toplevel)/../deploy-releases/$(git rev-parse HEAD | cut -c1-12)/person\" && mkdir -p \"$release\" && bun build --compile --target=bun-windows-x64 src/person/main.ts --outfile \"$release/bmo-telegram-person-windows-x64.exe\" && bun build --compile --target=bun-linux-x64 src/person/main.ts --outfile \"$release/bmo-telegram-person-linux-x64\""
+
 # The release a person's machine runs, packed as an artifact (bmo-testbed's docs/artifacts.md): the binaries, the
 # reader with its packages, the placed tool and the brain holder, with Bun to run the reader.
 [artifact]
-keep = ["reader"]
+keep = ["reader", "person"]
 drop = ["reader/tests"]
 runtimes = ["bun"]

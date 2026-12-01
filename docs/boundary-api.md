@@ -105,6 +105,22 @@ as listened, a room it answers 404 for is not listened to, and a `GET /rooms` th
 down, which `GET /status` says under `history`. Word of changed pictures that does not go stands that part down
 the same way, while the pictures stay current.
 
+## Calls made on the node service
+
+A call that acts in a person's own account runs on the node their messenger account names (`docs/people.md`),
+through the node service at `BMO_TELEGRAM_NODE_URL`, as a caller of its own with the token
+`BMO_TELEGRAM_NODE_TOKEN_FILE` holds, each for the person's account written out as `account` (the node service's
+`docs/api.md`, 「Runs」 and 「File transfer」).
+
+| Route | What it carries |
+|---|---|
+| `POST /nodes/{nodeName}/runs` | one command for the person's account: once for a node, one that tells the shell the node's host takes a command in; for each call, one in that shell that tells the program's folder and the SHA-256 of the program there, then the program's run, its act and sign-in in its environment |
+| `POST /nodes/{nodeName}/file` | the program's executable laid into its folder, where the node holds none or another than the one the release carries |
+| `GET /nodes/{nodeName}/file` | the program's `answer.json`, read back where a run's output was cut short |
+
+A refusal of the node service, `forbidden` for a node that does not name this provider among its callers or is not
+the person's, `not-a-hub-node` and `upstream-failed`, fails the call with the node service's own error.
+
 ## The seam between the service and the reader
 
 Both processes listen on the loopback only. Every seam route takes the service's token as its bearer and
@@ -199,8 +215,8 @@ credentials have always been named:
 | `BMO_TELEGRAM_SUPERVISOR_BOTS` | service | a file of one line a supervisor, its name, `=`, and its own bot's token or the name of a file holding it (`docs/telegram.md`, 「A bot for each supervisor」); none where unset |
 | `BMO_OWNER_ID` | both | the owner's Telegram number, which is also the number of the owner's one-to-one with the bot; required |
 | `BMO_TELEGRAM_API` | service | the Bot API's base address; `https://api.telegram.org` where unset |
-| `BMO_TG_API_ID` | reader | the owner's application id for MTProto |
-| `BMO_TG_API_HASH` | reader | the owner's application hash for MTProto |
+| `BMO_TG_API_ID` | both | the deployment's application id for MTProto, which the reader and every person's program connect through (`docs/telegram.md`, 「The app registration」) |
+| `BMO_TG_API_HASH` | both | the deployment's application hash for MTProto, as the id |
 | `BMO_TG_SESSION` | reader | the owner's session, as the login script writes it; the reader mode is inactive until all three are set |
 
 This provider's own:
@@ -216,6 +232,10 @@ This provider's own:
 | `BMO_TELEGRAM_DATA` | both | the provider's own data folder, inside no checkout; required. It holds the profile pictures and their record, the history walk's progress, the rooms and senders seen, each room's own senders, and the people who wrote to the bot privately, the id each picture and file the bot account handed over crossed with, the ledger of whose numbering each line of a room numbered per account stands under (`docs/telegram.md`, 「The owner's voice」), the lock that keeps the owner's session to one process, and the `spool/` folder each file of a multipart send stands in as it arrives and each file gathered past the Bot API's ceiling stands in until the receiving side took it |
 | `BMO_TELEGRAM_PICTURE_ROOT` | service | the folder a picture or an album item named by a file path may be read from; where unset, only a web address or an inline file is sent |
 | `BMO_TELEGRAM_STICKER_SET` | service | the Telegram sticker set a `sticker` send picks from by its emoji; where unset, a sticker send naming an emoji is refused saying no set is configured |
+| `BMO_TELEGRAM_NODE_URL` | service | the node service's base address, where a person's calls run on their node (`docs/people.md`); the road to people's nodes stands down while it, `BMO_TELEGRAM_NODE_TOKEN_FILE`, `BMO_TELEGRAM_PEOPLE_SECRETS` or the application id and hash is unset, and a call for a person's account fails saying which |
+| `BMO_TELEGRAM_NODE_TOKEN_FILE` | service | the file holding the caller token the node service's configuration keeps for this provider, read for each call; the nodes a person's calls run on name this provider among their callers |
+| `BMO_TELEGRAM_PEOPLE_SECRETS` | service | the folder every person's own secret space stands in, the data root's `env/users`, where a person's `telegram-sign-in` is read for each call (`docs/people.md`, 「Signing a person in」) |
+| `BMO_TELEGRAM_PERSON_PROGRAMS` | service | the folder the person's program is kept in, one executable for each system; the release's `person/` where unset |
 
 ## Statements about siblings
 

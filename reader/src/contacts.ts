@@ -68,8 +68,8 @@ export function accountContacts(entries: readonly ContactEntry[], rooms: readonl
     });
 }
 
-// The users of the account's contact list, each with the user Telegram gave, to bring into a group.
-async function contactUsers(client: TelegramClient): Promise<Api.User[]> {
+/** The users of the account's contact list, each with the user Telegram gave, to bring into a group. */
+export async function contactUsers(client: TelegramClient): Promise<Api.User[]> {
   const Api = mtproto().Api;
   const listed = await client.invoke(new Api.contacts.GetContacts({ hash: bigInt(0) }));
 
@@ -78,7 +78,8 @@ async function contactUsers(client: TelegramClient): Promise<Api.User[]> {
   return listed.users.filter((user): user is Api.User => user instanceof Api.User);
 }
 
-function entryOf(user: Api.User): ContactEntry {
+/** A user of the contact list as the account's entry for it. */
+export function entryOf(user: Api.User): ContactEntry {
   return {
     id: Number(user.id.toString()),
     firstName: user.firstName ?? null,

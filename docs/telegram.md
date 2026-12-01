@@ -2,7 +2,7 @@
 
 What this provider is to the receiver: what it declares, how it reads a room, what each send does, and the
 dialect its rooms read. Its routes and configuration are `docs/boundary-api.md`; the owner's account is
-`docs/reader.md`.
+`docs/reader.md`, and every other person's own account, reached on their own node, is `docs/people.md`.
 
 ## The declaration
 
@@ -17,6 +17,12 @@ dialect its rooms read. Its routes and configuration are `docs/boundary-api.md`;
 | `shows` | null |
 | `numbering` | `native` for rooms, people and messages: Telegram's own numbers, used as they are |
 | `speakers` | true where a supervisor has a bot of its own (「A bot for each supervisor」), false otherwise: a send naming no speaker goes out as the bot account, or in the owner's account in the owner's voice or the avatar's |
+| `accountWays` | `node`: a person's account is read through a node of theirs alone (`docs/people.md`) |
+| `signIn` | the secret `telegram-sign-in` with the fields `phone`, `code` and `password` (`docs/people.md`, 「Signing a person in」) |
+| `registration` | left out: a person's account signs in through the deployment's app registration (「The app registration」) |
+
+The provider attaches people's accounts: a call that carries a person's messenger account acts in that account,
+on the node it names (`docs/people.md`).
 
 ### Modes
 
@@ -45,11 +51,13 @@ dialect its rooms read. Its routes and configuration are `docs/boundary-api.md`;
 All twelve send verbs, and `replyTo`, `fetchMedia`, `avatars`, `history`, `roomList`, `contactList`,
 `memberList`, `startChat`, `startGroup`, `peopleTyping` and `presence`. All but the send verbs, `replyTo` and
 `memberList` are the owner's account's: each is declared only while the reader mode is active, and `history` and
-`avatars` only while their part stands (`GET /status`). `memberList` is declared always, since the bot account
-tells a room's members on its own (「The members of a room」). The rooms `roomList` lists are the bot's and the owner's
-account's (「The rooms」); the contacts and the conversations started are the owner's account's alone
-(「Contacts and starting a conversation」); who is writing and who is reachable are heard by the owner's
-account alone (「Typing and presence」).
+`avatars` only while their part stands (`GET /status`). `contactList`, `startChat` and `startGroup` are also a
+person's account's, and are declared besides while the road to people's nodes stands configured
+(`docs/people.md`). `memberList` is declared always, since the bot account tells a room's members on its own
+(「The members of a room」). The rooms `roomList` lists are the bot's and the owner's account's (「The rooms」); the
+contacts and the conversations started are the account's the call is for (「Contacts and starting a
+conversation」); who is writing and who is reachable are heard by the owner's account alone (「Typing and
+presence」).
 
 ### The rooms
 
@@ -128,6 +136,8 @@ sender number their messages carry, since the provider numbers people as Telegra
 
 ### Contacts and starting a conversation
 
+- **A listing or a start that carries a person's messenger account is that person's account's,** run on their
+  node (`docs/people.md`); what follows is the owner's account's, for a call that carries none.
 - **The contacts are the owner's account's,** its Telegram contact list as the reader reads it
   (`docs/reader.md`, 「Contacts and starting a conversation」): each under the person's own number, with the
   name the account shows, `bot` for a bot account and `person` for any other, and as `roomId` the one-to-one the
@@ -144,19 +154,21 @@ sender number their messages carry, since the provider numbers people as Telegra
   asked as its members; its people see it made. It is a room of the bot's where a contact brought in is the bot,
   and read-only otherwise.
 - **A start naming a number that is not a contact** of the account is answered `not-found`, and one Telegram
-  refuses is refused `platform` with Telegram's own description. While the reader mode is not active neither
-  capability is declared, so bmo-chat refuses the start before the provider is asked.
+  refuses is refused `platform` with Telegram's own description. A start for the owner's account while the reader
+  mode is not active is refused `platform` with the mode's reason, and while neither the reader mode is active nor
+  the road to people's nodes stands configured neither capability is declared, so bmo-chat refuses the start before
+  the provider is asked.
 - **A room of a contact is known before its first message:** `GET /rooms/{roomId}` answers the one-to-one with a
   contact of the account read-only, where neither the bot nor the account's dialog list has it yet.
 
 
 ## The app registration
 
-- **The owner's account reads through an app registered with Telegram.** The reader speaks MTProto, which takes an
-  application's id and hash, `BMO_TG_API_ID` and `BMO_TG_API_HASH` (`docs/boundary-api.md`, 「Configuration」), made at
-  https://my.telegram.org. The provider declares that registration, its address and the two values it gives, as
-  its declaration's `registration` (bmo-chat's `docs/contract.md`), so a person setting their Telegram account is told
-  of it first (`policy/telegram.toml`, `registration_url` and `registration_fields`).
+- **Every account reads through the deployment's app registered with Telegram.** MTProto takes an application's id
+  and hash, `BMO_TG_API_ID` and `BMO_TG_API_HASH` (`docs/boundary-api.md`, 「Configuration」), made once at
+  https://my.telegram.org. The reader connects the owner's account through it, and a person's program on their
+  node connects theirs through it too (`docs/people.md`, 「The program on the node」), so the provider declares no
+  `registration` and no person registers an app of their own.
 
 ## Reading a room
 

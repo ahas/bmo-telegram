@@ -4,6 +4,9 @@ The reader is the bun process in `reader/` that holds the owner's own Telegram a
 calls it but the service, over its seam (`docs/boundary-api.md`, 「The seam between the service and the
 reader」), and it reaches nothing but the service and Telegram.
 
+The same package holds the person's program, `src/person/`, which is no part of the reader: it is built into an
+executable of its own that a person's node runs for each call in that person's own account (`docs/people.md`).
+
 ## What it is for
 
 - **The other bots' words.** The Bot API never shows a bot what another bot says. The reader reads every new

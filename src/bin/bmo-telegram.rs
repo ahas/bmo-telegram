@@ -11,6 +11,8 @@ use bmo_chat::{ChatProvider, ChatReceiver, ChatReceiverLink};
 use bmo_telegram::config::Config;
 use bmo_telegram::file_ids::FileIds;
 use bmo_telegram::lines::Lines;
+use bmo_telegram::people::People;
+use bmo_telegram::person_rooms::PersonRooms;
 use bmo_telegram::provider::TelegramProvider;
 use bmo_telegram::reader::ReaderClient;
 use bmo_telegram::routes::{keep_reader_current, service};
@@ -19,6 +21,13 @@ use bmo_telegram::seen::Seen;
 use bmo_telegram::send::Sending;
 use bmo_telegram::telegram::Telegram;
 use bmo_telegram::wire::Wire;
+
+// The release this binary runs from, the folder above its `bin/`, where the person's programs stand under `person/`.
+fn release() -> Option<std::path::PathBuf> {
+  let binary = std::env::current_exe().ok()?;
+
+  binary.parent()?.parent().map(std::path::Path::to_path_buf)
+}
 
 #[derive(Parser)]
 #[command(
@@ -106,7 +115,11 @@ async fn serve() -> Result<(), String> {
       standing.clone(),
       config.data.join("avatars"),
     )
-    .with_supervisor_bots(&config.api, &config.supervisor_bots, &config.data),
+    .with_supervisor_bots(&config.api, &config.supervisor_bots, &config.data)
+    .with_people(
+      Arc::new(People::from_environment(release())),
+      Arc::new(PersonRooms::kept_in(config.data.join("person-rooms.jsonl"))),
+    ),
   );
   // The link reads the provider's declaration at each typing mark and presence change, and drops one whose
   // capability the provider does not declare now.

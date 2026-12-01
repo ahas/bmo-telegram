@@ -3,7 +3,7 @@
 
 use bmo_chat::{ChatCapability, ChatRefusal, MissedPictureReason};
 use bmo_telegram::policy::{
-  Gathering, Kinds, Owner, POLICY, Pictures, Platform, Policy, Refusals, Typing, fill,
+  Gathering, Kinds, Owner, POLICY, People, Pictures, Platform, Policy, Refusals, Typing, fill,
 };
 use strum::VariantArray;
 
@@ -11,6 +11,7 @@ use strum::VariantArray;
 fn every_key_of_the_file_is_read_and_none_is_empty() {
   let Policy {
     telegram,
+    people,
     refusals,
     pictures,
     owner,
@@ -20,13 +21,36 @@ fn every_key_of_the_file_is_read_and_none_is_empty() {
   } = &*POLICY;
   let Platform {
     label,
-    registration_url,
-    registration_fields,
     can,
     gone_descriptions,
     unchanged_description,
     caption_refused_descriptions,
   } = telegram;
+  let People {
+    sign_in_secret,
+    sign_in_fields,
+    shell_probe,
+    program_powershell,
+    program_linux,
+    placed_powershell,
+    placed_linux,
+    place_powershell,
+    place_linux,
+    run_powershell,
+    run_linux,
+    own_way,
+    no_node,
+    verb,
+    code_sent,
+    code_wrong,
+    password_needed,
+    password_wrong,
+    sign_in_missing,
+    signed_out,
+    flood,
+    unreachable,
+    not_theirs,
+  } = people;
   let Refusals {
     message_gone,
     sticker_missing,
@@ -106,6 +130,28 @@ fn every_key_of_the_file_is_read_and_none_is_empty() {
   } = kinds;
   let lines = [
     label,
+    sign_in_secret,
+    shell_probe,
+    program_powershell,
+    program_linux,
+    placed_powershell,
+    placed_linux,
+    place_powershell,
+    place_linux,
+    run_powershell,
+    run_linux,
+    own_way,
+    no_node,
+    verb,
+    code_sent,
+    code_wrong,
+    password_needed,
+    password_wrong,
+    sign_in_missing,
+    signed_out,
+    flood,
+    unreachable,
+    not_theirs,
     unchanged_description,
     message_gone,
     sticker_missing,
@@ -169,9 +215,12 @@ fn every_key_of_the_file_is_read_and_none_is_empty() {
 
   assert!(lines.iter().all(|line| !line.trim().is_empty()), "a line of the policy is empty");
   assert_eq!(label, "Telegram");
-  // The owner's account's app registration, as the reader takes its two values.
-  assert_eq!(registration_url, "https://my.telegram.org");
-  assert_eq!(registration_fields, &["api_id", "api_hash"]);
+  // What a person's account signs in with, as the person's program takes it.
+  assert_eq!(sign_in_fields, &["phone", "code", "password"]);
+  // The place commands make the folder of the account they are filled with and name the program laid there.
+  for (place, placed) in [(place_powershell, placed_powershell), (place_linux, placed_linux)] {
+    assert!(place.contains("{account}") && place.contains(placed.as_str()), "{place}");
+  }
   // Every capability bmo-chat names.
   assert_eq!(
     can.iter().copied().collect::<std::collections::BTreeSet<_>>(),

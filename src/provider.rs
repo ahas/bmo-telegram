@@ -37,6 +37,9 @@ use crate::telegram::{Telegram, UNANSWERED_FRESH};
 /// Why the owner's account is not read by where no reader stands behind the service.
 pub const NO_READER: &str = "no reader stands behind the service";
 
+/// Why the road to people's nodes stands down where nothing configured it.
+pub const NO_PEOPLE: &str = "the road to people's nodes is not configured";
+
 // How many rooms or people Telegram is asked about at once.
 const ASKED_AT_ONCE: usize = 8;
 
@@ -128,6 +131,9 @@ pub struct TelegramProvider {
   // given (docs/telegram.md, 「A bot for each supervisor」).
   private_readers: std::collections::BTreeMap<String, Arc<Telegram>>,
   dm_rooms: Arc<crate::dm_rooms::DmRooms>,
+  // The road to people's own accounts on their nodes, and the rooms their one-to-ones are given (docs/people.md).
+  people: Arc<crate::people::People>,
+  person_rooms: Arc<crate::person_rooms::PersonRooms>,
   private_reading: Mutex<Vec<JoinHandle<()>>>,
   reader: Option<ReaderClient>,
   reader_health: Mutex<ReaderHealth>,
@@ -232,6 +238,11 @@ impl TelegramProvider {
       bots: Default::default(),
       private_readers: Default::default(),
       dm_rooms: Arc::default(),
+      people: Arc::new(crate::people::People::new(
+        Err(NO_PEOPLE.to_owned()),
+        Arc::new(crate::people::NodeService::new("", PathBuf::new())),
+      )),
+      person_rooms: Arc::default(),
       private_reading: Mutex::default(),
       telegram,
       reader,
@@ -250,6 +261,27 @@ impl TelegramProvider {
   /// The rooms the supervisors' bots' one-to-ones are given.
   pub fn dm_rooms(&self) -> &Arc<crate::dm_rooms::DmRooms> {
     &self.dm_rooms
+  }
+
+  /// The road to people's own accounts (docs/people.md).
+  pub fn people(&self) -> &Arc<crate::people::People> {
+    &self.people
+  }
+
+  /// The rooms of people's own one-to-ones (docs/people.md, 「Numbers」).
+  pub fn person_rooms(&self) -> &Arc<crate::person_rooms::PersonRooms> {
+    &self.person_rooms
+  }
+
+  /// The provider reaching people's own accounts over `people`, their one-to-ones' rooms kept in `rooms`.
+  pub fn with_people(
+    mut self,
+    people: Arc<crate::people::People>,
+    rooms: Arc<crate::person_rooms::PersonRooms>,
+  ) -> Self {
+    self.people = people;
+    self.person_rooms = rooms;
+    self
   }
 
   /// The provider whose supervisors named in `tokens` speak through bots of their own, each asking the Bot API at
@@ -615,9 +647,14 @@ impl ChatProvider for TelegramProvider {
     if !reading {
       can.remove(&ChatCapability::FetchMedia);
       can.remove(&ChatCapability::RoomList);
-      can.remove(&ChatCapability::ContactList);
-      can.remove(&ChatCapability::StartChat);
-      can.remove(&ChatCapability::StartGroup);
+
+      // A person's own account lists its contacts and starts conversations on their node (docs/people.md).
+      if !self.people.standing() {
+        can.remove(&ChatCapability::ContactList);
+        can.remove(&ChatCapability::StartChat);
+        can.remove(&ChatCapability::StartGroup);
+      }
+
       // The bot account hears nobody's typing or status: only the owner's account does.
       can.remove(&ChatCapability::PeopleTyping);
       can.remove(&ChatCapability::Presence);
@@ -642,12 +679,23 @@ impl ChatProvider for TelegramProvider {
     !self.bots.is_empty()
   }
 
-  fn registration(&self) -> Option<bmo_chat::ChatRegistration> {
-    let platform = &crate::policy::POLICY.telegram;
+  // A call that hands a person's messenger account runs in their own account, on the node it names
+  // (docs/people.md).
+  fn attaches_people(&self) -> bool {
+    true
+  }
 
-    Some(bmo_chat::ChatRegistration {
-      url: platform.registration_url.clone(),
-      fields: platform.registration_fields.clone(),
+  // A person's Telegram account is read through a node of theirs alone.
+  fn account_ways(&self) -> Vec<String> {
+    vec![wire_name(&bmo_chat::ChatAccountWay::Node)]
+  }
+
+  // A person's account signs in once with the code Telegram sends to their app (docs/people.md, 「Signing a person
+  // in」).
+  fn sign_in(&self) -> Option<bmo_chat::ChatSignIn> {
+    Some(bmo_chat::ChatSignIn {
+      secret: POLICY.people.sign_in_secret.clone(),
+      fields: POLICY.people.sign_in_fields.clone(),
     })
   }
 
@@ -667,6 +715,11 @@ impl ChatProvider for TelegramProvider {
   }
 
   async fn room(&self, room_id: i64) -> Result<Option<ProviderRoom>, ChatFailure> {
+    // A person's own one-to-one is a room of theirs alone (docs/people.md, 「Numbers」).
+    if let Some(room) = self.person_room(room_id) {
+      return Ok(Some(room));
+    }
+
     // A supervisor's one-to-one is a one-to-one with its person whose bot is the supervisor's.
     if let Some(dm) = self.dm_rooms.of_room(room_id) {
       return Ok(Some(ProviderRoom {
@@ -770,6 +823,19 @@ impl ChatProvider for TelegramProvider {
 
   // The owner's account's contacts, whichever account a listing names: it is the one person's account this
   // provider holds (bmo-chat's docs/contract.md, 「The account a call is for」).
+  // A person's contacts, listed on their node where the call hands their messenger account (docs/people.md); the
+  // owner's account's otherwise.
+  async fn contacts_through(
+    &self,
+    account_id: Option<i64>,
+    messenger: Option<&bmo_chat::ChatMessengerAccount>,
+  ) -> Result<Vec<ChatContact>, ChatFailure> {
+    match messenger {
+      Some(messenger) => self.person_contacts(account_id, messenger).await,
+      None => self.contacts(account_id).await,
+    }
+  }
+
   async fn contacts(&self, _account_id: Option<i64>) -> Result<Vec<ChatContact>, ChatFailure> {
     let contacts = self
       .reader_contacts()
@@ -841,6 +907,11 @@ impl ChatProvider for TelegramProvider {
   // A conversation started by the owner's account, never by the bot, which cannot start a one-to-one
   // (docs/telegram.md, 「Contacts and starting a conversation」).
   async fn start_chat(&self, request: ChatStartRequest) -> Result<ChatStartResult, ChatFailure> {
+    // A start for a person's own account runs on their node (docs/people.md).
+    if let Some(messenger) = request.messenger_account.clone() {
+      return self.person_start(request, &messenger).await;
+    }
+
     let start = request.start;
     let health = self.refresh_reader().await;
     let Some(reader) = self.reader.as_ref().filter(|_| health.connected) else {
@@ -865,6 +936,16 @@ impl ChatProvider for TelegramProvider {
   }
 
   async fn send(&self, request: ChatSendRequest) -> Result<ChatSendResult, ChatFailure> {
+    // A send in a person's own account goes from their node, and a person's own one-to-one takes no other send
+    // (docs/people.md).
+    if let Some(messenger) = &request.messenger_account {
+      return self.person_send(&request, messenger).await;
+    }
+
+    if self.person_rooms.of_room(request.room_id).is_some() {
+      return Ok(refused(POLICY.read_only()));
+    }
+
     // A supervisor's one-to-one is spoken in through that supervisor's bot alone, to the person's private chat,
     // whatever voice or speaker the send names.
     if let Some(dm) = self.dm_rooms.of_room(request.room_id) {

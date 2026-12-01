@@ -19,6 +19,7 @@ pub static POLICY: LazyLock<Policy> = LazyLock::new(|| {
 #[serde(deny_unknown_fields)]
 pub struct Policy {
   pub telegram: Platform,
+  pub people: People,
   pub refusals: Refusals,
   pub pictures: Pictures,
   pub owner: Owner,
@@ -27,14 +28,41 @@ pub struct Policy {
   pub kinds: Kinds,
 }
 
+/// A person's own account, reached on their node (docs/people.md): what it signs in with, the program carried
+/// there and the commands that place and run it, and the reasons a call for it is refused with.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct People {
+  pub sign_in_secret: String,
+  pub sign_in_fields: Vec<String>,
+  pub shell_probe: String,
+  pub program_powershell: String,
+  pub program_linux: String,
+  pub placed_powershell: String,
+  pub placed_linux: String,
+  pub place_powershell: String,
+  pub place_linux: String,
+  pub run_powershell: String,
+  pub run_linux: String,
+  pub own_way: String,
+  pub no_node: String,
+  pub verb: String,
+  pub code_sent: String,
+  pub code_wrong: String,
+  pub password_needed: String,
+  pub password_wrong: String,
+  pub sign_in_missing: String,
+  pub signed_out: String,
+  pub flood: String,
+  pub unreachable: String,
+  pub not_theirs: String,
+}
+
 /// What the provider declares, and how it reads what Telegram answers.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Platform {
   pub label: String,
-  /// Where the owner's account's app is registered, and the values the registration gives the reader.
-  pub registration_url: String,
-  pub registration_fields: Vec<String>,
   pub can: Vec<ChatCapability>,
   pub gone_descriptions: Vec<String>,
   pub unchanged_description: String,
@@ -217,6 +245,11 @@ impl Policy {
   /// A typing send in the bot's voice for an account the provider holds no Telegram account of.
   pub fn typing_account(&self) -> ChatRefusal {
     self.platform(self.refusals.typing_account.clone())
+  }
+
+  /// A call for a person's account refused with one of the people's reasons, its marks filled.
+  pub fn person(&self, reason: &str, marks: &[(&str, &str)]) -> ChatRefusal {
+    self.platform(fill(reason, marks))
   }
 
   /// A send Telegram refused, in Telegram's own description of it.

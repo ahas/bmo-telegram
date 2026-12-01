@@ -1,0 +1,120 @@
+//! The rooms of people's own one-to-ones (docs/people.md, 「Numbers」): Telegram numbers a private chat by the
+//! other person, the same number in every account, so each person's one-to-one with someone is given a room of its
+//! own here, numbered in a band Telegram numbers no chat in and below the supervisors' bots' one-to-ones, and kept
+//! in the provider's data folder, one record a room, so a restart gives every one-to-one the room it had.
+
+use std::collections::HashMap;
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::{Mutex, PoisonError};
+
+use serde::{Deserialize, Serialize};
+
+/// Where the rooms of people's one-to-ones are numbered from, counting down: below every number Telegram gives a
+/// chat and below the supervisors' bots' one-to-ones (`crate::dm_rooms::FIRST_ROOM`).
+pub const FIRST_ROOM: i64 = -8_200_000_000_000;
+
+/// One person's one-to-one: its room, the account it is theirs in, the chat as that account numbers it, the
+/// other person, and the title it was given.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersonRoom {
+  pub room: i64,
+  pub account: i64,
+  pub chat: i64,
+  pub title: Option<String>,
+}
+
+#[derive(Default)]
+struct Kept {
+  by_room: HashMap<i64, PersonRoom>,
+  by_chat: HashMap<(i64, i64), i64>,
+}
+
+/// The rooms of people's one-to-ones, in memory or kept in a file.
+#[derive(Default)]
+pub struct PersonRooms {
+  kept: Mutex<Kept>,
+  file: Option<PathBuf>,
+}
+
+impl PersonRooms {
+  /// The rooms kept in `file`, read back from it where it stands; a record a stop cut short is left out, and a
+  /// later record of a room stands over an earlier one.
+  pub fn kept_in(file: PathBuf) -> Self {
+    let mut kept = Kept::default();
+
+    if let Ok(text) = std::fs::read_to_string(&file) {
+      for line in text.lines() {
+        if let Ok(room) = serde_json::from_str::<PersonRoom>(line) {
+          kept.by_chat.insert((room.account, room.chat), room.room);
+          kept.by_room.insert(room.room, room);
+        }
+      }
+    }
+
+    Self {
+      kept: Mutex::new(kept),
+      file: Some(file),
+    }
+  }
+
+  /// The room of `account`'s one-to-one with `chat`, given one the first time it is asked, its title kept where one
+  /// is given.
+  pub fn room_of(&self, account: i64, chat: i64, title: Option<&str>) -> i64 {
+    let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+    let standing = kept.by_chat.get(&(account, chat)).copied();
+
+    if let Some(room) = standing {
+      let unchanged = kept
+        .by_room
+        .get(&room)
+        .is_some_and(|held| title.is_none() || held.title.as_deref() == title);
+
+      if unchanged {
+        return room;
+      }
+    }
+
+    let room = standing.unwrap_or_else(|| {
+      kept.by_room.keys().min().map_or(FIRST_ROOM, |lowest| (*lowest).min(FIRST_ROOM + 1) - 1)
+    });
+    let made = PersonRoom {
+      room,
+      account,
+      chat,
+      title: title.map(str::to_owned),
+    };
+
+    if let Some(file) = &self.file {
+      let written = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(file)
+        .and_then(|mut opened| writeln!(opened, "{}", serde_json::to_string(&made).unwrap_or_default()));
+
+      if let Err(why) = written {
+        eprintln!("telegram: the room of account {account}'s one-to-one was not kept: {why}");
+      }
+    }
+
+    kept.by_chat.insert((account, chat), room);
+    kept.by_room.insert(room, made);
+    room
+  }
+
+  /// The room of `account`'s one-to-one with `chat` where one was given, none where it was not.
+  pub fn held(&self, account: i64, chat: i64) -> Option<i64> {
+    self
+      .kept
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .by_chat
+      .get(&(account, chat))
+      .copied()
+  }
+
+  /// The one-to-one a room stands for, none where it is no person's one-to-one.
+  pub fn of_room(&self, room: i64) -> Option<PersonRoom> {
+    self.kept.lock().unwrap_or_else(PoisonError::into_inner).by_room.get(&room).cloned()
+  }
+}
