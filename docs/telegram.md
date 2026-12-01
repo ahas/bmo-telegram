@@ -277,12 +277,21 @@ Who is writing in a room now and who is reachable now, told to the receiving sid
 
 ## A bot for each supervisor
 
-- **A supervisor may speak through a bot of its own.** The file `BMO_TELEGRAM_SUPERVISOR_BOTS` names holds one
-  line a supervisor, its name, `=`, and its bot's token or the name of a file holding that token alone, read as
-  each line's key before its first `=` and its value after it. A value that is no token (digits, `:`, then the
-  token's letters) names a file, beside the bots file where it names no folder, and its content, blank space at
-  its ends left out, is the token; so a token saved as a secret of its own is named rather than copied. Where it names any, the declaration's `speakers` is true, so the receiver names the
+- **A supervisor may speak through a bot of its own,** and which supervisor has one is what agency's registration
+  of that supervisor's accounts on chat services says (agency's `docs/supervisors.md`, 「Its accounts on chat
+  services」). Agency answers every supervisor it reaches with the accounts it holds there, each an account's
+  `service`, its `number` on that service and the `secret` its sign-in is kept in; the entry whose `service` is
+  this provider's key is that supervisor's bot. The secret is a name, never a value: it stands as a file of that
+  name in the folder `BMO_TELEGRAM_SECRETS` names, and the file's content, blank space at its ends left out, is
+  the bot's token. Where any supervisor has a bot, the declaration's `speakers` is true, so the receiver names the
   supervisor a send speaks as.
+- **The registration is read once, as the service starts.** A supervisor's bot added, changed or removed on the
+  console or through agency's verbs waits for the next start, as a deployment's environment does. Where agency is
+  named but does not answer, every supervisor is without a bot of its own for that start and the service says so;
+  where the road to agency is not configured at all, nothing is asked and nothing is said.
+- **A row that is no bot of another supervisor's is left out,** and the reason is said: a secret that does not
+  read, or holds no token (a number, `:`, then the token's letters), and a row that names the service's own bot,
+  which is the default answerer's account and is never stood up as a supervisor's bot of its own.
 - **A send naming a supervisor goes out through that supervisor's bot** in the bot's voice, and its message is kept
   in the ledger as the service's own bot's are, so its echo is known. Whatever it sends, words or an act in the
   supervisor's own name, is that bot's alone: where the bot cannot — the supervisor has none here, it is not in the

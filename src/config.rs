@@ -11,13 +11,11 @@ const SERVICE_PORT: u16 = 3220;
 const BOT_API: &str = "https://api.telegram.org";
 
 /// The value a variable gives, trimmed; null where it is unset or empty.
-fn given(name: &str) -> Option<String> {
-  let value = std::env::var(name).ok();
-
-  match value.as_ref().map(|value| value.trim()) {
-    Some(trimmed) if !trimmed.is_empty() => Some(trimmed.to_owned()),
-    _ => None,
-  }
+pub fn given(name: &str) -> Option<String> {
+  std::env::var(name)
+    .ok()
+    .map(|value| value.trim().to_owned())
+    .filter(|value| !value.is_empty())
 }
 
 /// A loopback port a variable names, or the one the provider uses where it names none or an unusable one.
@@ -49,51 +47,6 @@ pub struct Config {
   pub picture_root: Option<PathBuf>,
   /// The sticker set a `sticker` send picks from.
   pub sticker_set: Option<String>,
-  /// Each supervisor's own bot token, by the supervisor's name (docs/telegram.md, 「A bot for each supervisor」).
-  pub supervisor_bots: std::collections::BTreeMap<String, String>,
-}
-
-/// The supervisors' bot tokens a file holds, one line a supervisor: its name before the first `=` and its token
-/// verbatim after it; none where the file is not named or does not read.
-pub fn supervisor_bots(file: Option<&str>) -> std::collections::BTreeMap<String, String> {
-  let Some(file) = file else { return Default::default() };
-  let Ok(text) = std::fs::read_to_string(file) else { return Default::default() };
-  let beside = std::path::Path::new(file)
-    .parent()
-    .map(std::path::Path::to_path_buf)
-    .unwrap_or_default();
-
-  text
-    .lines()
-    .filter_map(|line| line.split_once('='))
-    .map(|(name, value)| (name.trim().to_owned(), value))
-    .filter(|(name, _)| !name.is_empty() && !name.starts_with('#'))
-    .filter_map(|(name, value)| token_of(&beside, value).map(|token| (name, token)))
-    .collect()
-}
-
-// A bot token as a line gives it: the token itself, or the name of a file holding it alone, beside the bots file
-// where it names no folder; none where neither reads.
-fn token_of(beside: &std::path::Path, value: &str) -> Option<String> {
-  let named = value.trim();
-
-  if named.is_empty() {
-    return None;
-  }
-
-  let looks_like_token = named.split_once(':').is_some_and(|(number, rest)| {
-    !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()) && !rest.is_empty()
-  });
-
-  if looks_like_token {
-    return Some(value.to_owned());
-  }
-
-  let path = beside.join(named);
-  let token = std::fs::read_to_string(path).ok()?;
-  let token = token.trim();
-
-  (!token.is_empty()).then(|| token.to_owned())
 }
 
 impl Config {
@@ -111,7 +64,6 @@ impl Config {
       data: given("BMO_TELEGRAM_DATA").map(PathBuf::from).unwrap_or_default(),
       picture_root: given("BMO_TELEGRAM_PICTURE_ROOT").map(PathBuf::from),
       sticker_set: given("BMO_TELEGRAM_STICKER_SET"),
-      supervisor_bots: supervisor_bots(given("BMO_TELEGRAM_SUPERVISOR_BOTS").as_deref()),
     }
   }
 

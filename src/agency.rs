@@ -1,0 +1,174 @@
+//! The road to agency, which holds each supervisor's own bot among that supervisor's accounts on chat services
+//! (docs/telegram.md, 「A bot for each supervisor」; docs/boundary-api.md, 「Calls made on agency」), and the
+//! saved secrets those registrations name.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use serde_json::Value;
+
+use crate::config::given;
+use crate::wire::Wire;
+
+/// How long agency is waited on for the one read the service starts with; past it no supervisor has a bot of its
+/// own for this start, which the service says rather than go on waiting for a unit that does not answer.
+const READ_CEILING: Duration = Duration::from_secs(10);
+
+/// A bot's number, the part of its token before the colon, which is what a registration holds as its `number`;
+/// none where the token names none.
+fn number_of(token: &str) -> Option<&str> {
+  token
+    .split_once(':')
+    .map(|(number, _)| number.trim())
+    .filter(|number| !number.is_empty())
+}
+
+/// A bot token as a saved secret holds it: a number, `:`, then the token's letters, the blank at its ends left
+/// out; none where the secret holds anything else.
+fn bot_token(held: &str) -> Option<String> {
+  let held = held.trim();
+
+  held
+    .split_once(':')
+    .filter(|(number, letters)| {
+      !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()) && !letters.trim().is_empty()
+    })
+    .map(|_| held.to_owned())
+}
+
+// One field as agency answers it, trimmed; none where it is absent, no text, or blank.
+fn text<'a>(value: &'a Value, field: &str) -> Option<&'a str> {
+  value.get(field).and_then(Value::as_str).map(str::trim).filter(|held| !held.is_empty())
+}
+
+// The account a supervisor holds on this provider's service, where it holds one.
+fn account_of(supervisor: &Value) -> Option<Value> {
+  supervisor
+    .get("accounts")?
+    .as_array()?
+    .iter()
+    .find(|account| text(account, "service") == Some(crate::VIA))
+    .cloned()
+}
+
+// A saved secret's file within the store: a name that stands for one file there, none that reaches past the
+// folder or names the folder itself.
+fn secret_name(secret: &str) -> Option<&str> {
+  let named = secret.trim();
+
+  (!named.is_empty() && named != "." && named != ".." && !named.contains(['/', '\\'])).then_some(named)
+}
+
+// Why a registration naming the service's own bot gives that supervisor nothing: the bot is the default
+// answerer's and answers as itself, never as another supervisor's own.
+fn holds_own_bot(name: &str) -> String {
+  format!("the supervisor {name} holds the service's own bot, which answers as itself.")
+}
+
+/// agency's control routes, and the deployment's saved-secret folder their registrations name secrets in.
+#[derive(Clone, Debug)]
+pub struct Agency {
+  /// agency's base address.
+  pub url: String,
+  /// The file holding the token agency's control routes take.
+  pub token_file: PathBuf,
+  /// The folder a secret of a name stands in as one file of that name.
+  pub secrets: PathBuf,
+}
+
+impl Agency {
+  /// The road as the environment gives it; none where a variable it stands on is unset, which asks agency nothing
+  /// and leaves every supervisor without a bot of its own (docs/boundary-api.md, 「Configuration」).
+  pub fn from_environment() -> Option<Self> {
+    let named = ["BMO_TELEGRAM_AGENCY_URL", "BMO_TELEGRAM_AGENCY_TOKEN_FILE", "BMO_TELEGRAM_SECRETS"];
+    let values: Vec<String> = named.iter().filter_map(|name| given(name)).collect();
+
+    (values.len() == named.len()).then(|| Self {
+      url: values[0].clone(),
+      token_file: PathBuf::from(&values[1]),
+      secrets: PathBuf::from(&values[2]),
+    })
+  }
+
+  /// Each supervisor's own bot token, by the supervisor's name, as agency registers it, beside the reason each
+  /// registration that was read is left out. `own_token` is the service's own bot's token: a registration naming
+  /// that bot names the default answerer's account, never a supervisor's bot of its own.
+  pub async fn supervisor_bots(&self, own_token: &str) -> (BTreeMap<String, String>, Vec<String>) {
+    let mut left_out = vec![];
+    let supervisors = match self.read().await {
+      Ok(supervisors) => supervisors,
+      Err(why) => {
+        left_out.push(format!("the supervisors' bots were not read: {why}"));
+
+        return (Default::default(), left_out);
+      }
+    };
+    let own_number = number_of(own_token);
+    let mut bots = BTreeMap::new();
+
+    for supervisor in supervisors {
+      let Some(name) = text(&supervisor, "name") else { continue };
+      let Some(account) = account_of(&supervisor) else { continue };
+      let (Some(number), Some(secret)) = (text(&account, "number"), text(&account, "secret")) else {
+        left_out.push(format!("the supervisor {name} holds no Telegram account agency words whole."));
+
+        continue;
+      };
+
+      // The service's own bot is known by its number before its secret is opened, and again by what the secret
+      // holds, where a registration numbers it wrong.
+      if Some(number) == own_number {
+        left_out.push(holds_own_bot(name));
+
+        continue;
+      }
+
+      let token = match self.token_of(secret) {
+        Ok(token) => token,
+        Err(why) => {
+          left_out.push(format!("the supervisor {name}'s bot token was not read: {why}"));
+
+          continue;
+        }
+      };
+
+      if token == own_token {
+        left_out.push(holds_own_bot(name));
+
+        continue;
+      }
+
+      bots.insert(name.to_owned(), token);
+    }
+
+    (bots, left_out)
+  }
+
+  // Every supervisor, as agency answers them; the reason none came.
+  async fn read(&self) -> Result<Vec<Value>, String> {
+    let token = std::fs::read_to_string(&self.token_file)
+      .map_err(|why| format!("agency's token does not read: {why}"))?;
+    let wire = Wire::new(&self.url, token.trim());
+
+    let answered = tokio::time::timeout(READ_CEILING, wire.get("/supervisors"))
+      .await
+      .map_err(|_| format!("{} did not answer within {} seconds", self.url, READ_CEILING.as_secs()))?
+      .map_err(|why| why.to_string())?;
+
+    if !answered.ok() {
+      return Err(format!("{} answered {}: {}", self.url, answered.status, answered.reason()));
+    }
+
+    Ok(answered.body.get("items").and_then(Value::as_array).cloned().unwrap_or_default())
+  }
+
+  // A supervisor's bot token, read off the saved secret its registration names.
+  fn token_of(&self, secret: &str) -> Result<String, String> {
+    let named = secret_name(secret).ok_or_else(|| format!("{secret} is not the name of a saved secret"))?;
+    let held = std::fs::read_to_string(self.secrets.join(named))
+      .map_err(|why| format!("the secret {secret} does not read: {why}"))?;
+
+    bot_token(&held).ok_or_else(|| format!("the secret {secret} holds no bot token"))
+  }
+}

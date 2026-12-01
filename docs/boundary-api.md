@@ -20,6 +20,7 @@ flowchart LR
   S -->|messages, gathered files, room questions, accounts| Rx
   S -->|Bot API| TG[Telegram]
   S -->|runs and file transfer| N[node service]
+  S -->|supervisors' accounts| A[agency]
   N -->|hub| P[the program on a person's node]
   P -->|loopback| R[the resident]
   R -->|MTProto| TG
@@ -126,6 +127,22 @@ account names, through the node service at `BMO_TELEGRAM_NODE_URL`, as a caller 
 
 A refusal of the node service, `forbidden` for a node that does not name this provider among its callers or is not
 the person's, `not-a-hub-node` and `upstream-failed`, fails the exchange with the node service's own error.
+
+## Calls made on agency
+
+Which supervisor speaks through a bot of its own is agency's registration of each supervisor's accounts on chat
+services (`docs/telegram.md`, 「A bot for each supervisor」; agency's `docs/supervisors.md`, 「Its accounts on chat
+services」). It is asked once, as the service starts, of the agency at `BMO_TELEGRAM_AGENCY_URL` under the token
+`BMO_TELEGRAM_AGENCY_TOKEN_FILE` holds: the deployment's own call, naming no person, which reaches every
+supervisor.
+
+| Route | What it carries |
+|---|---|
+| `GET /supervisors` | every supervisor, of which the service reads `name` and, among that supervisor's `accounts`, the entry whose `service` is `telegram`: its `number`, which sets aside a row naming the service's own bot, and its `secret`, the name of the file `BMO_TELEGRAM_SECRETS` holds the bot's token in |
+
+An agency that is not named, does not answer within ten seconds, or answers a failure leaves every supervisor
+without a bot of its own for that start, which the service says on its log; no supervisor's words are refused for
+it, since the receiver sends them in the account of the person whose supervisor speaks.
 
 ## The seam over runs
 
@@ -280,7 +297,6 @@ always been named:
 | Variable | Meaning |
 |---|---|
 | `BMO_BOT_TOKEN` | the bot account's token; the provider is not configured without it. Its number, the part before the colon, is handed to every resident |
-| `BMO_TELEGRAM_SUPERVISOR_BOTS` | a file of one line a supervisor, its name, `=`, and its own bot's token or the name of a file holding it (`docs/telegram.md`, 「A bot for each supervisor」); none where unset |
 | `BMO_OWNER_ID` | the owner's Telegram number, which is also the number of the owner's one-to-one with the bot; required |
 | `BMO_TELEGRAM_API` | the Bot API's base address; `https://api.telegram.org` where unset |
 | `BMO_TG_API_ID` | the deployment's application id for MTProto, which every person's account connects through (`docs/telegram.md`, 「The app registration」) |
@@ -302,6 +318,9 @@ This provider's own:
 | `BMO_TELEGRAM_NODE_URL` | the node service's base address, where every person's account is read (`docs/people.md`); the road to people's nodes stands down while it, `BMO_TELEGRAM_NODE_TOKEN_FILE`, `BMO_TELEGRAM_PEOPLE_SECRETS` or the application id and hash is unset, so no account is read and a call for a person's account fails saying which |
 | `BMO_TELEGRAM_NODE_TOKEN_FILE` | the file holding the caller token the node service's configuration keeps for this provider, read for each call; the nodes people's accounts are read on name this provider among their callers |
 | `BMO_TELEGRAM_PEOPLE_SECRETS` | the secret store's folder, the data root's `env/`, under which every person's own secret space stands as `users/<account>/`, where a person's `telegram-sign-in` is read for each sign-in run (`docs/people.md`, 「Signing a person in」) |
+| `BMO_TELEGRAM_AGENCY_URL` | agency's base address, which holds each supervisor's bot account (`docs/telegram.md`, 「A bot for each supervisor」); the road stands down while it, `BMO_TELEGRAM_AGENCY_TOKEN_FILE` or `BMO_TELEGRAM_SECRETS` is unset, so no supervisor has a bot of its own |
+| `BMO_TELEGRAM_AGENCY_TOKEN_FILE` | the file holding the token agency's control routes take, read for the one call the service starts on |
+| `BMO_TELEGRAM_SECRETS` | the deployment's saved-secret folder, the data root's `env/`, where a secret of a name stands as one file of that name: each supervisor's bot token is read from the file its registration names |
 | `BMO_TELEGRAM_PERSON_PROGRAMS` | the folder the person's program is kept in, one executable for each system; the release's `person/` where unset |
 
 ## Statements about siblings

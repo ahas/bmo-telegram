@@ -73,6 +73,9 @@ BMO_TELEGRAM_PICTURE_ROOT={{data_root}}
 BMO_TELEGRAM_NODE_URL=http://127.0.0.1:{{port.node.server}}
 BMO_TELEGRAM_NODE_TOKEN_FILE={{data_root}}/env/telegram-node.token
 BMO_TELEGRAM_PEOPLE_SECRETS={{data_root}}/env
+BMO_TELEGRAM_AGENCY_URL=http://127.0.0.1:{{port.agency.control}}
+BMO_TELEGRAM_AGENCY_TOKEN_FILE={{data_root}}/env/agency.token
+BMO_TELEGRAM_SECRETS={{data_root}}/env
 BMO_TG_API_ID={{input.telegram.api-id}}
 BMO_TG_API_HASH={{input.telegram.api-hash}}
 '''

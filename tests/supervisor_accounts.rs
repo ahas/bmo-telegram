@@ -1,0 +1,197 @@
+//! A bot for each supervisor, read from agency's registration of its accounts on chat services
+//! (docs/telegram.md, 「A bot for each supervisor」; docs/boundary-api.md, 「Calls made on agency」): the account
+//! a supervisor holds on this service gives its bot, an account naming the service's own bot or standing in no
+//! secret that holds a token gives none and says why, and an agency that does not answer gives no supervisor a bot.
+
+use std::path::Path;
+
+use axum::Json;
+use axum::Router;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::IntoResponse;
+use serde_json::{Value, json};
+
+use bmo_telegram::agency::Agency;
+
+use crate::support::serve;
+
+/// The service's own bot: its token, and the number a registration holds for it.
+const OWN_TOKEN: &str = "111:the-own-bot";
+const OWN_NUMBER: &str = "111";
+
+/// The token agency's routes take here, held in the file the road names.
+const AGENCY_TOKEN: &str = "agency-fixture-token";
+
+/// The folder the secret store and agency's token file stand in, empty but for what a test lays.
+fn store() -> tempfile::TempDir {
+  let dir = tempfile::tempdir().expect("a folder for the store");
+
+  std::fs::create_dir_all(dir.path().join("env")).expect("the secret store is made");
+  std::fs::write(dir.path().join("agency.token"), format!("{AGENCY_TOKEN}\n")).expect("the token is laid");
+
+  dir
+}
+
+// A saved secret laid in the store, with what it holds.
+fn secret(store: &Path, name: &str, held: &str) {
+  std::fs::write(store.join("env").join(name), held).expect("the secret is laid");
+}
+
+/// agency stood in: it answers `GET /supervisors` with these supervisors, under the token the road's file holds.
+async fn agency_at(store: &Path, supervisors: Vec<Value>) -> Agency {
+  let answers = json!({ "items": supervisors });
+
+  let router = Router::new().route(
+    "/supervisors",
+    axum::routing::get(move |headers: HeaderMap| {
+      let answers = answers.clone();
+
+      async move {
+        let given = headers
+          .get(axum::http::header::AUTHORIZATION)
+          .and_then(|value| value.to_str().ok())
+          .unwrap_or_default();
+
+        if given != format!("Bearer {AGENCY_TOKEN}") {
+          return (StatusCode::UNAUTHORIZED, Json(json!({ "error": "the token is not ours" })))
+            .into_response();
+        }
+
+        Json(answers).into_response()
+      }
+    }),
+  );
+
+  Agency {
+    url: format!("http://127.0.0.1:{}", serve(router).await),
+    token_file: store.join("agency.token"),
+    secrets: store.join("env"),
+  }
+}
+
+/// A road to an agency that is not there at all.
+fn agency_nowhere(store: &Path) -> Agency {
+  Agency {
+    url: "http://127.0.0.1:1".to_owned(),
+    token_file: store.join("agency.token"),
+    secrets: store.join("env"),
+  }
+}
+
+// A supervisor's row, with the accounts it holds.
+fn supervisor(name: &str, accounts: Vec<Value>) -> Value {
+  json!({ "name": name, "accounts": accounts })
+}
+
+// The account a supervisor holds on a service, numbered and named by its secret.
+fn account(service: &str, number: &str, secret: &str) -> Value {
+  json!({ "service": service, "number": number, "secret": secret })
+}
+
+#[tokio::test]
+async fn a_supervisors_account_on_this_service_gives_it_a_bot_of_its_own() {
+  let store = store();
+  secret(store.path(), "agent-a-bot", "222:agent-a\n");
+
+  let agency = agency_at(
+    store.path(),
+    vec![
+      supervisor(
+        "agent-a",
+        vec![account("telegram", "222", "agent-a-bot"), account("discord", "9", "other")],
+      ),
+      supervisor("agent-b", vec![account("discord", "9", "other")]),
+      supervisor("agent-c", vec![]),
+    ],
+  )
+  .await;
+  let (bots, left_out) = agency.supervisor_bots(OWN_TOKEN).await;
+
+  assert_eq!(bots.len(), 1, "only the account on this service gives a bot: {bots:?}");
+  assert_eq!(
+    bots["agent-a"], "222:agent-a",
+    "the token is the secret's, the blank at its ends left out"
+  );
+  assert!(left_out.is_empty(), "{left_out:?}");
+}
+
+#[tokio::test]
+async fn an_account_naming_the_services_own_bot_gives_it_nothing_to_read() {
+  let store = store();
+  secret(store.path(), "own", &format!("{OWN_TOKEN}\n"));
+
+  let agency = agency_at(
+    store.path(),
+    vec![
+      supervisor("the-default", vec![account("telegram", OWN_NUMBER, "own")]),
+      supervisor("the-same-again", vec![account("telegram", "999", "own")]),
+    ],
+  )
+  .await;
+  let (bots, left_out) = agency.supervisor_bots(OWN_TOKEN).await;
+
+  assert!(bots.is_empty(), "{bots:?}");
+  assert_eq!(left_out.len(), 2, "{left_out:?}");
+  assert!(left_out.iter().all(|why| why.contains("the service's own bot")), "{left_out:?}");
+}
+
+#[tokio::test]
+async fn a_registration_no_secret_holds_a_token_for_is_left_out_saying_why() {
+  let store = store();
+  secret(store.path(), "junk", "not a token\n");
+  secret(store.path(), "outside", "444:past-the-store\n");
+
+  let agency = agency_at(
+    store.path(),
+    vec![
+      supervisor("agent-gone", vec![account("telegram", "333", "no-such-secret")]),
+      supervisor("agent-junk", vec![account("telegram", "444", "junk")]),
+      supervisor("agent-past", vec![account("telegram", "444", "../outside")]),
+      supervisor("agent-blank", vec![account("telegram", "", "junk")]),
+    ],
+  )
+  .await;
+  let (bots, left_out) = agency.supervisor_bots(OWN_TOKEN).await;
+
+  assert!(bots.is_empty(), "{bots:?}");
+  assert_eq!(left_out.len(), 4, "one reason each: {left_out:?}");
+}
+
+#[tokio::test]
+async fn an_agency_that_gives_no_answer_leaves_every_supervisor_without_a_bot() {
+  let store = store();
+
+  let (bots, left_out) = agency_nowhere(store.path()).supervisor_bots(OWN_TOKEN).await;
+
+  assert!(bots.is_empty());
+  assert_eq!(left_out.len(), 1, "{left_out:?}");
+  assert!(left_out[0].starts_with("the supervisors' bots were not read"), "{left_out:?}");
+}
+
+#[tokio::test]
+async fn a_call_agency_refuses_is_said_with_what_it_answered() {
+  let store = store();
+  secret(store.path(), "junk", "555:a-bot\n");
+  // The road names another token than agency's stand-in was laid with, so the call is refused.
+  std::fs::write(store.path().join("other.token"), "not-the-deployments-token\n")
+    .expect("the token is laid");
+  let refused = Agency {
+    token_file: store.path().join("other.token"),
+    ..agency_at(store.path(), vec![supervisor("agent-a", vec![account("telegram", "222", "junk")])]).await
+  };
+
+  let (bots, left_out) = refused.supervisor_bots(OWN_TOKEN).await;
+
+  assert!(bots.is_empty(), "{bots:?}");
+  assert!(left_out[0].contains("401"), "{left_out:?}");
+  assert!(left_out[0].contains("the token is not ours"), "{left_out:?}");
+
+  // A token file that does not read is said before agency is asked anything.
+  let unread = Agency {
+    token_file: store.path().join("nowhere.token"),
+    ..agency_nowhere(store.path())
+  };
+  let (_, left_out) = unread.supervisor_bots(OWN_TOKEN).await;
+
+  assert!(left_out[0].contains("agency's token does not read"), "{left_out:?}");
+}

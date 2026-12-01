@@ -10,6 +10,7 @@ use clap::{Parser, Subcommand};
 
 use bmo_chat::{ChatProvider, ChatReceiver, ChatReceiverLink};
 use bmo_telegram::accounts::{Accounts, OwnNumbers};
+use bmo_telegram::agency::Agency;
 use bmo_telegram::config::Config;
 use bmo_telegram::file_ids::FileIds;
 use bmo_telegram::kept_avatars::KeptAvatars;
@@ -135,6 +136,21 @@ async fn serve() -> Result<(), String> {
   };
   let person_rooms = Arc::new(PersonRooms::kept_in(config.data.join("person-rooms.jsonl")));
   let kept = Arc::new(KeptAvatars::in_folder(config.data.join("avatars")));
+  // Each supervisor's own bot, as agency registers it (docs/telegram.md, 「A bot for each supervisor」): where the
+  // road to agency is not configured nothing is asked, and where agency does not answer the service goes on with
+  // no supervisor speaking through a bot of its own, saying why each one was left out.
+  let supervisor_bots = match Agency::from_environment() {
+    Some(agency) => {
+      let (bots, left_out) = agency.supervisor_bots(&config.bot_token).await;
+
+      for why in left_out {
+        eprintln!("telegram: {why}");
+      }
+
+      bots
+    }
+    None => Default::default(),
+  };
   let provider = Arc::new(
     TelegramProvider::new(
       telegram,
@@ -144,7 +160,7 @@ async fn serve() -> Result<(), String> {
       accounts.clone(),
       kept.clone(),
     )
-    .with_supervisor_bots(&config.api, &config.supervisor_bots, &config.data)
+    .with_supervisor_bots(&config.api, &supervisor_bots, &config.data)
     .with_person_rooms(person_rooms.clone()),
   );
   // The link reads the provider's declaration at each typing mark and presence change, and drops one whose

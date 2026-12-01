@@ -5,6 +5,7 @@
 
 pub mod accounts;
 pub mod acts;
+pub mod agency;
 pub mod albums;
 pub mod avatar;
 pub mod bot_api;
