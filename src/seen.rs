@@ -1,5 +1,5 @@
 //! The rooms and the senders the provider has handed a message of over or sent into (docs/boundary-api.md,
-//! 「The service's routes, called by the reader」): whose profile pictures the reader keeps, and which rooms
+//! 「The requests the resident queues」): whose profile pictures each resident keeps, and which rooms
 //! are the provider's own when the receiver asks; each room's own senders, whom the bot account checks as the
 //! room's members (docs/telegram.md, 「The members of a room」). With them, the people who wrote to the bot in
 //! their private chat with it, whose one-to-one is the bot's (docs/telegram.md, 「The rooms」). Kept in the

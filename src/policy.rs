@@ -28,8 +28,8 @@ pub struct Policy {
   pub kinds: Kinds,
 }
 
-/// A person's own account, reached on their node (docs/people.md): what it signs in with, the program carried
-/// there and the commands that place and run it, and the reasons a call for it is refused with.
+/// A person's own account, read on their node (docs/people.md): what it signs in with, the program carried there,
+/// the commands that place it, run it and start its resident, and the reasons a call for it is refused with.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct People {
@@ -44,9 +44,12 @@ pub struct People {
   pub place_linux: String,
   pub run_powershell: String,
   pub run_linux: String,
+  pub resident_linux_clear: Vec<String>,
+  pub resident_linux: Vec<String>,
+  pub resident_powershell: String,
   pub own_way: String,
   pub no_node: String,
-  pub verb: String,
+  pub account_unnamed: String,
   pub code_sent: String,
   pub code_wrong: String,
   pub password_needed: String,
@@ -102,7 +105,7 @@ pub struct Pictures {
   pub kept_quality: u8,
 }
 
-/// A send in the owner's own account: the largest file it carries, and why a file is left out before anything
+/// A send in a person's own account: the largest file it carries, and why a file is left out before anything
 /// goes.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -113,7 +116,7 @@ pub struct Owner {
   pub megabytes: String,
 }
 
-/// A person's typing as the owner's account hears it: how long a mark stands unless it is told again.
+/// A person's typing as a person's account hears it: how long a mark stands unless it is told again.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Typing {
@@ -212,7 +215,7 @@ impl Policy {
     self.platform(fill(&self.refusals.mode_down, &[("mode", mode), ("why", why)]))
   }
 
-  /// A send in the owner's own account of a verb it does not carry.
+  /// A send in a person's own account of a verb it does not carry.
   pub fn owner_verb(&self, verb: &str) -> ChatRefusal {
     self.platform(fill(&self.refusals.owner_verb, &[("verb", verb)]))
   }
@@ -232,7 +235,7 @@ impl Policy {
     self.platform(self.refusals.avatar_edit.clone())
   }
 
-  /// An edit in the owner's voice of a line that is not his own.
+  /// An edit in a person's voice of a line that is not the account's own.
   pub fn not_own_line(&self) -> ChatRefusal {
     self.platform(self.refusals.not_own_line.clone())
   }

@@ -202,6 +202,37 @@
         ],
         "description": "One picture of an album: an address the provider can read, or the file itself."
       },
+      "ChatAccountWay": {
+        "description": "The way a person's messenger account on a provider is read (`contract.md`, \"The account a call is for\").",
+        "oneOf": [
+          {
+            "const": "own",
+            "description": "The person's own sign-in on the platform.",
+            "type": "string"
+          },
+          {
+            "const": "node",
+            "description": "The account already signed in on one of the person's nodes.",
+            "type": "string"
+          }
+        ]
+      },
+      "ChatAttached": {
+        "description": "The answer of `GET /attached-person`: the person number the attached account stands under in the provider's\n`people` space, the sender its own lines carry, or null where the provider cannot tell.",
+        "properties": {
+          "personId": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "personId"
+        ],
+        "type": "object"
+      },
       "ChatAvatar": {
         "description": "One picture a provider keeps: its subject, and when the picture kept now was taken.",
         "properties": {
@@ -399,6 +430,13 @@
       "ChatDeclaration": {
         "description": "What a provider declares of itself. The base holds no record of a provider anywhere else.",
         "properties": {
+          "account_ways": {
+            "description": "The ways a person's messenger account on this provider is read, `own` (their own sign-in) and `node` (the one\nsigned in on a node of theirs); none named offers both.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "can": {
             "description": "Its capabilities.",
             "items": {
@@ -432,8 +470,30 @@
             },
             "type": "array"
           },
+          "node_probe": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChatNodeProbe"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How a person's node is asked whether it holds what the provider reads a person's account through there, where\nthe provider reads one through the node at all."
+          },
           "numbering": {
             "$ref": "#/components/schemas/ChatNumbering"
+          },
+          "registration": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChatRegistration"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The app registration a person's own account needs before it reads on this provider, where it needs one."
           },
           "shows": {
             "description": "What a person reading this provider's rooms sees beyond what the provider sends; null where it shows\nonly what it carries.",
@@ -441,6 +501,17 @@
               "string",
               "null"
             ]
+          },
+          "sign_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChatSignIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a person's own account signs in with on this provider, where it signs one in itself."
           },
           "speakers": {
             "description": "Whether a send may name a speaker other than the one the room is answered by.",
@@ -640,6 +711,30 @@
         ],
         "type": "object"
       },
+      "ChatMessengerAccount": {
+        "description": "A person's messenger account on a provider, as the person set it: their own sign-in, under `handle` where the\nplatform shows one, or the account signed in on `node`, one of their nodes.",
+        "properties": {
+          "handle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mode": {
+            "$ref": "#/components/schemas/ChatAccountWay"
+          },
+          "node": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "type": "object"
+      },
       "ChatModeStanding": {
         "description": "Where a mode stands.",
         "oneOf": [
@@ -659,6 +754,30 @@
             "type": "string"
           }
         ]
+      },
+      "ChatNodeProbe": {
+        "description": "The commands a person's node is asked with whether it holds what the provider reads a person's account through\nthere, one for each shell a node takes a command in, each exiting 0 where it does and 1 where it does not, any\nother end telling nothing; `missing` says what the person installs or signs into where it does not.",
+        "properties": {
+          "linux": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "missing": {
+            "type": "string"
+          },
+          "powershell": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "missing"
+        ],
+        "type": "object"
       },
       "ChatNumberRange": {
         "description": "The numbers a provider assigns in one space: from `first` to `last`, both included.",
@@ -790,6 +909,25 @@
           "standing",
           "reason",
           "canReplyTo"
+        ],
+        "type": "object"
+      },
+      "ChatRegistration": {
+        "description": "An app registration a provider needs of a person: where it is made, and the values it gives, which the person\nkeeps among their secrets.",
+        "properties": {
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "fields"
         ],
         "type": "object"
       },
@@ -1155,6 +1293,17 @@
               "null"
             ]
           },
+          "messengerAccount": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChatMessengerAccount"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person's messenger account the send goes out through, where the person set one."
+          },
           "mode": {
             "anyOf": [
               {
@@ -1231,6 +1380,25 @@
         ],
         "type": "object"
       },
+      "ChatSignIn": {
+        "description": "What a person's own account signs in with on a provider that signs it in itself: the values asked of the person,\neach a field of one secret in their own secret space under `secret`, one `field=value` line a field, which the\nprovider reads as it acts for them and nothing else does.",
+        "properties": {
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "secret": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "secret",
+          "fields"
+        ],
+        "type": "object"
+      },
       "ChatStartRequest": {
         "anyOf": [
           {
@@ -1276,6 +1444,17 @@
               "integer",
               "null"
             ]
+          },
+          "messengerAccount": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChatMessengerAccount"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person's messenger account the start goes through, where the person set one."
           }
         },
         "type": "object",
@@ -1905,6 +2084,101 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/attached-person": {
+      "get": {
+        "operationId": "getAttachedPerson",
+        "parameters": [
+          {
+            "description": "The account the call is for.",
+            "in": "query",
+            "name": "accountId",
+            "required": false,
+            "schema": {
+              "description": "The account the call is for.",
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "The handle of that account, where it is the person's own sign-in and names one.",
+            "in": "query",
+            "name": "messengerHandle",
+            "required": false,
+            "schema": {
+              "description": "The handle of that account, where it is the person's own sign-in and names one.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "The way of the person's messenger account.",
+            "in": "query",
+            "name": "messengerMode",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ChatAccountWay",
+              "description": "The way of the person's messenger account."
+            }
+          },
+          {
+            "description": "The node that account is signed in on, where it is read through a node.",
+            "in": "query",
+            "name": "messengerNode",
+            "required": false,
+            "schema": {
+              "description": "The node that account is signed in on, where it is read through a node.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatAttached"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "422": {
+            "$ref": "#/components/responses/Platform"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          },
+          "503": {
+            "$ref": "#/components/responses/NotReady"
+          }
+        },
+        "summary": "The person number of the account the messenger account `messengerMode` names attaches as, in the provider's `people` space, for the account `accountId` names: the sender its own lines carry, or null where the provider cannot tell; refused `platform` where the provider attaches no person's account.",
+        "tags": [
+          "contacts"
+        ],
+        "x-codes": [
+          "bad-request",
+          "unauthorized",
+          "platform",
+          "not-ready",
+          "failed"
+        ]
+      }
+    },
     "/avatars": {
       "get": {
         "operationId": "listAvatars",
@@ -2010,6 +2284,49 @@
               "minimum": 0,
               "type": [
                 "integer",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "The handle of that account, where it is the person's own sign-in and names one.",
+            "in": "query",
+            "name": "messengerHandle",
+            "required": false,
+            "schema": {
+              "description": "The handle of that account, where it is the person's own sign-in and names one.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "The way of the person's messenger account the listing goes through, where the person set one.",
+            "in": "query",
+            "name": "messengerMode",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ChatAccountWay"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The way of the person's messenger account the listing goes through, where the person set one."
+            }
+          },
+          {
+            "description": "The node that account is signed in on, where it is read through a node.",
+            "in": "query",
+            "name": "messengerNode",
+            "required": false,
+            "schema": {
+              "description": "The node that account is signed in on, where it is read through a node.",
+              "type": [
+                "string",
                 "null"
               ]
             }
@@ -2278,6 +2595,20 @@
         "operationId": "listAccountRooms",
         "parameters": [
           {
+            "description": "The account the listing is for.",
+            "in": "query",
+            "name": "accountId",
+            "required": false,
+            "schema": {
+              "description": "The account the listing is for.",
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          {
             "description": "A room number.",
             "in": "query",
             "name": "after",
@@ -2300,6 +2631,49 @@
               "minimum": 0,
               "type": [
                 "integer",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "The handle of that account, where it is the person's own sign-in and names one.",
+            "in": "query",
+            "name": "messengerHandle",
+            "required": false,
+            "schema": {
+              "description": "The handle of that account, where it is the person's own sign-in and names one.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "The way of the person's messenger account the listing goes through, where the person set one.",
+            "in": "query",
+            "name": "messengerMode",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ChatAccountWay"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The way of the person's messenger account the listing goes through, where the person set one."
+            }
+          },
+          {
+            "description": "The node that account is signed in on, where it is read through a node.",
+            "in": "query",
+            "name": "messengerNode",
+            "required": false,
+            "schema": {
+              "description": "The node that account is signed in on, where it is read through a node.",
+              "type": [
+                "string",
                 "null"
               ]
             }
@@ -2332,7 +2706,7 @@
             "$ref": "#/components/responses/NotReady"
           }
         },
-        "summary": "A page of the rooms the provider's account is in, in ascending order of room number and only those after `after`, at most `limit`, each as `GET /rooms/{roomId}` answers it; refused `unsupported-capability` where the provider does not declare `roomList`.",
+        "summary": "A page of the rooms the account `accountId` names is in, read through the person's messenger account `messengerMode` names where one is handed, or of the provider's own account, in ascending order of room number and only those after `after`, at most `limit`, each as `GET /rooms/{roomId}` answers it; refused `unsupported-capability` where the provider does not declare `roomList`.",
         "tags": [
           "rooms"
         ],
@@ -2617,6 +2991,28 @@
                 "schema": {
                   "$ref": "#/components/schemas/MessageFilePage"
                 }
+              },
+              "multipart/form-data": {
+                "encoding": {
+                  "body": {
+                    "contentType": "application/json"
+                  }
+                },
+                "schema": {
+                  "additionalProperties": {
+                    "contentMediaType": "application/octet-stream",
+                    "type": "string"
+                  },
+                  "properties": {
+                    "body": {
+                      "$ref": "#/components/schemas/MessageFilePage"
+                    }
+                  },
+                  "required": [
+                    "body"
+                  ],
+                  "type": "object"
+                }
               }
             },
             "description": "Answered."
@@ -2802,7 +3198,7 @@
   ],
   "x-calls": [],
   "x-harness": {
-    "entry": "A harness building or testing a chat provider reads its declaration with chat_declaration, sends through it with chat_send and checks its dialect with chat_dialect_check, with no receiving side running.",
+    "entry": "A harness building or testing a chat provider reads its declaration with chat_declaration, reads its rooms and checks its dialect with chat_dialect_check, with no receiving side running. No tool sends: words reach a room only through the receiving side.",
     "mcp": "bmo-chat mcp --provider <url>",
     "plugin": "bmo-chat"
   },
@@ -2836,30 +3232,18 @@
       "route": "GET /health"
     },
     {
-      "description": "Performs one send on the platform; the kind, not the route, carries the difference. A send the provider does not perform answers with its refusal.",
-      "input": {
-        "description": "A body sent as it is.",
-        "properties": {
-          "body": {
-            "$ref": "#/components/schemas/ChatSendRequest"
-          }
-        },
-        "required": [
-          "body"
-        ],
-        "type": "object"
-      },
-      "name": "chat_send",
-      "output": {
-        "$ref": "#/components/schemas/ChatSent"
-      },
-      "route": "POST /sends"
-    },
-    {
       "description": "A page of the rooms the provider's account is in, in ascending order of room number, only those after `after`; refused where the provider does not declare roomList.",
       "input": {
-        "description": "The query of `GET /rooms`: only the rooms numbered after `after`, and at most `limit` of them.",
+        "description": "The query of `GET /rooms`: only the rooms numbered after `after`, and at most `limit` of them, of the account\n`accountId` names through the person's messenger account laid flat beside it, or of the provider's own where\nit names none (`contract.md`, \"The rooms of the account\").",
         "properties": {
+          "accountId": {
+            "description": "The account the listing is for.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "after": {
             "description": "A room number.",
             "format": "int64",
@@ -2873,6 +3257,31 @@
             "minimum": 0,
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "messengerHandle": {
+            "description": "The handle of that account, where it is the person's own sign-in and names one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "messengerMode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChatAccountWay"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The way of the person's messenger account the listing goes through, where the person set one."
+          },
+          "messengerNode": {
+            "description": "The node that account is signed in on, where it is read through a node.",
+            "type": [
+              "string",
               "null"
             ]
           }
@@ -2931,6 +3340,31 @@
             "minimum": 0,
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "messengerHandle": {
+            "description": "The handle of that account, where it is the person's own sign-in and names one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "messengerMode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChatAccountWay"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The way of the person's messenger account the listing goes through, where the person set one."
+          },
+          "messengerNode": {
+            "description": "The node that account is signed in on, where it is read through a node.",
+            "type": [
+              "string",
               "null"
             ]
           }

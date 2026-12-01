@@ -7,7 +7,7 @@ import { BOT_ID, OWNER_ID } from "./support";
 
 import type { TelegramClient } from "telegram";
 
-const peers = { ownerId: OWNER_ID, botId: BOT_ID };
+const peers = { me: OWNER_ID, botId: BOT_ID };
 
 function videoMessage(id: number, attributes: Api.TypeDocumentAttribute[]): Api.Message {
   return new Api.Message({
@@ -56,8 +56,8 @@ describe("videos", () => {
     expect(fetched.outcome === "fetched" ? [fetched.id, fetched.name, fetched.mime] : null).toEqual(["document-760", "video.mp4", "video/mp4"]);
     expect(reader.asked).toEqual([60]);
     expect(await fetchFile(null, peers, { chatId: -10, messageId: 61, sentAt: 1_788_487_000_000 })).toEqual({
-      outcome: "no-reader",
-      reason: "the owner's account is not connected",
+      outcome: "not-connected",
+      reason: "the account is not connected",
     });
   });
 

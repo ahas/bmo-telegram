@@ -1,11 +1,11 @@
 # bmo/telegram_messages
 
-Reads one chat's recent messages through the owner's account. It sends nothing into the chat and makes no room.
+Reads one chat's recent messages through a person's account that read it. It sends nothing into the chat and makes no room.
 Only a turn of the owner's may call it.
 
 ## Arguments
 
-- `chat` (required): the chat's number, or the name or handle the owner's account shows it by.
+- `chat` (required): the chat's number, or the name the reading account shows it by.
 - `max`: how many messages at most, 1 to 200; default: 50.
 - `since`: only messages sent at or after this moment, in epoch milliseconds; default: no bound.
 
@@ -48,5 +48,5 @@ An answer with `isError: true` is a refusal; its text says why.
   `/setprivacy`, choose Disable, then remove the bot from the group and invite it again.
 - A group room needs no new room mode: name its supervisors on the room (the console's room settings, or the
   receiver's `PUT /rooms/{roomId}/supervisors`), or let the owner's allow command add it to the listen list.
-  Avatar mode answers as the owner's own account, not the bot. In a group a message wakes the supervisor only by
+  Avatar mode answers as a person's own account, not the bot. In a group a message wakes the supervisor only by
   its name, a reply to its message, or the open window.

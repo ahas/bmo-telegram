@@ -38,9 +38,12 @@ fn every_key_of_the_file_is_read_and_none_is_empty() {
     place_linux,
     run_powershell,
     run_linux,
+    resident_linux_clear,
+    resident_linux,
+    resident_powershell,
     own_way,
     no_node,
-    verb,
+    account_unnamed,
     code_sent,
     code_wrong,
     password_needed,
@@ -140,9 +143,10 @@ fn every_key_of_the_file_is_read_and_none_is_empty() {
     place_linux,
     run_powershell,
     run_linux,
+    resident_powershell,
     own_way,
     no_node,
-    verb,
+    account_unnamed,
     code_sent,
     code_wrong,
     password_needed,
@@ -217,6 +221,12 @@ fn every_key_of_the_file_is_read_and_none_is_empty() {
   assert_eq!(label, "Telegram");
   // What a person's account signs in with, as the person's program takes it.
   assert_eq!(sign_in_fields, &["phone", "code", "password"]);
+  // The resident is started as a unit of the user's service manager that outlives the run (docs/people.md, 「The
+  // resident」), any failed one of its name cleared first.
+  assert_eq!(resident_linux.first().map(String::as_str), Some("systemd-run"));
+  assert!(resident_linux.iter().any(|argument| argument == "--user"));
+  assert!(resident_linux.iter().any(|argument| argument == "resident"));
+  assert_eq!(resident_linux_clear.first().map(String::as_str), Some("systemctl"));
   // The place commands make the folder of the account they are filled with and name the program laid there.
   for (place, placed) in [(place_powershell, placed_powershell), (place_linux, placed_linux)] {
     assert!(place.contains("{account}") && place.contains(placed.as_str()), "{place}");

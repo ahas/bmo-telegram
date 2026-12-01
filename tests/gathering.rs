@@ -85,7 +85,7 @@ async fn account(reader: Option<ReaderClient>) -> Account {
       TOKEN,
       &address,
       OWNER,
-      reader,
+      reader.map(|reader| Arc::new(reader) as Arc<dyn bmo_telegram::reader::Fetcher>),
       Arc::new(Seen::in_memory()),
       Arc::new(FileIds::in_memory()),
       spool,
@@ -96,7 +96,7 @@ async fn account(reader: Option<ReaderClient>) -> Account {
   }
 }
 
-// A reader whose owner's account hands over the bytes it is asked for.
+// A reader whose account hands over the bytes it is asked for.
 async fn reader_handing(bytes: &'static [u8]) -> ReaderClient {
   let fetched = |name: &str| {
     let mut answer = serde_json::to_value(MessageFile {
@@ -271,7 +271,7 @@ async fn a_file_past_the_bot_api_s_ceiling_is_asked_of_the_reader_and_with_none_
   assert_eq!(gathered["files"], json!([]));
   assert_eq!(gathered["gatherFailure"], POLICY.gathering.file_not_kept.as_str());
 
-  let mut read = account(Some(reader_handing(b"read by the owner's account").await)).await;
+  let mut read = account(Some(reader_handing(b"read by the account").await)).await;
 
   read.telegram.message(read.receiver(), big("big-2")).await.unwrap();
   next(&mut read.heard).await;
@@ -282,10 +282,7 @@ async fn a_file_past_the_bot_api_s_ceiling_is_asked_of_the_reader_and_with_none_
 
   assert_eq!(read.api.methods(), Vec::<String>::new());
   assert_eq!(file.id, "big-2");
-  assert_eq!(
-    file.bytes.read().await.expect("the gathered file's bytes"),
-    b"read by the owner's account"
-  );
+  assert_eq!(file.bytes.read().await.expect("the gathered file's bytes"), b"read by the account");
 
   // The file stood on the provider's disk while it crossed and is gone now the receiving side took it.
   let stood = std::fs::read_dir(&read.spool).expect("the gathering wrote the spool folder");

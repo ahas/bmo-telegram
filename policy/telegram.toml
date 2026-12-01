@@ -8,12 +8,12 @@
 # What the platform is called where a person reads it.
 label = "Telegram"
 # What the provider can do. Fetching a picture on demand, avatars, history, the list of rooms, the contacts,
-# starting a conversation, and hearing who is typing and who is online are the owner's account's, and stop
+# starting a conversation, and hearing who is typing and who is online are the person's account's, and stop
 # being true where that mode is not active, but for the contacts and starting a conversation, which a person's
 # own account does too while the road to people's nodes stands (docs/people.md); a room's members the bot account
 # tells on its own.
 can = ["text", "photo", "album", "document", "audio", "voice", "sticker", "reaction", "pin", "typing", "edit", "delete", "replyTo", "fetchMedia", "avatars", "history", "roomList", "contactList", "memberList", "startChat", "startGroup", "peopleTyping", "presence"]
-# The modes an answer cannot be pinned to a message of: what the owner's account read, the bot did not see.
+# The modes an answer cannot be pinned to a message of: what the person's account read, the bot did not see.
 # How Telegram describes a message not there to act on — deleted, never sent, or past the time it could be
 # changed — read without regard to case. Asking again would get the same answer.
 gone_descriptions = ["message to \\w+ not found", "MESSAGE_ID_INVALID", "message can't be (edited|deleted)"]
@@ -36,17 +36,24 @@ program_powershell = "bmo-telegram-person-windows-x64.exe"
 program_linux = "bmo-telegram-person-linux-x64"
 placed_powershell = "bmo-telegram-person.exe"
 placed_linux = "bmo-telegram-person"
-# The command that makes the program's folder for {account} and ends with one line: the folder, a tab, and the
-# SHA-256 of the program there in lowercase hex, or `-` where it holds none.
-place_powershell = "$f = Join-Path $env:LOCALAPPDATA 'bmo-telegram\\{account}'; New-Item -ItemType Directory -Force -Path $f | Out-Null; $p = Join-Path $f 'bmo-telegram-person.exe'; $h = if (Test-Path $p) { (Get-FileHash -Algorithm SHA256 -Path $p).Hash.ToLower() } else { '-' }; Write-Output \"$f`t$h\""
-place_linux = "f=\"$HOME/.local/share/bmo-telegram/{account}\"; mkdir -p \"$f\"; p=\"$f/bmo-telegram-person\"; if [ -f \"$p\" ]; then h=$(sha256sum \"$p\" | cut -d' ' -f1); else h=-; fi; printf '%s\\t%s\\n' \"$f\" \"$h\""
+# The command that makes the program's folder for {account}, with its acts/ and answers/, and ends with one line:
+# the folder, a tab, and the SHA-256 of the program there in lowercase hex, or `-` where it holds none.
+place_powershell = "$f = Join-Path $env:LOCALAPPDATA 'bmo-telegram\\{account}'; New-Item -ItemType Directory -Force -Path $f, (Join-Path $f 'acts'), (Join-Path $f 'answers') | Out-Null; $p = Join-Path $f 'bmo-telegram-person.exe'; $h = if (Test-Path $p) { (Get-FileHash -Algorithm SHA256 -Path $p).Hash.ToLower() } else { '-' }; Write-Output \"$f`t$h\""
+place_linux = "f=\"$HOME/.local/share/bmo-telegram/{account}\"; mkdir -p \"$f/acts\" \"$f/answers\"; chmod 700 \"$f\"; p=\"$f/bmo-telegram-person\"; if [ -f \"$p\" ]; then h=$(sha256sum \"$p\" | cut -d' ' -f1); else h=-; fi; printf '%s\\t%s\\n' \"$f\" \"$h\""
 # The command that runs the program at {program}, quoted for the shell.
 run_powershell = "& {program}"
 run_linux = "chmod +x {program} && {program}"
+# How the program's `ensure` starts the resident so it outlives the run (docs/people.md, 「The resident」), with
+# {account}, {program} and {folder} filled. On Linux and WSL, a transient unit of the user's service manager, any
+# failed one of the same name cleared first; on Windows, a hidden process created through Windows Management
+# Instrumentation, which is no child of the run's.
+resident_linux_clear = ["systemctl", "--user", "reset-failed", "bmo-telegram-{account}"]
+resident_linux = ["systemd-run", "--user", "--unit=bmo-telegram-{account}", "--collect", "--quiet", "--property=KillMode=mixed", "--property=TimeoutStopSec=15", "{program}", "resident", "{folder}"]
+resident_powershell = "$s = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }; $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '\"{program}\" resident \"{folder}\"'; CurrentDirectory = '{folder}'; ProcessStartupInformation = $s }; if ($r.ReturnValue -ne 0) { Write-Error \"Win32_Process Create answered $($r.ReturnValue)\"; exit 1 }"
 # The reasons a call for a person's account is refused with, each the detail of a `platform` refusal.
 own_way = "Telegram reads a person's account through a node of theirs alone; set the messenger account to a node."
 no_node = "The person's messenger account names no node to connect from."
-verb = "A person's own account sends only words, not {verb}."
+account_unnamed = "A conversation is started in a person's own account, and the call names no messenger account."
 code_sent = "Telegram sent a login code to the person's Telegram app; type it into the code field of their Telegram messenger account, and the next call signs the account in."
 code_wrong = "Telegram called the login code wrong; type the code Telegram sent into the code field of the Telegram messenger account."
 password_needed = "The Telegram account asks for its two-step password; type it into the password field of the Telegram messenger account."
@@ -69,27 +76,27 @@ sticker_unset = "No sticker set is configured."
 # by.
 mode_down = "Telegram's {mode} mode is not running: {why}."
 mode_missing = "Telegram does not read by that mode"
-# A send in the owner's own account of a {verb} it does not carry: it takes words, files, the typing mark, a
+# A send in a person's own account of a {verb} it does not carry: it takes words, files, the typing mark, a
 # delete, a reaction, a pin and an edit alone.
-owner_verb = "The owner's own account sends only text, photos, albums, documents, audio, the typing mark, deletes, reactions, pins and edits, not {verb}."
+owner_verb = "A person's own account sends only text, photos, albums, documents, audio, the typing mark, deletes, reactions, pins and edits, not {verb}."
 # A reaction or a pin, the {verb}, in the avatar's voice: it carries no words, so nothing could mark it as the
-# agent's rather than the owner's own.
-avatar_unmarked = "A {verb} in the avatar's voice would carry no mark of the agent and read as the owner's own, so the owner's account does not make it."
+# agent's rather than the person's own.
+avatar_unmarked = "A {verb} in the avatar's voice would carry no mark of the agent and read as the person's own, so the person's account does not make it."
 # A send in the avatar's voice that names no prefix: nothing would mark its words as the agent's.
 avatar_unprefixed = "A send in the avatar's voice needs a prefix, the speaking agent's name tag, and this send names none."
-# An edit in the avatar's voice: the account cannot tell a line the avatar sent from one the owner typed.
-avatar_edit = "An edit in the avatar's voice could put the agent's words into a line the owner typed, so the owner's account does not make it."
-# An act in the owner's account on a number the provider cannot line up with a line of that account: the
+# An edit in the avatar's voice: the account cannot tell a line the avatar sent from one the person typed.
+avatar_edit = "An edit in the avatar's voice could put the agent's words into a line the person typed, so the person's account does not make it."
+# An act in the person's account on a number the provider cannot line up with a line of that account: the
 # ledger holds it under both accounts' numbering, or not at all in a room the bot account reads.
-line_unknown = "The provider cannot tell which line of the owner's account that number names"
-# An edit in the owner's voice of a line someone else sent: only its sender may change it.
-not_own_line = "The message is not the owner's own, so his account cannot edit it."
+line_unknown = "The provider cannot tell which line of the person's account that number names"
+# An edit in a person's voice of a line someone else sent: only its sender may change it.
+not_own_line = "The message is not the person's own, so their account cannot edit it."
 # A typing send in the bot's voice that names an account: that account's typing, which only its own Telegram
 # account could show, and the provider holds none of it.
-typing_account = "Telegram shows typing only as the bot, for the answerer, or in the owner's own account; the provider holds no Telegram account of the account this typing is for."
-# A send into a room the bot is not in, in any voice but the owner's own, or in the avatar's where the room is not
-# added: such a room is the owner's account's alone.
-read_only = "The bot is not in this room: it is the owner's account's alone, and takes only the owner's own words, and the avatar's once the room is added."
+typing_account = "Telegram shows typing only as the bot, for the answerer, or in a person's own account; the provider holds no Telegram account of the account this typing is for."
+# A send into a room the bot is not in, in any voice but a person's own, or in the avatar's where the room is not
+# added: such a room is read through a person's account alone.
+read_only = "The bot is not in this room: it is read through a person's account, and takes only that person's own words, and the avatar's once the room is added."
 
 # A picture: the placeholder a picture message with no caption is handed over as, why one did not go, and how
 # one is redrawn. A picture named by something that is neither a web address nor a file under the picture
@@ -109,7 +116,7 @@ kept_threshold_bytes = 4000000
 kept_max_dimension = 1568
 kept_quality = 80
 
-# A send in the owner's own account: the largest file it carries, which is what one hop of a send can carry
+# A send in a person's own account: the largest file it carries, which is what one hop of a send can carry
 # rather than what Telegram would take, and why a file is left out before anything goes — it holds nothing, or
 # it is past that ceiling, {size} its own size and {largest} the ceiling's, each written as `megabytes` writes
 # {megabytes}.
@@ -119,7 +126,7 @@ empty_file = "{name}: the file is empty, so it was not sent."
 too_large = "{name}: {size} is too large; one file can be at most {largest}."
 megabytes = "{megabytes} MB"
 
-# A person's typing as the owner's account hears it: how long a mark stands unless Telegram tells it again, which
+# A person's typing as the person's account hears it: how long a mark stands unless Telegram tells it again, which
 # Telegram does every few seconds while the person goes on.
 [typing]
 lasts_ms = 6000
@@ -128,7 +135,7 @@ lasts_ms = 6000
 [gathering]
 # Why a file that could not be kept is handed over as not kept.
 file_not_kept = "The file could not be kept."
-# The largest body the reader's seam takes in one hand-over. A gathered file crosses whole as base64 in JSON, a
+# The largest body the seam takes in one hand-over. A gathered file crosses whole as base64 in JSON, a
 # third larger than its bytes, and the receiver keeps a file of up to 25 MiB, so the seam takes 48 MiB.
 seam_body_bytes = 50_331_648
 # A sound with no name of its own: a note somebody spoke, or a sound file they attached, with the extension

@@ -5,9 +5,9 @@ import { BOT_ID, keptService, OWNER_ID, standingClock } from "./support";
 
 import type { PeopleSources, PresenceHeard } from "../src/presence";
 
-// Who is writing and who is reachable, as the owner's account hears them (docs/reader.md, 「Typing and presence」).
+// Who is writing and who is reachable, as the account hears them (docs/reader.md, 「Typing and presence」).
 
-const peers = { ownerId: OWNER_ID, botId: BOT_ID };
+const peers = { me: OWNER_ID, botId: BOT_ID };
 const PERSON = 55;
 const GROUP = -5_000_000_001;
 const NOW = 1_700_000_000_000;

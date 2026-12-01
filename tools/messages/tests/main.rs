@@ -44,7 +44,7 @@ fn provider(asked: Arc<std::sync::Mutex<Vec<(String, String)>>>) -> Router {
           match query.get("chat").map(String::as_str) {
             Some("-9") => (
               StatusCode::NOT_FOUND,
-              axum::Json(json!({ "code": "not-found", "error": "the owner's account cannot resolve chat -9" })),
+              axum::Json(json!({ "code": "not-found", "error": "the account cannot resolve chat -9" })),
             )
               .into_response(),
             Some("Named") => axum::Json(json!({ "candidates": [

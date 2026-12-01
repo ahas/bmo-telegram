@@ -1,6 +1,6 @@
 //! The ledger of whose numbering each line of a room numbered per account stands under (docs/telegram.md, 「The
 //! owner's voice」): a number of the bot account's kept with its line's stamp and read back after a restart;
-//! records an earlier ledger left of the owner account's own numbers read back as they stand; a number under
+//! records an earlier ledger left of the account's own numbers read back as they stand; a number under
 //! both, or unlearned in a room the bot account reads, naming no line; and a provider number, which turns back
 //! by its own arithmetic and needs no record at all (docs/reader.md, 「Numbers」).
 
@@ -26,7 +26,7 @@ fn read(room: i64, id: i64, sender: i64, words: &str) -> Message {
   serde_json::from_value(message(room, id, sender, words)).expect("a message")
 }
 
-// A line as an earlier ledger wrote it, when the owner account's own numbers still crossed.
+// A line as an earlier ledger wrote it, when the account's own numbers still crossed.
 fn owner_record(file: &std::path::Path, room: i64, id: i64) {
   let mut line =
     serde_json::to_vec(&json!({ "chatId": room, "messageId": id, "by": "owner" })).expect("a record");
@@ -103,7 +103,7 @@ fn a_provider_number_of_a_room_needs_no_record_and_an_older_owner_number_stands_
 
   // What the reader gave the line from below every bot number turns back by its own arithmetic.
   assert_eq!(lines.line(GROUP, -999_999_100), Line::Owners);
-  // In a room the bot account never read, every number is the owner's account's.
+  // In a room the bot account never read, every number is the account's.
   assert_eq!(lines.line(OTHER_GROUP, -999_999_100), Line::Owners);
   assert_eq!(lines.line(OTHER_GROUP, 10), Line::Owners);
 }
@@ -114,7 +114,7 @@ fn an_edit_the_bot_account_reads_moves_the_words_of_a_line_it_holds_under_its_nu
 
   lines.bots(&read(GROUP, 7, 55, "old words"));
   lines.edited(&read(GROUP, 7, 55, "new words"));
-  lines.edited(&read(GROUP, 9, 42, "a line the owner's account sent"));
+  lines.edited(&read(GROUP, 9, 42, "a line the account sent"));
 
   assert!(matches!(lines.line(GROUP, 7), Line::Bots(stamp) if stamp.words == words_hash("new words")));
   assert_eq!(lines.line(GROUP, 9), Line::Unknown);

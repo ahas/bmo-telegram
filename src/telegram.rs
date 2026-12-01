@@ -13,6 +13,7 @@ use bmo_chat::{ChatMember, ChatReceiver, ChatVoice, GatheredPatch, MessageFile, 
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::accounts::OwnNumbers;
 use crate::albums::AlbumNames;
 use crate::avatar::AvatarLines;
 use crate::bot_api::BotApi;
@@ -23,7 +24,7 @@ use crate::kinds::Message;
 use crate::lines::Lines;
 use crate::members::{group_members, private_members, still_member};
 use crate::policy::POLICY;
-use crate::reader::ReaderClient;
+use crate::reader::Fetcher;
 use crate::reading::{Reading, SAFE_INTEGER, read, read_edit};
 use crate::seam::Presence;
 use crate::seen::Seen;
@@ -33,16 +34,19 @@ pub struct Telegram {
   api: BotApi,
   token_set: bool,
   owner_id: i64,
+  // The numbers the people's accounts speak under, each learnt from its account's resident or sign-in, by which
+  // their own lines are known (「The account's voice」).
+  own: Arc<OwnNumbers>,
   me: AtomicI64,
   albums: Mutex<AlbumNames>,
   gatherer: Arc<Gatherer>,
   seen: Arc<Seen>,
   file_ids: Arc<FileIds>,
-  // What the sends in the owner's voice went out as, so their echo is not handed over.
+  // What the sends in a person's voice went out as, so their echo is not handed over.
   echoes: Arc<Echoes>,
   // Whose numbering each line of a room numbered per account stands under.
   lines: Arc<Lines>,
-  // The avatar's lines, so one read back from the owner's number is handed over as the agent's own.
+  // The avatar's lines, so one read back from an account's own number is handed over as the agent's own.
   avatar: AvatarLines,
   // Why the bot account is not reading yet, or null once it is.
   standing: Mutex<Option<String>>,
@@ -108,20 +112,22 @@ pub const TITLE_FRESH: Duration = Duration::from_secs(600);
 pub const UNANSWERED_FRESH: Duration = Duration::from_secs(30);
 
 impl Telegram {
-  /// The bot account with its token, asking the Bot API at `api`, the owner's number, the reader where one
-  /// stands behind it, the record of what it has seen, that of the ids its files crossed with, and the folder
-  /// gathered files and the files of a multipart send stand in on this machine's disk.
+  /// The bot account with its token, asking the Bot API at `api`, the owner's number, whose one-to-one with the
+  /// bot is the owner's room, what fetches a file the Bot API will not hand the bot where one stands behind it,
+  /// the record of what it has seen, that of the ids its files crossed with, and the folder gathered files and the
+  /// files of a multipart send stand in on this machine's disk.
   pub fn new(
     token: &str,
     api: &str,
     owner_id: i64,
-    reader: Option<ReaderClient>,
+    reader: Option<Arc<dyn Fetcher>>,
     seen: Arc<Seen>,
     file_ids: Arc<FileIds>,
     spool: PathBuf,
   ) -> Self {
     let api = BotApi::new(api, token);
     let me = api.token_identity().unwrap_or_default();
+    let own = Arc::new(OwnNumbers::default());
 
     Self {
       gatherer: Arc::new(Gatherer::new(api.clone(), reader, file_ids.clone(), spool)),
@@ -129,12 +135,13 @@ impl Telegram {
       api,
       token_set: !token.trim().is_empty(),
       owner_id,
+      own: own.clone(),
       me: AtomicI64::new(me),
       albums: Mutex::default(),
       seen,
       echoes: Arc::default(),
       lines: Arc::new(Lines::in_memory()),
-      avatar: AvatarLines::new(owner_id),
+      avatar: AvatarLines::new(own),
       standing: Mutex::new(Some("the bot account has not been read yet".to_owned())),
       presence: Mutex::default(),
       titles: tokio::sync::Mutex::default(),
@@ -143,8 +150,20 @@ impl Telegram {
 
   /// The bot account whose avatar keeps the prefixes the sends name in `file`, read back after a restart.
   pub fn with_avatar_kept_in(mut self, file: std::path::PathBuf) -> Self {
-    self.avatar = AvatarLines::new(self.owner_id).kept_in(file);
+    self.avatar = AvatarLines::new(self.own.clone()).kept_in(file);
     self
+  }
+
+  /// The bot account knowing the people's accounts' own numbers by `own`, the one record the accounts keep.
+  pub fn with_own(mut self, own: Arc<OwnNumbers>) -> Self {
+    self.avatar = self.avatar.speaking_under(own.clone());
+    self.own = own;
+    self
+  }
+
+  /// The numbers the people's accounts speak under.
+  pub fn own(&self) -> &Arc<OwnNumbers> {
+    &self.own
   }
 
   /// The avatar's lines as the bot account reads them back.
@@ -158,7 +177,7 @@ impl Telegram {
     self
   }
 
-  /// Whose numbering each line of a room numbered per account stands under (docs/telegram.md, 「The owner's
+  /// Whose numbering each line of a room numbered per account stands under (docs/telegram.md, 「The account's
   /// voice」).
   pub fn lines(&self) -> &Arc<Lines> {
     &self.lines
@@ -308,11 +327,11 @@ impl Telegram {
     }
   }
 
-  /// A room of the owner's account the bot is not in, as the protocol shapes it under `title` (docs/telegram.md,
-  /// 「The rooms」). Where the receiving side reads it, it can be answered in the avatar: it takes the owner's own
-  /// voice and the avatar's, the bot's number stands as the agent's identity, and no person of a one-to-one is
-  /// named, since the person speaks with the owner there. Otherwise it is read-only: the owner's own voice alone,
-  /// and no number of the provider's own, so its identity is null.
+  /// A room of the person's account the bot is not in, as the protocol shapes it under `title` (docs/telegram.md,
+  /// 「The rooms」). Where the receiving side reads it, it can be answered in the avatar: it takes the person's own
+  /// voice and the avatar's, and no person of a one-to-one is named, since the person in it speaks with the
+  /// account's person. Otherwise it is read-only: the person's own voice alone, and no number of the provider's
+  /// own, so its identity is null.
   pub fn account_room_of(&self, chat_id: i64, title: Option<String>, read: bool) -> ProviderRoom {
     if read {
       return ProviderRoom {
@@ -342,7 +361,7 @@ impl Telegram {
     &self.api
   }
 
-  /// The notes of what the sends in the owner's voice went out as.
+  /// The notes of what the sends in a person's voice went out as.
   pub fn echoes(&self) -> &Arc<Echoes> {
     &self.echoes
   }
@@ -407,9 +426,9 @@ impl Telegram {
     });
   }
 
-  // Whether a message the bot account read, showing `act`, is the owner's and the echo of a send in his voice.
+  // Whether a message the bot account read, showing `act`, is an account's own and the echo of a send in that voice.
   async fn owners_echo(&self, act: OwnerAct, message: &Message) -> bool {
-    if !message.from.as_ref().is_some_and(|from| from.id == self.owner_id) {
+    if !message.from.as_ref().is_some_and(|from| self.own.holds(from.id)) {
       return false;
     }
 
@@ -419,7 +438,7 @@ impl Telegram {
   }
 
   /// One new message: handed over as it reads, its picture with it, its file and assets promised and gathered
-  /// after; the echo of a send in the owner's voice is not handed over.
+  /// after; the echo of a send in a person's voice is not handed over.
   pub async fn message(&self, receiver: Arc<dyn ChatReceiver>, raw: Value) -> Result<(), String> {
     let message: Message = serde_json::from_value(raw.clone()).map_err(|why| why.to_string())?;
     let chat_id = message.chat.id;
@@ -432,7 +451,7 @@ impl Telegram {
       self.seen.wrote_privately(chat_id);
     }
 
-    // The owner's own message, or the service message of his pin, made in the owner's voice: the sender holds
+    // The person's own message, or the service message of its pin, made in a person's voice: the sender holds
     // it already.
     let act = if message.pinned_message.is_some() { OwnerAct::Pinned } else { OwnerAct::Said };
 
@@ -521,7 +540,7 @@ impl Telegram {
 
     self.lines.edited(&message);
 
-    // The owner's own edit, made in the owner's voice: the sender holds it already.
+    // The person's own edit, made in a person's voice: the sender holds it already.
     if self.owners_echo(OwnerAct::Edited, &message).await || !self.listened(chat_id) {
       return Ok(());
     }

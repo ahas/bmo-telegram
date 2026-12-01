@@ -58,12 +58,12 @@ function deps(
 ): Suite {
   const { client, downloads } = fakeClient(entities, members);
 
-  return { client, downloads, store: new ReaderStore(":memory:"), service: keptService({ seen }), avatarDir: scratch("avatars"), ownerId, botId };
+  return { client, downloads, store: new ReaderStore(":memory:"), service: keptService({ seen }), avatarDir: scratch("avatars"), me: ownerId, botId };
 }
 
 describe("whose picture is worth having", () => {
   test("every room and everyone who has spoken, the bot among them, each named once", () => {
-    const subjects = avatarSubjects({ chatIds: [ROOM_ID, ROOM_ID, ownerId], senderIds: [7, 7, ownerId], ownerId, botId });
+    const subjects = avatarSubjects({ chatIds: [ROOM_ID, ROOM_ID, ownerId], senderIds: [7, 7, ownerId], me: ownerId, botId });
 
     expect(subjects).toEqual([
       { kind: "room", subjectId: ROOM_ID, peer: ROOM_ID },
@@ -74,8 +74,8 @@ describe("whose picture is worth having", () => {
     ]);
   });
 
-  test("the owner's own chat wears the bot's picture and the owner keeps their own where they speak", () => {
-    const subjects = avatarSubjects({ chatIds: [ownerId], senderIds: [ownerId], ownerId, botId });
+  test("the account's chat with the bot wears the bot's picture and the account keeps its own where it speaks", () => {
+    const subjects = avatarSubjects({ chatIds: [ownerId], senderIds: [ownerId], me: ownerId, botId });
 
     expect(subjects.find((subject) => subject.kind === "room")?.peer).toBe(botId);
     expect(subjects.find((subject) => subject.kind === "person")?.peer).toBe(ownerId);
@@ -170,7 +170,10 @@ describe("taking one subject's picture", () => {
 
     entities.set(7, user(7, null));
 
-    expect(await refreshAvatar(suite, subject)).toBe("none");
+    const changes: unknown[] = [];
+
+    expect(await refreshAvatar(suite, subject, null, (_, change) => changes.push(change))).toBe("none");
+    expect(changes).toEqual([{ gone: true }]);
 
     const held = suite.store.getAvatar("person", 7);
 
@@ -197,12 +200,21 @@ describe("one pass over everyone", () => {
     const suite = deps(entities, new Map(), { rooms: [ROOM_ID, ownerId], people: [ownerId, botId] });
 
     expect(await sweepAvatars(suite)).toEqual({ taken: 4, unchanged: 0, none: 0, failed: 0 });
-    // The owner's one-to-one is numbered by the owner's own account: as a room it wears the bot's picture,
-    // as a person it wears the owner's.
+    // The account's chat with the bot is numbered by the account's own number: as a room it wears the bot's
+    // picture, as a person the account wears its own.
     expect(suite.store.getAvatar("room", ownerId)?.photoId).toBe("99");
     expect(suite.store.getAvatar("person", ownerId)?.photoId).toBe("55");
     expect(suite.store.getAvatar("room", ROOM_ID)?.photoId).toBe("88");
-    expect(suite.service.changed).toEqual([{ rooms: [ROOM_ID, ownerId], people: [ownerId, botId] }]);
+    // Each picture taken goes to the service as its bytes, in one word of the pass.
+    expect(suite.service.changed.map((one) => one.pictures.map((picture) => [picture.kind, picture.id, picture.bytes !== ""]))).toEqual([
+      [
+        ["room", ROOM_ID, true],
+        ["room", ownerId, true],
+        ["person", ownerId, true],
+        ["person", botId, true],
+      ],
+    ]);
+    expect(suite.service.changed[0]?.gone).toEqual([]);
 
     expect(await sweepAvatars(suite)).toEqual({ taken: 0, unchanged: 4, none: 0, failed: 0 });
     expect(suite.service.changed).toHaveLength(1);

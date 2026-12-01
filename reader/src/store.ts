@@ -1,6 +1,6 @@
-// The reader's own store, a SQLite file in the provider's data folder: how far the history walk of
-// each room has come, and which profile picture is held for each room and person. Nothing else reads
-// it; the files the pictures are kept in stand beside it, and the service serves them.
+// The resident's own store, a SQLite file in the program's folder: how far the history walk of each room has
+// come, whether the account's one-to-ones were gathered for their first walk, and which profile picture is held
+// for each room and person. Nothing else reads it; the pictures go to the service, which serves them.
 
 import { Database } from "bun:sqlite";
 
@@ -15,13 +15,6 @@ export interface AvatarRecord {
   photoId: string | null;
   path: string | null;
   updatedAt: number;
-}
-
-// One kept picture as the service lists it.
-export interface KeptAvatar {
-  kind: AvatarKind;
-  id: number;
-  takenAt: number;
 }
 
 // How far one room's history walk came: the lowest number reached, and when the top was.
@@ -46,6 +39,7 @@ export class ReaderStore {
     this.db = new Database(path, { create: true });
     this.db.run("PRAGMA journal_mode = WAL");
     this.db.run("CREATE TABLE IF NOT EXISTS history (chat_id INTEGER PRIMARY KEY, reached_id INTEGER NOT NULL, done_at INTEGER)");
+    this.db.run("CREATE TABLE IF NOT EXISTS marks (name TEXT PRIMARY KEY, at INTEGER NOT NULL)");
     this.db.run(
       "CREATE TABLE IF NOT EXISTS avatars (kind TEXT NOT NULL, subject_id INTEGER NOT NULL, photo_id TEXT, path TEXT, updated_at INTEGER NOT NULL, PRIMARY KEY (kind, subject_id))",
     );
@@ -59,11 +53,25 @@ export class ReaderStore {
     return row === null ? null : { reachedId: row.reached_id, doneAt: row.done_at };
   }
 
-  /** The lowest number the walk of a room has reached: never higher than it already stood. */
+  /** The lowest number the walk of a room has reached: never higher than it already stood, 0 standing for none. */
   setHistoryReached(chatId: number, reachedId: number): void {
     this.db
-      .query("INSERT INTO history (chat_id, reached_id) VALUES (?, ?) ON CONFLICT (chat_id) DO UPDATE SET reached_id = MIN(reached_id, excluded.reached_id)")
+      .query(
+        "INSERT INTO history (chat_id, reached_id) VALUES (?, ?) ON CONFLICT (chat_id) DO UPDATE SET reached_id = CASE WHEN reached_id = 0 THEN excluded.reached_id ELSE MIN(reached_id, excluded.reached_id) END",
+      )
       .run(chatId, reachedId);
+  }
+
+  /** A room set down to be walked, where it is not already. */
+  queueWalk(chatId: number): void {
+    this.db.query("INSERT INTO history (chat_id, reached_id) VALUES (?, 0) ON CONFLICT (chat_id) DO NOTHING").run(chatId);
+  }
+
+  /** The one-to-ones set down to be walked whose walk has not reached their top. */
+  pendingWalks(): number[] {
+    return (this.db.query("SELECT chat_id FROM history WHERE chat_id > 0 AND done_at IS NULL ORDER BY chat_id").all() as { chat_id: number }[]).map(
+      (row) => row.chat_id,
+    );
   }
 
   markHistoryDone(chatId: number, at: number = Math.floor(Date.now() / 1000)): void {
@@ -72,27 +80,21 @@ export class ReaderStore {
       .run(chatId, at);
   }
 
+  /** Whether the mark `name` was set, such as the one-to-ones gathered for their first walk. */
+  marked(name: string): boolean {
+    return this.db.query("SELECT 1 FROM marks WHERE name = ?").get(name) !== null;
+  }
+
+  mark(name: string, at: number = Date.now()): void {
+    this.db.query("INSERT INTO marks (name, at) VALUES (?, ?) ON CONFLICT (name) DO NOTHING").run(name, at);
+  }
+
   getAvatar(kind: AvatarKind, subjectId: number): AvatarRecord | null {
     const row = this.db.query("SELECT * FROM avatars WHERE kind = ? AND subject_id = ?").get(kind, subjectId) as AvatarRow | null;
 
     return row === null
       ? null
       : { kind: row.kind as AvatarKind, subjectId: row.subject_id, photoId: row.photo_id, path: row.path, updatedAt: row.updated_at };
-  }
-
-  /** Every picture with a file standing behind it, as the service lists them. */
-  keptAvatars(): KeptAvatar[] {
-    const rows = this.db
-      .query("SELECT kind, subject_id, updated_at FROM avatars WHERE photo_id IS NOT NULL AND path IS NOT NULL")
-      .all() as { kind: string; subject_id: number; updated_at: number }[];
-
-    // A record written before times crossed in milliseconds holds seconds; it is read as the millisecond it
-    // names.
-    return rows.map((row) => ({
-      kind: row.kind as AvatarKind,
-      id: row.subject_id,
-      takenAt: row.updated_at < 1_000_000_000_000 ? row.updated_at * 1000 : row.updated_at,
-    }));
   }
 
   saveAvatar(record: AvatarRecord): void {

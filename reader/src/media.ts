@@ -1,4 +1,4 @@
-// What the owner's account fetches of a message: a picture or a file the Bot API will not hand the bot,
+// What the account fetches of a message: a picture or a file the Bot API will not hand the bot,
 // found by the message's number and, where the account numbers the room its own way, by the second it
 // was sent in (the service asks with epoch milliseconds, Telegram keeps seconds); and the name a file with
 // none of its own is given.
@@ -10,15 +10,16 @@ import { POLICY } from "./policy";
 import type { Api, TelegramClient } from "telegram";
 import type { MessageFile } from "./service";
 
-// Who is asked about a room: the account sees the owner's one-to-one with the bot from its own side,
-// as the chat with the bot; every other room is its own peer.
+// Who is asked about a room: the account sees the account's chat with the provider's bot from its own side,
+// as the chat with the bot, which the service numbers by the account's own number; every other room is its own
+// peer. `me` is the account's own number, read from Telegram as it connects.
 export interface Peers {
-  ownerId: number;
+  me: number;
   botId: number | null;
 }
 
 export function peerOf(chatId: number, peers: Peers): number {
-  return chatId === peers.ownerId && peers.botId !== null ? peers.botId : chatId;
+  return chatId === peers.me && peers.botId !== null ? peers.botId : chatId;
 }
 
 const imageFileExtensions = new Set(["jpg", "jpeg", "png", "webp", "gif"]);
@@ -120,9 +121,9 @@ export async function readerMessageFor(
 export type Fetched =
   | ({ outcome: "fetched" } & MessageFile)
   | { outcome: "unavailable"; reason: string }
-  | { outcome: "no-reader"; reason: string };
+  | { outcome: "not-connected"; reason: string };
 
-export const noReader = "the owner's account is not connected";
+export const noReader = "the account is not connected";
 
 async function downloaded(client: TelegramClient, message: Api.Message): Promise<Uint8Array> {
   const data = await client.downloadMedia(message);
@@ -139,7 +140,7 @@ export async function pictureOf(client: TelegramClient, message: Api.Message): P
   try {
     return { id: fileIdOf(message), name: `${message.id}.jpg`, mime: "image/jpeg", bytes: Buffer.from(await downloaded(client, message)).toString("base64"), kind: "photo" };
   } catch (error) {
-    console.error(`reader photo download for message ${message.id} failed:`, error);
+    console.error(`resident: photo download for message ${message.id} failed:`, error);
 
     return null;
   }
@@ -152,7 +153,7 @@ export async function fetchPicture(
   asked: { chatId: number; messageId: number; sentAt: number | null },
 ): Promise<Fetched> {
   if (client === null) {
-    return { outcome: "no-reader", reason: noReader };
+    return { outcome: "not-connected", reason: noReader };
   }
 
   try {
@@ -160,7 +161,7 @@ export async function fetchPicture(
     const message = await readerMessageFor(client, peers, asked.chatId, asked.messageId, sentAt, messageHasPhoto);
 
     if (message === "none") return { outcome: "unavailable", reason: "the message carries no picture" };
-    if (message === null) return { outcome: "unavailable", reason: "the owner's account found no such message" };
+    if (message === null) return { outcome: "unavailable", reason: "the account found no such message" };
 
     const bytes = await downloaded(client, message);
 
@@ -177,7 +178,7 @@ export async function fetchFile(
   asked: { chatId: number; messageId: number; sentAt: number },
 ): Promise<Fetched> {
   if (client === null) {
-    return { outcome: "no-reader", reason: noReader };
+    return { outcome: "not-connected", reason: noReader };
   }
 
   try {
@@ -185,7 +186,7 @@ export async function fetchFile(
     const message = await readerMessageFor(client, peers, asked.chatId, asked.messageId, sentAt, (one) => one.document !== undefined && one.document !== null);
 
     if (message === null || message === "none") {
-      return { outcome: "unavailable", reason: "the owner's account found no file under this message" };
+      return { outcome: "unavailable", reason: "the account found no file under this message" };
     }
 
     const document = message.document!;

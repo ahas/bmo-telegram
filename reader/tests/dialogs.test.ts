@@ -2,17 +2,16 @@ import { afterAll, describe, expect, test } from "bun:test";
 
 import { accountRooms, roomLister } from "../src/dialogs";
 import { contactLister } from "../src/contacts";
-import { readerHandler } from "../src/routes";
-import { BOT_ID, OWNER_ID, ROOM_ID } from "./support";
+import { BOT_ID, OWNER_ID, ROOM_ID, noHistory, servedRoutes } from "./support";
 
 import type { TelegramClient } from "telegram";
 import type { OwnerAccount } from "../src/owner";
 
-// The rooms of the owner's account: its dialogs as the service numbers them, read again only once the list
+// The rooms of the account: its dialogs as the service numbers them, read again only once the list
 // last read has gone stale, and the route that answers them while the account is connected.
 
 const token = "seam-token";
-const peers = { ownerId: OWNER_ID, botId: BOT_ID };
+const peers = { me: OWNER_ID, botId: BOT_ID };
 const owner: OwnerAccount = {
   say: async () => ({ id: null, text: "" }),
   album: async () => [],
@@ -58,7 +57,7 @@ function served(connected: boolean): ReturnType<typeof Bun.serve> {
   return Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch: readerHandler({
+    fetch: servedRoutes({
       token,
       peers,
       owner,
@@ -66,7 +65,7 @@ function served(connected: boolean): ReturnType<typeof Bun.serve> {
       rooms: roomLister(peers),
       contacts: async () => [],
       start: async () => ({ outcome: "refused", reason: "never asked" }),
-      avatars: () => [],
+      history: noHistory,
       messages: async () => [],
       members: async () => [],
       missing: () => "the account's values are not set",

@@ -3,18 +3,19 @@
 This repository is the Telegram chat provider, `bmo-telegram`: Telegram as the receiver sees every chat
 service, through bmo-chat's provider contract. The service at the root holds the bot account's connection to
 the Bot API, declares the provider's modes, capabilities and dialect, performs the send verbs and hands what
-its rooms say to the receiver. The owner's own account is the reader's, a bun process in `reader/` that only
-the service calls, over the loopback.
+its rooms say to the receiver. Every person's own account, the platform administrator's among them, is read on
+the person's own node by the person's program, built from the bun package in `reader/`, which the service reaches
+only through the node service's runs.
 
 ## Rules
 
 - **`docs/` is canonical.** Read the document covering a change before changing code. A change that would
   make it wrong or incomplete repairs it first, stating what is true now, and the code is then written to
   match. `docs/boundary-api.md` states every route this provider serves, every call it makes on another unit,
-  the seam between its two processes and the configuration it reads.
+  the seam between the service and the person's program and the configuration it reads.
 - **No `bmo-*` dependency but the base libraries** `bmo-chat`, `bmo-chat-client` and `bmo-ui`. Another unit is
   reached over HTTP, as the boundary states; a helper an old shared crate held is copied into a crate here.
-  The reader depends on no `@bmo/` package. The testbed's `dependencies` check fails on the first and
+  The person's program depends on no `@bmo/` package. The testbed's `dependencies` check fails on the first and
   `tests/repository.rs` on the second (`docs/checks.md`).
 - **The provider declares what it is.** Its modes, capabilities and dialect are its own declaration; nothing
   here names the receiver's internals or another provider, and nothing branches on an agent's name.
@@ -30,10 +31,10 @@ the service calls, over the loopback.
   check, which the declaration enables, holds it: no mail address, home path, telephone number, token or private network address. The check reports
   the file, the line and the kind, never the value.
 - **Tests live in `tests/`.** A crate's tests are in its own `tests/`; checks that span the repository and the
-  service's own tests are in the root `tests/`; the reader's are in `reader/tests/`. No test module sits in
+  service's own tests are in the root `tests/`; the person's program's are in `reader/tests/`. No test module sits in
   `src/`; a private function a test needs becomes public in its own module.
 - **No directory named after its parent** (no `x/x`), and **only Cargo manifests at the root**: the root
-  `Cargo.toml` is the workspace and also the service's package. The reader's `package.json` is in `reader/`.
+  `Cargo.toml` is the workspace and also the service's package. The person's program's `package.json` is in `reader/`.
 - **Documents state what is true now**: no change history, no quoted source and no file-and-line pins.
 
 ## Checks
@@ -55,4 +56,4 @@ verb and runs `cargo` as a plain command, `bmo cargo <cargo arguments…>` carri
 The version is the set's, read off the git tags when a build is made: the testbed hands it to the build as
 `BMO_VERSION`, as bmo-chat's `docs/conventions.md` 「Versions」 states. A release only tags a commit, so a commit,
 a deploy, a fix or a contract change moves none, and a deployment is told apart by its commit. The version fields
-of the Cargo manifest and the reader's `package.json` are placeholders that never move.
+of the Cargo manifest and the person's program's `package.json` are placeholders that never move.

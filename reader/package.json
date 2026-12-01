@@ -4,11 +4,8 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "description": "The Telegram provider's reader: the owner's own account over MTProto, read only, behind the service.",
+  "description": "The Telegram provider's person program: one account over MTProto on a person's node.",
   "scripts": {
-    "start": "bun src/main.ts",
-    "login": "bun src/login.ts",
-    "history": "bun src/walk.ts",
     "check": "tsc --noEmit"
   },
   "dependencies": {

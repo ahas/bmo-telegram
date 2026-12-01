@@ -1,14 +1,46 @@
 import { expect, test } from "bun:test";
 
-import { readerSettings } from "../src/config";
+import { places, registrationFromEnvironment, registrationOf } from "../src/config";
 
-// The reader's configuration (docs/boundary-api.md, 「Configuration」).
+// What a run hands the resident, and where the folder's files stand (docs/boundary-api.md, 「The seam over runs」).
 
-const required = { BMO_OWNER_ID: "42", BMO_TELEGRAM_TOKEN: "seam", BMO_TELEGRAM_DATA: "/data" };
+const app = { TG_API_ID: "12345", TG_API_HASH: "hash" };
 
-test("the account is kept online unless the switch says false, and a switch neither true nor false is refused", () => {
-  expect(readerSettings(required).online).toBe(true);
-  expect(readerSettings({ ...required, BMO_TELEGRAM_READER_ONLINE: "true" }).online).toBe(true);
-  expect(readerSettings({ ...required, BMO_TELEGRAM_READER_ONLINE: "false" }).online).toBe(false);
-  expect(() => readerSettings({ ...required, BMO_TELEGRAM_READER_ONLINE: "yes" })).toThrow("BMO_TELEGRAM_READER_ONLINE must be true or false");
+test("the registration a run hands carries the app, the bot and the online switch, and refuses what is not one", () => {
+  expect(registrationFromEnvironment({ ...app, TG_BOT_ID: "7000000001" })).toEqual({
+    apiId: 12345,
+    apiHash: "hash",
+    botId: 7_000_000_001,
+    online: true,
+    testDc: null,
+  });
+  expect(registrationFromEnvironment({ ...app, TG_ONLINE: "false", TG_TEST_DC: '{"id":2,"address":"192.0.2.1"}' })).toMatchObject({
+    botId: null,
+    online: false,
+    testDc: { id: 2, address: "192.0.2.1" },
+  });
+  expect(() => registrationFromEnvironment({ ...app, TG_ONLINE: "yes" })).toThrow("TG_ONLINE must be true or false");
+  expect(() => registrationFromEnvironment({ TG_API_HASH: "hash" })).toThrow("TG_API_ID is not a number");
+});
+
+test("a registration as a route's body reads back as the run handed it, and nothing else reads as one", () => {
+  const registration = registrationFromEnvironment({ ...app, TG_BOT_ID: "9" });
+
+  expect(registrationOf(JSON.parse(JSON.stringify(registration)))).toEqual(registration);
+  expect(registrationOf({ apiId: "12345", apiHash: "hash" })).toBeNull();
+  expect(registrationOf(null)).toBeNull();
+});
+
+test("the folder holds the session, the lock, the resident's file, the answers and the acts", () => {
+  expect(places("/f")).toEqual({
+    store: "/f/reader.db",
+    avatars: "/f/avatars",
+    lock: "/f/lock",
+    session: "/f/session",
+    pendingSession: "/f/session.pending",
+    signIn: "/f/sign-in.json",
+    resident: "/f/resident.json",
+    answers: "/f/answers",
+    acts: "/f/acts",
+  });
 });

@@ -1,10 +1,10 @@
-//! A send in the owner's account (docs/telegram.md, 「The owner's voice」, 「The avatar」): the words in the parts
+//! A send in the person's account (docs/telegram.md, 「The account's voice」, 「The avatar」): the words in the parts
 //! and the markup the bot's send would take, and files gathered into the albums Telegram takes, each sent
-//! through the reader over the seam and noted, so the bot account's sight of it is known as its echo; the
-//! typing mark, a delete, and the owner's own reaction, pin and edit, the edit and the pin noted as well. The
-//! owner's own words go as they are, the avatar's behind its prefix. The message a reply or an act names reaches
-//! the owner's account under that account's own number, the bot account's numbers looked up by the line's stamp.
-//! What the owner's account refuses comes back as the reader said it.
+//! through the account's resident and noted, so the bot account's sight of it is known as its echo; the
+//! typing mark, a delete, and the person's own reaction, pin and edit, the edit and the pin noted as well. The
+//! person's own words go as they are, the avatar's behind its prefix. The message a reply or an act names reaches
+//! the person's account under that account's own number, the bot account's numbers looked up by the line's stamp.
+//! What the person's account refuses comes back as the resident said it.
 
 use std::path::Path;
 
@@ -97,7 +97,7 @@ pub fn albums<T: Clone>(files: &[T], kind: impl Fn(&T) -> Kind, limit: usize) ->
   albums
 }
 
-/// A size as the owner reads it, in megabytes: to one place below ten, whole above.
+/// A size as a person reads it, in megabytes: to one place below ten, whole above.
 pub fn megabytes(size: u64) -> String {
   let mib = 1024.0 * 1024.0;
   let places = if size < 10 * 1024 * 1024 { 1 } else { 0 };
@@ -126,13 +126,13 @@ pub fn caption_of(field: Option<&str>) -> String {
   js::trim(&field.unwrap_or_default().replace("\r\n", "\n").replace('\r', "\n")).to_owned()
 }
 
-// The names the owner's account refuses a send by: while it is not connected, where it holds no line under the
+// The names the person's account refuses a send by: while it is not connected, where it holds no line under the
 // number an act names, and where the line an edit names is not its own.
 const UNAVAILABLE: &str = "unavailable";
 const GONE: &str = "gone";
 const NOT_OWN: &str = "not-own";
 
-// One item of the owner's album as a file: one handed over as it is, one named by an address read where a
+// One item of the person's album as a file: one handed over as it is, one named by an address read where a
 // picture of the bot's may be read from.
 async fn file_of(
   speaker: &Speaker,
@@ -158,7 +158,7 @@ async fn file_of(
   })
 }
 
-// One file of the owner's album, kept for sending or missed for why it cannot go: no bytes to read at all, or a
+// One file of the person's album, kept for sending or missed for why it cannot go: no bytes to read at all, or a
 // size Telegram refuses. The size is asked of the file where it stands, so none is read whole to count it.
 async fn refused_size(file: FileItem) -> Result<FileItem, MissedPicture> {
   let detail = match file.bytes.size().await {
@@ -175,28 +175,33 @@ async fn refused_size(file: FileItem) -> Result<FileItem, MissedPicture> {
   }
 }
 
-// What a number of the room names on the owner's account: the account's own number for the line, why it names
-// none, or the reader's refusal of another kind.
+// What a number of the room names on the person's account: the account's own number for the line, why it names
+// none, or the resident's refusal of another kind.
 enum Named {
   Held(i64),
   Unnamed(String),
   Refused(ChatRefusal),
 }
 
-/// The owner's account as one send uses it: the bot account's sending, for where a picture is read from and the
-/// record of rooms sent into; the reader the owner's account is reached through; the notes of what went; the
-/// voice the send was asked in; and the prefix its words go behind, none for the owner's own words.
+/// The person's account as one send uses it: the bot account's sending, for where a picture is read from and the
+/// record of rooms sent into; the resident the person's account is reached through; the notes of what went; the
+/// voice the send was asked in; and the prefix its words go behind, none for the person's own words.
 pub struct OwnerVoice<'a> {
   pub speaker: &'a Speaker,
   pub reader: &'a ReaderClient,
+  /// The chat the account knows the room by: a one-to-one's own chat for its band room, a group's own number.
+  pub chat: i64,
+  /// Whether the numbers the account's sends answer stand in the room: false in a basic group read through another
+  /// account, where the provider's numbering is that account's (docs/people.md, 「Numbers」).
+  pub numbers_own: bool,
   pub echoes: &'a Echoes,
   pub voice: ChatVoice,
   pub prefix: Option<&'a str>,
 }
 
 impl OwnerVoice<'_> {
-  // What the owner's account refused, as the provider refuses it: the voice not running, a message no longer
-  // there, a line not the owner's own, or the account's own words.
+  // What the person's account refused, as the provider refuses it: the voice not running, a message no longer
+  // there, a line not the person's own, or the account's own words.
   fn refusal(&self, name: &str, error: &str) -> ChatRefusal {
     match name {
       UNAVAILABLE => POLICY.mode_down(&wire_name(&self.voice), Some(error)),
@@ -206,17 +211,20 @@ impl OwnerVoice<'_> {
     }
   }
 
-  // What the number `message_id` of the room names on the owner's account (docs/telegram.md, 「The owner's
+  // What the number `message_id` of the room names on the person's account (docs/telegram.md, 「The account's
   // voice」): the number as it stands where it is the account's own, else the line the bot account's number was
   // kept with, looked for on the account by its stamp.
   async fn named(&self, chat_id: i64, message_id: i64) -> Result<Named, NotCarried> {
     let stamp = match self.speaker.lines.line(chat_id, message_id) {
+      Line::Owners if message_id < 0 && !self.numbers_own => {
+        return Ok(Named::Unnamed(POLICY.refusals.line_unknown.clone()));
+      }
       Line::Owners => return Ok(Named::Held(message_id)),
       Line::Unknown => return Ok(Named::Unnamed(POLICY.refusals.line_unknown.clone())),
       Line::Bots(stamp) => stamp,
     };
 
-    Ok(match self.reader.owner_line(chat_id, &stamp).await? {
+    Ok(match self.reader.owner_line(self.chat, &stamp).await? {
       AsOwner::Sent(Some(own)) => Named::Held(own),
       AsOwner::Sent(None) => Named::Unnamed(POLICY.refusals.line_unknown.clone()),
       AsOwner::Refused { name, error } if name == GONE => Named::Unnamed(error),
@@ -224,7 +232,7 @@ impl OwnerVoice<'_> {
     })
   }
 
-  // The owner's account's number for the message an act names, or the act refused: marked gone where the number
+  // The person's account's number for the message an act names, or the act refused: marked gone where the number
   // names no line there.
   async fn acted_on(
     &self,
@@ -238,7 +246,7 @@ impl OwnerVoice<'_> {
     })
   }
 
-  // The owner's account's number for the message a send answers, or the send refused where it names no line
+  // The person's account's number for the message a send answers, or the send refused where it names no line
   // there, rather than sent without the reference.
   async fn answering(
     &self,
@@ -272,8 +280,8 @@ impl OwnerVoice<'_> {
     }
   }
 
-  /// One send in the owner's account: words, a picture, a file, a sound or an album, each as the bot's send
-  /// would carry it, the typing mark, a delete, or a reaction, a pin or an edit in the owner's own voice; any
+  /// One send in the person's account: words, a picture, a file, a sound or an album, each as the bot's send
+  /// would carry it, the typing mark, a delete, or a reaction, a pin or an edit in the person's own voice; any
   /// other verb refused.
   pub async fn send(&self, request: &ChatSendRequest) -> Sent {
     let room = request.room_id;
@@ -330,7 +338,7 @@ impl OwnerVoice<'_> {
     }
   }
 
-  /// The markdown said in the room through the reader in the parts the dialect divides it into, behind the
+  /// The markdown said in the room through the resident in the parts the dialect divides it into, behind the
   /// prefix where there is one, each in its markup and as its plain text where the account refuses the markup,
   /// the first answering the message named: the message the first part went out as. A part that does not go
   /// ends the send there.
@@ -351,8 +359,8 @@ impl OwnerVoice<'_> {
     for part in self.parts(markdown, fold) {
       let pinned = if first.is_none() { reply_to } else { None };
 
-      match self.reader.owner_say(chat_id, &part, silent, pinned).await? {
-        // The number the reader answered is the provider's own for the line where the room numbers per
+      match self.reader.owner_say(self.chat, &part, silent, pinned).await? {
+        // The number the resident answered is the provider's own for the line where the room numbers per
         // account (docs/reader.md, 「Numbers」): the copy the sender keeps stands under it, and the echo note
         // matches such a room's lines by their words.
         AsOwner::Sent(went) => {
@@ -365,12 +373,12 @@ impl OwnerVoice<'_> {
     }
 
     Ok(ChatSendResult::Sent(ChatSent {
-      message_id: first.flatten(),
+      message_id: first.flatten().filter(|_| self.numbers_own),
       missed: Vec::new(),
     }))
   }
 
-  /// The files sent through the reader as the albums Telegram takes, the caption in its markup and the reply
+  /// The files sent through the resident as the albums Telegram takes, the caption in its markup and the reply
   /// with the first, every album's caption behind the prefix where there is one. A file that holds nothing or is
   /// past the ceiling is missed before anything goes; an album the account would not take is missed by every file
   /// in it and stops none after it. The message the first file went out as.
@@ -412,7 +420,7 @@ impl OwnerVoice<'_> {
     {
       let (said, pinned) = if at == 0 { (&first_caption, reply_to) } else { (&bare, None) };
 
-      match self.reader.owner_album(chat_id, album, said, pinned).await? {
+      match self.reader.owner_album(self.chat, album, said, pinned).await? {
         AsOwner::Sent(went) => {
           went_any = true;
           self.speaker.spoke_in(chat_id);
@@ -447,47 +455,47 @@ impl OwnerVoice<'_> {
     }
 
     Ok(ChatSendResult::Sent(ChatSent {
-      message_id: first,
+      message_id: first.filter(|_| self.numbers_own),
       missed,
     }))
   }
 
-  /// The typing mark shown in the room as the owner's account's, or taken off.
-  pub async fn typing(&self, chat_id: i64, on: bool) -> Sent {
-    match self.reader.owner_typing(chat_id, on).await? {
+  /// The typing mark shown in the room as the person's account's, or taken off.
+  pub async fn typing(&self, _room: i64, on: bool) -> Sent {
+    match self.reader.owner_typing(self.chat, on).await? {
       AsOwner::Sent(()) => Ok(sent(None)),
       AsOwner::Refused { name, error } => Ok(refused(self.refusal(&name, &error))),
     }
   }
 
-  /// The message the owner's account holds under the number, deleted for everyone in the room.
+  /// The message the person's account holds under the number, deleted for everyone in the room.
   pub async fn delete(&self, chat_id: i64, message_id: i64) -> Sent {
     let own = match self.acted_on(chat_id, message_id).await? {
       Ok(own) => own,
       Err(refusal) => return Ok(refusal),
     };
 
-    match self.reader.owner_delete(chat_id, own).await? {
+    match self.reader.owner_delete(self.chat, own).await? {
       AsOwner::Sent(()) => Ok(sent(Some(message_id))),
       AsOwner::Refused { name, error } => Ok(refused(self.refusal(&name, &error))),
     }
   }
 
-  /// The emoji put on the message the owner's account holds under the number as the owner's own reaction, an
-  /// empty emoji taking his off.
+  /// The emoji put on the message the person's account holds under the number as the person's own reaction, an
+  /// empty emoji taking theirs off.
   pub async fn reaction(&self, chat_id: i64, message_id: i64, emoji: &str) -> Sent {
     let own = match self.acted_on(chat_id, message_id).await? {
       Ok(own) => own,
       Err(refusal) => return Ok(refusal),
     };
 
-    match self.reader.owner_reaction(chat_id, own, emoji).await? {
+    match self.reader.owner_reaction(self.chat, own, emoji).await? {
       AsOwner::Sent(()) => Ok(sent(Some(message_id))),
       AsOwner::Refused { name, error } => Ok(refused(self.refusal(&name, &error))),
     }
   }
 
-  /// The message the owner's account holds under the number pinned for everyone in the room, quietly where
+  /// The message the person's account holds under the number pinned for everyone in the room, quietly where
   /// `silent`, or unpinned; the service message Telegram wrote for a pin is noted as its echo.
   pub async fn pin(&self, chat_id: i64, message_id: i64, on: bool, silent: bool) -> Sent {
     let own = match self.acted_on(chat_id, message_id).await? {
@@ -495,7 +503,7 @@ impl OwnerVoice<'_> {
       Err(refusal) => return Ok(refusal),
     };
 
-    match self.reader.owner_pin(chat_id, own, on, silent).await? {
+    match self.reader.owner_pin(self.chat, own, on, silent).await? {
       AsOwner::Sent(service_message) => {
         if let Some(service_message) = service_message {
           self.echoes.noted(OwnerAct::Pinned, chat_id, Some(service_message), "");
@@ -507,7 +515,7 @@ impl OwnerVoice<'_> {
     }
   }
 
-  /// The owner's own line the account holds under the number given the markdown's words, as one message in the
+  /// The person's own line the account holds under the number given the markdown's words, as one message in the
   /// dialect's markup, never divided and never folded, as a caption goes; an edit that changed the line is noted
   /// as its echo.
   pub async fn edit(&self, chat_id: i64, message_id: i64, markdown: &str) -> Sent {
@@ -516,7 +524,7 @@ impl OwnerVoice<'_> {
       Err(refusal) => return Ok(refusal),
     };
 
-    match self.reader.owner_edit(chat_id, own, &caption(markdown)).await? {
+    match self.reader.owner_edit(self.chat, own, &caption(markdown)).await? {
       AsOwner::Sent(line) => {
         if line.edited {
           self.echoes.noted(OwnerAct::Edited, chat_id, line.message_id, &line.words);

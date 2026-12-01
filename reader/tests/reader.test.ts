@@ -1,8 +1,8 @@
 // Which messages the live reading hands over (docs/reader.md, 「What it is for」): another bot's wherever the
 // room is listened to, never the provider's own bot's, a person's only where the service says the room's
-// people are the reader's, and the owner's own there too, but for the messages the reader's own sends went out
-// as — each under the provider's own number for it, below every bot number, unless the room numbers for
-// everyone (「Numbers」).
+// people are the account's, and the account's own there too, but for the messages the resident's own sends went
+// out as; nothing of the chat with the provider's bot. A basic group's lines go under the provider's own number,
+// below every bot number; a one-to-one's and a channel's under their own (「Numbers」).
 
 import { describe, expect, test } from "bun:test";
 import bigInt from "big-integer";
@@ -15,7 +15,6 @@ import { keptService, OWNER_ID } from "./support";
 
 import type { TelegramClient } from "telegram";
 import type { NewMessageEvent } from "telegram/events";
-import type { AccountConfig } from "../src/config";
 import type { RoomReading } from "../src/service";
 
 const botId = 7_000_000_001;
@@ -32,13 +31,13 @@ describe("handsOver", () => {
     expect(handsOver({ id: botId, bot: true }, { listened: true, people: true, tells: false }, botId)).toBe(false);
   });
 
-  test("a person's words go only where the room's people are the reader's", () => {
+  test("a person's words go only where the room's people are the account's", () => {
     expect(handsOver(person, { listened: true, people: true, tells: false }, botId)).toBe(true);
     expect(handsOver(person, { listened: true, people: false, tells: false }, botId)).toBe(false);
     expect(handsOver(person, { listened: false, people: true, tells: false }, botId)).toBe(false);
   });
 
-  test("the owner's own words go where the room's people are the reader's, but for the reader's own sends", () => {
+  test("the account's own words go where the room's people are the account's, but for the resident's own sends", () => {
     const owner = { id: OWNER_ID, bot: false, out: true };
 
     expect(handsOver(owner, { listened: true, people: true, tells: false }, botId)).toBe(true);
@@ -49,8 +48,8 @@ describe("handsOver", () => {
 });
 
 describe("ingest", () => {
-  const roomId = 5_000_000_123;
-  const account: AccountConfig = { apiId: 1, apiHash: "hash", session: "session" };
+  // A basic group, whose lines the account numbers its own way.
+  const roomId = -5_000_123;
   const client = {} as TelegramClient;
 
   // A message the account read in the room, from the account itself where `out`.
@@ -68,10 +67,10 @@ describe("ingest", () => {
   const readerOf = (room: RoomReading, sends = new OwnSends()) => {
     const service = { ...keptService(), listened: async () => room };
 
-    return { service, sends, deps: { account, peers: { ownerId: OWNER_ID, botId }, service, sends } };
+    return { service, sends, deps: { peers: { me: OWNER_ID, botId }, service, sends } };
   };
 
-  test("an outgoing message in a room whose people are the reader's goes as the owner's words, under the provider's number", async () => {
+  test("an outgoing message in a room whose people are the account's goes as its own words, under the provider's number", async () => {
     const { service, deps } = readerOf({ listened: true, people: true, tells: false });
 
     await ingest(deps, client, eventOf(301, true));
@@ -115,7 +114,7 @@ describe("ingest", () => {
     ]);
   });
 
-  test("a message the reader's own send went out as is not handed over", async () => {
+  test("a message the resident's own send went out as is not handed over", async () => {
     const sends = new OwnSends();
     const { service, deps } = readerOf({ listened: true, people: true, tells: false }, sends);
 
@@ -126,14 +125,14 @@ describe("ingest", () => {
     expect(service.handed.map((one) => one.messageId)).toEqual([providerMessageId(roomId, 402)]);
   });
 
-  test("an outgoing message read while the reader's own send into the room is still going waits for it", async () => {
+  test("an outgoing message read while the resident's own send into the room is still going waits for it", async () => {
     const sends = new OwnSends();
     const { service, deps } = readerOf({ listened: true, people: true, tells: false }, sends);
     let answer = () => {};
     const sending = sends.sending(roomId, async () => await new Promise<number>((resolve) => (answer = () => resolve(501))), (id) => [id]);
     const read = ingest(deps, client, eventOf(501, true));
 
-    setTimeout(() => answer(), 20);
+    answer();
     await sending;
     await read;
 
@@ -175,6 +174,20 @@ describe("ingest", () => {
     expect(gathered?.kind === "gathered" ? gathered.patch.files?.map((file) => [file.name, file.mime, file.kind]) : null).toEqual([
       ["sticker-900.tgs", "application/x-tgsticker", "sticker"],
     ]);
+  });
+
+  test("a one-to-one's lines keep the account's own numbers, and nothing of the chat with the provider's bot goes", async () => {
+    const { service, deps } = readerOf({ listened: true, people: true, tells: false });
+    const inChat = (chatId: number, id: number): NewMessageEvent => {
+      const event = eventOf(id, false);
+
+      return { message: event.message, chatId: bigInt(chatId) } as unknown as NewMessageEvent;
+    };
+
+    await ingest(deps, client, inChat(5_000_000_123, 801));
+    await ingest(deps, client, inChat(botId, 802));
+
+    expect(service.handed.map((one) => [one.roomId, one.messageId])).toEqual([[5_000_000_123, 801]]);
   });
 
   test("an outgoing message in a room the bot is in is the bot account's to read", async () => {

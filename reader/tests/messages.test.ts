@@ -3,8 +3,7 @@ import bigInt from "big-integer";
 
 import { ChatUnresolved, placeholderOf, recentMessages } from "../src/messages";
 import { mtproto } from "../src/mtproto";
-import { readerHandler } from "../src/routes";
-import { BOT_ID, OWNER_ID } from "./support";
+import { BOT_ID, OWNER_ID, noHistory, servedRoutes } from "./support";
 
 import type { Api, TelegramClient } from "telegram";
 import type { OwnerAccount } from "../src/owner";
@@ -12,7 +11,7 @@ import type { OwnerAccount } from "../src/owner";
 // One chat's recent messages read off the live account without a room: newest first, each line with its
 // sender and moment, a picture answered as its placeholder, and a chat the account cannot resolve refused.
 
-const peers = { ownerId: OWNER_ID, botId: BOT_ID };
+const peers = { me: OWNER_ID, botId: BOT_ID };
 const token = "seam-token";
 
 function message(input: { id: number; text: string; date: number; sender?: number; photo?: boolean }): Api.Message {
@@ -111,7 +110,7 @@ describe("the reader's route for one chat", () => {
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch: readerHandler({
+    fetch: servedRoutes({
       token,
       peers,
       owner,
@@ -119,7 +118,7 @@ describe("the reader's route for one chat", () => {
       rooms: async () => [],
       contacts: async () => [],
       start: async () => ({ outcome: "refused", reason: "never asked" }),
-      avatars: () => [],
+      history: noHistory,
       messages: async (_client, asked) => {
         if (asked.chatId === -9) throw new ChatUnresolved(-9, new Error("no entity"));
 

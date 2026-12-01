@@ -1,4 +1,4 @@
-//! What a send in the owner's voice made (docs/telegram.md, 「The owner's voice」): the messages it went out as,
+//! What a send in a person's voice made (docs/telegram.md, 「The account's voice」): the messages it went out as,
 //! the edit it made and the service message of the pin it made, noted so the bot account's sight of each — the
 //! owner's own doing, seen from the bot's side of the room — is known as that send's echo and not handed over
 //! again. Kept in memory: an echo comes within moments of its send.
@@ -22,7 +22,7 @@ pub fn numbered_for_everyone(chat_id: i64) -> bool {
   chat_id.to_string().starts_with("-100")
 }
 
-/// What the owner's account did that the bot account sees: a message sent, a line edited, or a message pinned,
+/// What a person's account did that the bot account sees: a message sent, a line edited, or a message pinned,
 /// which the bot account sees as the service message Telegram writes for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OwnerAct {
@@ -31,7 +31,7 @@ pub enum OwnerAct {
   Pinned,
 }
 
-// One thing a send in the owner's voice made.
+// One thing a send in a person's voice made.
 struct Note {
   act: OwnerAct,
   room: i64,
@@ -60,7 +60,7 @@ impl Note {
 
 #[derive(Default)]
 struct Notes {
-  // The sends in the owner's voice still going, counted by room.
+  // The sends in a person's voice still going, counted by room.
   going: HashMap<i64, usize>,
   // What the sends made, oldest first.
   made: VecDeque<Note>,
@@ -83,7 +83,7 @@ pub struct Echoes {
   settled: Notify,
 }
 
-/// A send in the owner's voice going into a room, for as long as it is held.
+/// A send in a person's voice going into a room, for as long as it is held.
 pub struct Going {
   echoes: Arc<Echoes>,
   room: i64,
@@ -108,7 +108,7 @@ impl Drop for Going {
 }
 
 impl Echoes {
-  /// A send in the owner's voice into `room` begins; it is going until what this answers is dropped.
+  /// A send in a person's voice into `room` begins; it is going until what this answers is dropped.
   pub fn going(self: &Arc<Self>, room: i64) -> Going {
     *self.notes.lock().unwrap_or_else(PoisonError::into_inner).going.entry(room).or_default() += 1;
 
@@ -118,7 +118,7 @@ impl Echoes {
     }
   }
 
-  /// One thing a send in the owner's voice made: what it is, its room, the number the owner's account knows it
+  /// One thing a send in a person's voice made: what it is, its room, the number a person's account knows it
   /// by where it named one, and the words Telegram holds for it.
   pub fn noted(&self, act: OwnerAct, room: i64, id: Option<i64>, words: &str) {
     {

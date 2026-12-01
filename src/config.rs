@@ -1,13 +1,11 @@
 //! The service's configuration, read from the environment the deployment's env file supplies
-//! (docs/boundary-api.md, 「Configuration」). The reader in `reader/` reads the same names; the values that
-//! name no person and no address have defaults, the credentials do not.
+//! (docs/boundary-api.md, 「Configuration」). The values that name no person and no address have defaults, the
+//! credentials do not.
 
 use std::path::PathBuf;
 
-/// The loopback port the service listens on, and the one the reader listens on, where the environment names
-/// neither.
+/// The loopback port the service listens on, where the environment names none.
 const SERVICE_PORT: u16 = 3220;
-const READER_PORT: u16 = 3221;
 
 /// The Bot API's address, where the environment names no other.
 const BOT_API: &str = "https://api.telegram.org";
@@ -37,15 +35,15 @@ pub struct Config {
   pub api: String,
   /// The loopback port the service listens on.
   pub port: u16,
-  /// The bearer every route of the service and of the reader takes.
+  /// The bearer every route of the service takes.
   pub token: String,
   /// The receiver's base address.
   pub receiver_url: String,
   /// The token the receiver's routes take.
   pub receiver_token: String,
-  /// The loopback port the reader listens on.
-  pub reader_port: u16,
-  /// The provider's own data folder: the profile pictures, the record of what has been seen, the session lock.
+  /// Why `BMO_TELEGRAM_ACCOUNTS_ONLINE` does not read, where it does not.
+  pub accounts_online: Result<bool, String>,
+  /// The provider's own data folder: the profile pictures, the record of what has been seen, the accounts read.
   pub data: PathBuf,
   /// The folder a picture named by a file path may be read from.
   pub picture_root: Option<PathBuf>,
@@ -109,7 +107,7 @@ impl Config {
       token: given("BMO_TELEGRAM_TOKEN").unwrap_or_default(),
       receiver_url: given("BMO_TELEGRAM_RECEIVER_URL").unwrap_or_default(),
       receiver_token: given("BMO_TELEGRAM_RECEIVER_TOKEN").unwrap_or_default(),
-      reader_port: port("BMO_TELEGRAM_READER_PORT", READER_PORT),
+      accounts_online: crate::people::accounts_online(given("BMO_TELEGRAM_ACCOUNTS_ONLINE").as_deref()),
       data: given("BMO_TELEGRAM_DATA").map(PathBuf::from).unwrap_or_default(),
       picture_root: given("BMO_TELEGRAM_PICTURE_ROOT").map(PathBuf::from),
       sticker_set: given("BMO_TELEGRAM_STICKER_SET"),
@@ -117,7 +115,8 @@ impl Config {
     }
   }
 
-  /// The required values the environment does not give, each named by its variable.
+  /// The required values the environment does not give, each named by its variable, and a value that does not
+  /// read, said why.
   pub fn missing(&self) -> Vec<String> {
     let required = [
       ("BMO_OWNER_ID", self.owner_id != 0),
@@ -132,6 +131,10 @@ impl Config {
       if !given {
         missing.push(name.to_owned());
       }
+    }
+
+    if let Err(why) = &self.accounts_online {
+      missing.push(why.clone());
     }
 
     missing

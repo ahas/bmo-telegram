@@ -1,9 +1,10 @@
-// The live reading on the owner's account (docs/reader.md, 「What it is for」). Telegram never delivers
-// one bot's messages to another bot, so the bot account alone cannot see what other bots say in a shared
-// room. This reads every new message another bot writes in a room the receiver listens to, and a person's in
-// a room the bot is not in where the service says it is the reader's, the owner's own there among them, and
-// hands it to the service, which hands it to the receiver as read in the `human-reader` mode. Every number an
-// owner-account line crosses under is the provider's own (「Numbers」).
+// The live reading on the account (docs/reader.md, 「What it is for」). Telegram never delivers one bot's messages
+// to another bot, so the bot account alone cannot see what other bots say in a shared room. This reads every new
+// message another bot writes in a room the receiver listens to, and a person's in a room the bot is not in where
+// the service says it is the account's — its one-to-ones, and the rooms the receiver lists for it — the account's
+// own there among them, and hands it to the service, which hands it to the receiver as read in the `human-reader`
+// mode. The chat with the provider's own bot is the bot's to read and is never handed over here. A basic group's
+// lines cross under the provider's own numbers (「Numbers」).
 
 import { fileIdOf, messageFileKind, messageHasPhoto, pictureOf, readerFileOf, seconds } from "./media";
 import { deletionsOf, reactionsOf, SeenMessages } from "./aftermath";
@@ -15,13 +16,12 @@ import { base64Of, handedMessage, roomFacts } from "./service";
 
 import type { Api, TelegramClient as Client } from "telegram";
 import type { NewMessageEvent } from "telegram/events";
-import type { AccountConfig } from "./config";
+import type { TestDc } from "./config";
 import type { Peers } from "./media";
 import type { OwnSends } from "./sends";
 import type { HandedContext, RoomReading, Service } from "./service";
 
 export interface ReaderDeps {
-  account: AccountConfig;
   peers: Peers;
   service: Service;
   sends: OwnSends;
@@ -129,7 +129,7 @@ async function gather(deps: ReaderDeps, client: Client, message: Api.Message, ch
       },
     });
   } catch (error) {
-    console.error(`reader keeping ${file.name} from chat ${chatId} failed:`, error);
+    console.error(`resident: keeping ${file.name} from chat ${chatId} failed:`, error);
     await deps.service.inbound({
       kind: "gathered",
       roomId: chatId,
@@ -139,9 +139,9 @@ async function gather(deps: ReaderDeps, client: Client, message: Api.Message, ch
   }
 }
 
-/** Whether a message from `sender` is the reader's to hand over in a room the service says `room` of: another
+/** Whether a message from `sender` is the account's to hand over in a room the service says `room` of: another
  * bot's but the provider's own wherever the room is listened to, a person's only where the service says the
- * room's people are the reader's, and the owner's own (`out`) there too, but for one the reader's own send
+ * room's people are the account's, and the account's own (`out`) there too, but for one the resident's own send
  * went out as (`ownSend`). */
 export function handsOver(
   sender: { id: number; bot: boolean; out?: boolean; ownSend?: boolean },
@@ -171,6 +171,12 @@ export async function ingest(deps: ReaderDeps, client: Client, event: NewMessage
   }
 
   const chatId = Number(eventChat.toString());
+
+  // The chat with the provider's own bot is the bot account's to read.
+  if (chatId === deps.peers.botId) {
+    return;
+  }
+
   const room = await deps.service.listened(chatId);
 
   if (!room.listened) {
@@ -183,14 +189,14 @@ export async function ingest(deps: ReaderDeps, client: Client, event: NewMessage
     return;
   }
 
-  // The account's own message is the owner's, under the number the bot account knows the owner by; one the
-  // reader's own send went out as is the sender's already.
+  // The account's own message goes under the account's own number; one the resident's own send went out as is
+  // the sender's already.
   const out = message.out === true;
   const ownSend = out && room.people && (await deps.sends.isOwn(chatId, message.id));
-  const senderId = out ? deps.peers.ownerId : Number(sender.id.toString());
+  const senderId = out ? deps.peers.me : Number(sender.id.toString());
 
   // The provider's own bot is read by the bot account, so its words are not read in again here; a person's
-  // words, the owner's among them, are the bot account's to read wherever the bot is.
+  // words, the account's own among them, are the bot account's to read wherever the bot is.
   if (!handsOver({ id: senderId, bot: !out && sender.bot === true, out, ownSend }, room, deps.peers.botId)) {
     return;
   }
@@ -226,7 +232,7 @@ export async function ingest(deps: ReaderDeps, client: Client, event: NewMessage
         ? providerMessageId(chatId, replyHeader.replyToMsgId)
         : null,
     context,
-    room: roomFacts(chatId, deps.peers.ownerId, deps.peers.botId),
+    room: roomFacts(chatId, deps.peers.botId),
   });
 
   // A photo, or an image sent as an uncompressed file: handed over as words are, with its bytes where they
@@ -259,34 +265,44 @@ export async function ingest(deps: ReaderDeps, client: Client, event: NewMessage
   await gather(deps, client, message, chatId);
 }
 
-// One connection on the owner's account. A session must not be used from two places at once, so
-// everything that needs the account — the live reading, the history walk, the profile pictures, the
-// owner's sends — shares the client this returns.
-export async function connectReader(account: AccountConfig): Promise<Client> {
+/** The session Telegram no longer authorizes: the folder's session is dropped and the resident stands down. */
+export class SessionRevoked extends Error {
+  constructor() {
+    super("Telegram no longer authorizes the session");
+  }
+}
+
+// One connection on the account. A session must not be used from two places at once, so everything that needs
+// the account — the live reading, the history walk, the profile pictures, the account's sends — shares the client
+// this returns.
+export async function connectAccount(account: { apiId: number; apiHash: string; session: string; testDc: TestDc | null }): Promise<Client> {
+  const session = new (mtprotoSessions().StringSession)(account.session);
+
+  if (account.testDc !== null && account.session === "") session.setDC(account.testDc.id, account.testDc.address, 443);
+
   const client = new (mtproto().TelegramClient)(
-    new (mtprotoSessions().StringSession)(account.session),
+    session,
     account.apiId,
     account.apiHash,
     // A connection is tried again as often as it takes, and a flood wait Telegram names is slept through,
     // however long, the request then asked again as often as it is answered with one.
-    { connectionRetries: Infinity, requestRetries: Infinity, floodSleepThreshold: Infinity },
+    { connectionRetries: Infinity, requestRetries: Infinity, floodSleepThreshold: Infinity, testServers: account.testDc !== null },
   );
 
   await client.connect();
 
   if (!(await client.isUserAuthorized())) {
     await client.disconnect();
-    throw new Error("the stored session is not authorized; a new one is made with `bun run login`");
+    throw new SessionRevoked();
   }
 
   return client;
 }
 
-/** The account connected, every new message it reads handed on. */
-export async function startReader(deps: ReaderDeps): Promise<Client> {
-  const client = await connectReader(deps.account);
+/** Every new message the connected account reads handed on, and what happens to messages afterwards. */
+export function startReader(deps: ReaderDeps, client: Client): void {
   const { Api } = mtproto();
-  // What the reader saw of each message, so a deletion or a reaction the account names by its own number finds
+  // What the resident saw of each message, so a deletion or a reaction the account names by its own number finds
   // the message in a room that numbers it apart (docs/reader.md, 「What it hands over」).
   const seen = new SeenMessages();
   // Who is writing and who is reachable (docs/reader.md, 「Typing and presence」).
@@ -297,7 +313,7 @@ export async function startReader(deps: ReaderDeps): Promise<Client> {
 
     if (event.chatId !== undefined) {
       seen.remember(message.id, Number(event.chatId.toString()), {
-        senderId: message.out === true ? deps.peers.ownerId : Number(message.senderId?.toString() ?? 0),
+        senderId: message.out === true ? deps.peers.me : Number(message.senderId?.toString() ?? 0),
         sentAt: message.date * 1000,
       });
     }
@@ -305,7 +321,7 @@ export async function startReader(deps: ReaderDeps): Promise<Client> {
     try {
       await ingest(deps, client, event);
     } catch (error) {
-      console.error("reader ingest failed:", error);
+      console.error("resident: a message was not handed over:", error);
     }
   }, new (mtprotoEvents().NewMessage)({}));
 
@@ -313,21 +329,19 @@ export async function startReader(deps: ReaderDeps): Promise<Client> {
     try {
       if (update instanceof Api.UpdateDeleteMessages || update instanceof Api.UpdateDeleteChannelMessages) {
         for (const deletion of deletionsOf(update, seen)) {
-          await deps.service.deleted(deletion);
+          if (deletion.roomId !== deps.peers.botId) await deps.service.deleted(deletion);
         }
       } else if (update instanceof Api.UpdateMessageReactions) {
         const reactions = reactionsOf(update, seen);
 
-        if (reactions !== null) {
+        if (reactions !== null && reactions.roomId !== deps.peers.botId) {
           await deps.service.reactions(reactions);
         }
       } else {
         await hearing.update(update);
       }
     } catch (error) {
-      console.error("reader aftermath failed:", error);
+      console.error("resident: what happened to a message was not handed over:", error);
     }
   }, new (mtprotoEvents().Raw)({}));
-
-  return client;
 }

@@ -3,9 +3,9 @@ import type * as TelegramEvents from "telegram/events";
 import type * as TelegramSessions from "telegram/sessions";
 import type * as TelegramUploads from "telegram/client/uploads";
 
-// The MTProto library the owner's own account is read through, loaded the first time something
+// The MTProto library the account is read through, loaded the first time something
 // asks for it rather than when a module naming it is loaded. It builds its whole schema as it
-// loads, which is most of what starting the reader costs, so a test that never reads the account
+// loads, which is most of what starting the program costs, so a test that never reads the account
 // never pays for it, and a process that does pays once.
 //
 // Its types are imported as types everywhere, which the compiler erases; a value is reached only

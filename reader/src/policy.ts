@@ -1,9 +1,11 @@
-// The provider's policy as the reader reads it: the same file the service reads
+// The provider's policy as the person's program reads it: the same file the service reads
 // (`policy/telegram.toml`), so a placeholder or a name means the same on either side of the seam.
 
 import policy from "../../policy/telegram.toml";
 
 export interface ReaderPolicy {
+  // How the program's `ensure` starts the resident on each system (docs/people.md, 「The resident」).
+  people: { resident_linux_clear: string[]; resident_linux: string[]; resident_powershell: string };
   pictures: { mark: string };
   gathering: {
     file_not_kept: string;

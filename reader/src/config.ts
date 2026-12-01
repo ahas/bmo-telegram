@@ -1,41 +1,24 @@
-// The reader's configuration, read from the environment the deployment's env file supplies
-// (docs/boundary-api.md, 「Configuration」). The owner's account is this process's alone; the rest
-// it shares with the service: the token both sides of the seam take, the two loopback ports, the
-// provider's data folder, and the numbers of the owner and of the bot account.
+// What the person's program stands on (docs/boundary-api.md, 「The seam over runs」): the app registration and the
+// provider's bot as a run hands them, which the resident keeps in its memory alone, and where each file of the
+// program's folder on the node stands.
 
 import { join } from "node:path";
 
-// What the owner's account is reached with.
-export interface AccountConfig {
+/** Telegram's test data centre, where a run names one. */
+export interface TestDc {
+  id: number;
+  address: string;
+}
+
+/** What a run hands the resident: the deployment's app registration, the provider's bot's number, whether the
+ * account is kept online, and Telegram's test data centre where one is named. */
+export interface Registration {
   apiId: number;
   apiHash: string;
-  session: string;
-}
-
-export interface ReaderSettings {
-  // The owner's account, or null where any of its three values is missing.
-  account: AccountConfig | null;
-  // The owner's Telegram number, which is also the number of the owner's one-to-one with the bot.
-  ownerId: number;
-  // The bot account's number, read off its token; null where no token is set.
   botId: number | null;
-  // The bearer every route of the service and of the reader takes.
-  token: string;
-  // The loopback ports the service and the reader listen on.
-  servicePort: number;
-  port: number;
-  // The provider's own data folder.
-  dataDir: string;
-  // Whether the reader keeps the owner's account online while it holds it (docs/reader.md, 「Typing and presence」).
   online: boolean;
+  testDc: TestDc | null;
 }
-
-export const accountMissing = "BMO_TG_API_ID, BMO_TG_API_HASH, BMO_TG_SESSION not all set";
-
-const defaultServicePort = 3220;
-const defaultReaderPort = 3221;
-// Whether the owner's account is kept online where `BMO_TELEGRAM_READER_ONLINE` is unset.
-const onlineByDefault = true;
 
 type Environment = Record<string, string | undefined>;
 
@@ -45,85 +28,81 @@ function given(env: Environment, name: string): string | null {
   return value === undefined || value === "" ? null : value;
 }
 
-function required(env: Environment, name: string): string {
-  const value = given(env, name);
+/** Telegram's test data centre as `TG_TEST_DC` names it, or null where it names none. */
+export function testDcOf(env: Environment): TestDc | null {
+  const value = given(env, "TG_TEST_DC");
 
-  if (value === null) {
-    throw new Error(`${name} is not set`);
-  }
+  if (value === null) return null;
 
-  return value;
+  const named = JSON.parse(value) as Partial<TestDc>;
+
+  if (typeof named.id !== "number" || typeof named.address !== "string") throw new Error("TG_TEST_DC names no id and address");
+
+  return { id: named.id, address: named.address };
 }
 
-function integer(name: string, value: string): number {
-  const parsed = Number.parseInt(value, 10);
+/** The app registration as a run's environment hands it. */
+export function appOf(env: Environment): { apiId: number; apiHash: string } {
+  const apiId = Number(given(env, "TG_API_ID") ?? "");
+  const apiHash = given(env, "TG_API_HASH");
 
-  if (Number.isNaN(parsed)) {
-    throw new Error(`${name} must be an integer`);
-  }
+  if (!Number.isInteger(apiId) || apiId <= 0) throw new Error("TG_API_ID is not a number");
+  if (apiHash === null) throw new Error("TG_API_HASH is not set");
 
-  return parsed;
+  return { apiId, apiHash };
 }
 
-function port(env: Environment, name: string, otherwise: number): number {
-  const value = given(env, name);
+/** The whole registration as a run's environment hands it to the resident. */
+export function registrationFromEnvironment(env: Environment): Registration {
+  const botId = Number.parseInt(given(env, "TG_BOT_ID") ?? "", 10);
+  const online = given(env, "TG_ONLINE") ?? "true";
 
-  return value === null ? otherwise : integer(name, value);
+  if (online !== "true" && online !== "false") throw new Error("TG_ONLINE must be true or false");
+
+  return { ...appOf(env), botId: Number.isNaN(botId) ? null : botId, online: online === "true", testDc: testDcOf(env) };
 }
 
-function switched(env: Environment, name: string, otherwise: boolean): boolean {
-  const value = given(env, name);
+/** A registration as a route's body carries it, or null where it is not one. */
+export function registrationOf(value: unknown): Registration | null {
+  if (typeof value !== "object" || value === null) return null;
 
-  if (value === null) {
-    return otherwise;
-  }
+  const body = value as Record<string, unknown>;
+  const testDc = body.testDc as Partial<TestDc> | null | undefined;
 
-  if (value !== "true" && value !== "false") {
-    throw new Error(`${name} must be true or false`);
-  }
+  if (typeof body.apiId !== "number" || typeof body.apiHash !== "string" || body.apiHash === "") return null;
+  if (body.botId !== null && body.botId !== undefined && typeof body.botId !== "number") return null;
+  if (testDc !== null && testDc !== undefined && (typeof testDc.id !== "number" || typeof testDc.address !== "string")) return null;
 
-  return value === "true";
-}
-
-/** The owner's account, or null where any of its three values is missing. */
-export function accountConfig(env: Environment = process.env): AccountConfig | null {
-  const apiId = given(env, "BMO_TG_API_ID");
-  const apiHash = given(env, "BMO_TG_API_HASH");
-  const session = given(env, "BMO_TG_SESSION");
-
-  if (apiId === null || apiHash === null || session === null) {
-    return null;
-  }
-
-  return { apiId: integer("BMO_TG_API_ID", apiId), apiHash, session };
-}
-
-/** The bot account's number: the part of its token before the colon. */
-export function botIdOf(token: string | null): number | null {
-  const id = Number.parseInt(token?.split(":")[0] ?? "", 10);
-
-  return Number.isNaN(id) ? null : id;
-}
-
-/** The whole configuration, refused where a required value is missing. */
-export function readerSettings(env: Environment = process.env): ReaderSettings {
   return {
-    account: accountConfig(env),
-    ownerId: integer("BMO_OWNER_ID", required(env, "BMO_OWNER_ID")),
-    botId: botIdOf(given(env, "BMO_BOT_TOKEN")),
-    token: required(env, "BMO_TELEGRAM_TOKEN"),
-    servicePort: port(env, "BMO_TELEGRAM_PORT", defaultServicePort),
-    port: port(env, "BMO_TELEGRAM_READER_PORT", defaultReaderPort),
-    dataDir: required(env, "BMO_TELEGRAM_DATA"),
-    online: switched(env, "BMO_TELEGRAM_READER_ONLINE", onlineByDefault),
+    apiId: body.apiId,
+    apiHash: body.apiHash,
+    botId: typeof body.botId === "number" ? body.botId : null,
+    online: body.online !== false,
+    testDc: testDc === null || testDc === undefined ? null : { id: testDc.id as number, address: testDc.address as string },
   };
 }
 
-/** Where the reader's own store, its profile pictures and its session lock stand in the data folder. */
-export function places(dataDir: string): { store: string; avatars: string; lock: string } {
+/** Where each file of the program's folder stands (docs/people.md, 「The program on the node」). */
+export function places(folder: string): {
+  store: string;
+  avatars: string;
+  lock: string;
+  session: string;
+  pendingSession: string;
+  signIn: string;
+  resident: string;
+  answers: string;
+  acts: string;
+} {
   return {
-    store: join(dataDir, "reader.db"),
-    avatars: join(dataDir, "avatars"),
-    lock: join(dataDir, "session.lock"),
+    store: join(folder, "reader.db"),
+    avatars: join(folder, "avatars"),
+    lock: join(folder, "lock"),
+    session: join(folder, "session"),
+    pendingSession: join(folder, "session.pending"),
+    signIn: join(folder, "sign-in.json"),
+    resident: join(folder, "resident.json"),
+    answers: join(folder, "answers"),
+    acts: join(folder, "acts"),
   };
 }

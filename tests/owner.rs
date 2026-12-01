@@ -21,24 +21,27 @@ use bmo_chat::{
 use bmo_telegram::compose::{caption, text_parts};
 use bmo_telegram::echoes::{Echoes, OwnerAct, numbered_for_everyone};
 use bmo_telegram::file_ids::FileIds;
+use bmo_telegram::kept_avatars::KeptAvatars;
 use bmo_telegram::lines::words_hash;
 use bmo_telegram::owner::{albums, caption_of, kind_of, megabytes, refusal};
 use bmo_telegram::policy::{POLICY, fill};
-use bmo_telegram::provider::{NO_READER, TelegramProvider};
-use bmo_telegram::reader::ReaderClient;
+use bmo_telegram::provider::TelegramProvider;
 use bmo_telegram::seen::Seen;
 use bmo_telegram::send::Sending;
 use bmo_telegram::telegram::Telegram;
-use bmo_telegram::wire::Wire;
 use serde_json::{Value, json};
+use support::node::{NODE, StandInNode, accounts, connected, listed_on, on_node};
 use support::speaking::{BOT, BotSends, SENT_AT, bot_sends};
-use support::{KeptReceiver, OWNER, TOKEN, serve};
+use support::{KeptReceiver, OWNER, TOKEN};
 
 // A supergroup, which numbers its messages for everyone, and a group, in which each account numbers its own.
 const SUPERGROUP: i64 = -1_001_234_567;
 const GROUP: i64 = -4_242;
 
-// What the fake reader was asked, by its route.
+// The person whose account every send here goes in; their account speaks under the owner's number.
+const ACCOUNT: i64 = 31;
+
+// What the fake resident was asked, by its route.
 type Asked = Arc<Mutex<Vec<(String, Value)>>>;
 
 // A reader whose account is connected or not, keeping everything it is asked to send, numbering each message
@@ -60,7 +63,7 @@ fn fake_reader(connected: bool, asked: Asked) -> Router {
       }),
     )
     .route(
-      "/owner/say",
+      "/account/say",
       post(move |Json(body): Json<Value>| async move {
         let mut asked = asked.lock().unwrap();
 
@@ -69,7 +72,7 @@ fn fake_reader(connected: bool, asked: Asked) -> Router {
       }),
     )
     .route(
-      "/owner/album",
+      "/account/album",
       post(move |Json(body): Json<Value>| async move {
         let mut asked = album_asked.lock().unwrap();
         let count = body["files"].as_array().map_or(0, Vec::len);
@@ -85,7 +88,7 @@ fn fake_reader(connected: bool, asked: Asked) -> Router {
       }),
     )
     .route(
-      "/owner/typing",
+      "/account/typing",
       post(move |Json(body): Json<Value>| async move {
         typing_asked.lock().unwrap().push(("typing".to_owned(), body));
         Json(json!({}))
@@ -93,7 +96,7 @@ fn fake_reader(connected: bool, asked: Asked) -> Router {
     )
     // The account holds a line under 900 alone.
     .route(
-      "/owner/delete",
+      "/account/delete",
       post(move |Json(body): Json<Value>| async move {
         let held = body["messageId"] == 900;
 
@@ -107,7 +110,7 @@ fn fake_reader(connected: bool, asked: Asked) -> Router {
       }),
     )
     .route(
-      "/owner/reaction",
+      "/account/reaction",
       post(move |Json(body): Json<Value>| async move {
         let held = body["messageId"] == 900;
 
@@ -122,7 +125,7 @@ fn fake_reader(connected: bool, asked: Asked) -> Router {
     )
     // A pin of 900 is answered with the service message 77, an unpin with none.
     .route(
-      "/owner/pin",
+      "/account/pin",
       post(move |Json(body): Json<Value>| async move {
         let held = body["messageId"] == 900;
         let on = body["on"] == true;
@@ -138,7 +141,7 @@ fn fake_reader(connected: bool, asked: Asked) -> Router {
     )
     // 900 is the owner's own line, saying "same" already; 901 is someone else's.
     .route(
-      "/owner/edit",
+      "/account/edit",
       post(move |Json(body): Json<Value>| async move {
         let id = body["messageId"].as_i64();
         let text = body["text"].clone();
@@ -155,7 +158,7 @@ fn fake_reader(connected: bool, asked: Asked) -> Router {
     // The account holds one line of the bot's at any second, and one of a person's saying "hello there", both
     // under 900.
     .route(
-      "/owner/line",
+      "/account/line",
       post(move |Json(body): Json<Value>| async move {
         let found = body["senderId"] == BOT || body["words"] == words_hash("hello there");
 
@@ -179,11 +182,23 @@ struct Standing {
   asked: Asked,
 }
 
+// A resident whose account is not connected: every send it is asked is refused as Telegram's not reachable.
+fn down_reader() -> Router {
+  Router::new()
+    .route(
+      "/health",
+      get(|| async { Json(json!({ "connected": false, "reason": "the account is not connected" })) }),
+    )
+    .fallback(|| async {
+      Json(json!({ "refused": "unavailable", "error": "the account is not connected" }))
+    })
+}
+
 async fn standing(reader: Option<bool>) -> Standing {
   let asked: Asked = Arc::default();
   let bot = BotSends::new();
   let seen = Arc::new(Seen::in_memory());
-  let telegram = Arc::new(Telegram::new(
+  let telegram = Telegram::new(
     TOKEN,
     &bot_sends(bot.clone()).await,
     OWNER,
@@ -191,22 +206,34 @@ async fn standing(reader: Option<bool>) -> Standing {
     seen.clone(),
     Arc::new(FileIds::in_memory()),
     std::path::PathBuf::from("spool"),
-  ));
-  let reader = match reader {
-    Some(connected) => {
-      let port = serve(fake_reader(connected, asked.clone())).await;
-
-      Some(ReaderClient::new(Wire::loopback(port, "seam-token")))
-    }
-    None => None,
+  );
+  let node = match reader {
+    Some(true) => StandInNode::with(Some(fake_reader(true, asked.clone()))).await,
+    Some(false) => StandInNode::with(Some(down_reader())).await,
+    None => StandInNode::with(None).await,
   };
+  let accounts = accounts(node.clone(), &[OWNER]);
+
+  listed_on(&accounts, ACCOUNT, NODE);
+
+  match reader {
+    Some(true) => connected(&accounts, ACCOUNT, OWNER),
+    Some(false) => node.answering(
+      "ensure",
+      json!({ "ok": true, "resident": "running", "state": { "connected": false, "reason": "the account is not connected", "me": OWNER } }),
+    ),
+    // An account not signed in yet: the sign-in run asks Telegram for a code.
+    None => node.answering("sign-in", json!({ "ok": false, "code": "code-sent" })),
+  }
+
+  let telegram = Arc::new(telegram.with_own(accounts.own().clone()));
   let provider = TelegramProvider::new(
     telegram.clone(),
     Sending::default(),
-    reader,
     seen,
     Arc::default(),
-    std::path::PathBuf::from("avatars"),
+    accounts,
+    Arc::new(KeptAvatars::in_folder(std::path::PathBuf::from("avatars"))),
   );
 
   Standing {
@@ -220,6 +247,8 @@ async fn standing(reader: Option<bool>) -> Standing {
 fn text(room: i64, mode: Option<ChatVoice>, words: &str) -> ChatSendRequest {
   ChatSendRequest {
     mode,
+    account_id: Some(ACCOUNT),
+    messenger_account: Some(on_node()),
     reply_to_message_id: Some(5),
     ..ChatSendRequest::new(
       room,
@@ -241,6 +270,8 @@ const NAME_TAG: &str = "\u{1F916} Agent A ";
 
 fn as_avatar(room: i64, words: &str) -> ChatSendRequest {
   ChatSendRequest {
+    account_id: Some(ACCOUNT),
+    messenger_account: Some(on_node()),
     prefix: Some(NAME_TAG.to_owned()),
     ..text(room, Some(ChatVoice::HumanAvatar), words)
   }
@@ -271,10 +302,12 @@ fn pin_from_owner(room: i64, message_id: i64) -> Value {
       "text": "pinned words" } })
 }
 
-// One act in the owner's account on a message, in `voice`.
+// One act in the account on a message, in `voice`.
 fn act(room: i64, voice: ChatVoice, send: ChatSend) -> ChatSendRequest {
   ChatSendRequest {
     mode: Some(voice),
+    account_id: Some(ACCOUNT),
+    messenger_account: Some(on_node()),
     ..ChatSendRequest::new(room, send)
   }
 }
@@ -350,7 +383,12 @@ async fn the_owner_s_words_go_through_the_reader_in_the_parts_and_markup_the_bot
 #[tokio::test]
 async fn the_owner_s_files_go_through_the_reader_a_document_kept_whole_whatever_its_name() {
   let up = standing(Some(true)).await;
+
+  // The basic group is read through the account, so the number the send answers is the account's.
+  up.provider.accounts().claims_basic(GROUP, ACCOUNT);
   let document = ChatSendRequest {
+    account_id: Some(ACCOUNT),
+    messenger_account: Some(on_node()),
     mode: Some(ChatVoice::HumanReader),
     ..ChatSendRequest::new(
       GROUP,
@@ -381,6 +419,8 @@ async fn the_owner_s_files_go_through_the_reader_a_document_kept_whole_whatever_
   assert_eq!(asked[0].1["captionMarkup"], Value::Null);
 
   let sticker = ChatSendRequest {
+    account_id: Some(ACCOUNT),
+    messenger_account: Some(on_node()),
     mode: Some(ChatVoice::HumanReader),
     ..ChatSendRequest::new(
       GROUP,
@@ -416,8 +456,11 @@ async fn a_send_in_no_voice_or_the_bot_s_goes_by_the_bot_and_never_through_the_r
   assert!(up.asked.lock().unwrap().is_empty(), "the reader was asked nothing");
 }
 
+/// A send in a person's voice goes in their account alone: refused with the account's own reason while its resident
+/// does not have it connected, and, for an account not signed in yet, with the sign-in's own refusal once the
+/// sign-in run asked Telegram for a code; never by the bot.
 #[tokio::test]
-async fn the_owner_s_send_is_refused_while_the_reader_has_no_account_and_never_goes_by_the_bot() {
+async fn a_person_s_send_is_refused_while_their_account_is_not_connected_and_never_goes_by_the_bot() {
   let down = standing(Some(false)).await;
 
   assert_eq!(
@@ -431,9 +474,20 @@ async fn the_owner_s_send_is_refused_while_the_reader_has_no_account_and_never_g
 
   assert_eq!(
     none.provider.send(as_owner(SUPERGROUP, "hello")).await.unwrap(),
-    ChatSendResult::Refused(POLICY.mode_down("human-reader", Some(NO_READER)))
+    ChatSendResult::Refused(POLICY.person(&POLICY.people.code_sent, &[]))
   );
   assert!(none.bot.asked().is_empty());
+
+  // A send in a person's voice that names no messenger account goes in no account at all.
+  let unnamed = ChatSendRequest {
+    messenger_account: None,
+    ..as_owner(SUPERGROUP, "hello")
+  };
+
+  assert!(matches!(
+    standing(Some(true)).await.provider.send(unnamed).await.unwrap(),
+    ChatSendResult::Refused(bmo_chat::ChatRefusal::Platform { .. })
+  ));
 }
 
 #[tokio::test]
@@ -446,7 +500,7 @@ async fn the_echo_of_the_owner_s_send_is_not_handed_over_again_by_number_or_by_w
   assert!(!numbered_for_everyone(GROUP));
   assert!(!numbered_for_everyone(OWNER));
 
-  // A supergroup: the bot reads the message under the number the owner's account gave it.
+  // A supergroup: the bot reads the message under the number the account gave it.
   up.provider.send(as_owner(SUPERGROUP, "hello")).await.unwrap();
   up.telegram
     .message(receiver.clone(), from_owner(SUPERGROUP, 900, "hello"))
@@ -476,39 +530,39 @@ async fn the_echo_of_the_owner_s_send_is_not_handed_over_again_by_number_or_by_w
   assert_eq!(handed_ids(&receiver), [950, 7_000, 7_002]);
 }
 
-/// The avatar stands on the owner's account alone: active while the reader has it connected, and inactive with
+/// The avatar stands on the account alone: active while the reader has it connected, and inactive with
 /// the reader's reason, the same as the owner's own voice, where it does not or no reader stands.
 #[tokio::test]
 async fn the_avatar_is_declared_active_only_while_the_owner_s_account_stands_and_names_the_reader_s_reason_otherwise()
  {
   let up = standing(Some(true)).await;
 
-  up.provider.refresh_reader().await;
   assert_eq!(standing_of(&up.provider, ChatVoice::HumanAvatar), (ChatModeStanding::Active, None));
 
   let down = standing(Some(false)).await;
-  let not_connected = (ChatModeStanding::Inactive, Some("the account is not connected".to_owned()));
-
-  down.provider.refresh_reader().await;
-  assert_eq!(standing_of(&down.provider, ChatVoice::HumanAvatar), not_connected);
-  assert_eq!(standing_of(&down.provider, ChatVoice::HumanReader), not_connected);
-  assert_eq!(standing_of(&down.provider, ChatVoice::BotAccount), (ChatModeStanding::Active, None));
-
-  let none = standing(None).await;
-
-  none.provider.refresh_reader().await;
-  assert_eq!(
-    standing_of(&none.provider, ChatVoice::HumanAvatar),
-    (ChatModeStanding::Inactive, Some(NO_READER.to_owned()))
+  let not_connected = (
+    ChatModeStanding::Inactive,
+    Some(format!("account {ACCOUNT}: the account is not connected")),
   );
+
   assert_eq!(
     down.provider.send(as_avatar(SUPERGROUP, "hello")).await.unwrap(),
     ChatSendResult::Refused(POLICY.mode_down("human-avatar", Some("the account is not connected")))
   );
+  assert_eq!(standing_of(&down.provider, ChatVoice::HumanAvatar), not_connected);
+  assert_eq!(standing_of(&down.provider, ChatVoice::HumanReader), not_connected);
+  assert_eq!(standing_of(&down.provider, ChatVoice::BotAccount), (ChatModeStanding::Active, None));
   assert!(down.bot.asked().is_empty(), "the avatar never goes by the bot");
+
+  let none = standing(None).await;
+
+  assert_eq!(
+    standing_of(&none.provider, ChatVoice::HumanAvatar),
+    (ChatModeStanding::Inactive, Some("no person's account is listed to be read".to_owned()))
+  );
 }
 
-/// The avatar's words go through the owner's account, every part behind the send's prefix, plain as it stands and
+/// The avatar's words go through the account, every part behind the send's prefix, plain as it stands and
 /// in the markup escaped, with words already behind it not put behind it twice; a file sent bare carries the
 /// prefix alone as its caption; words with no prefix are refused; the owner's own words carry none.
 #[tokio::test]
@@ -524,6 +578,8 @@ async fn the_avatar_s_every_part_carries_the_prefix_and_the_owner_s_own_words_ca
   up.provider.send(as_avatar(SUPERGROUP, &format!("{prefix}once"))).await.unwrap();
   up.provider
     .send(ChatSendRequest {
+      account_id: Some(ACCOUNT),
+      messenger_account: Some(on_node()),
       prefix: Some("<agent> ".to_owned()),
       ..as_avatar(SUPERGROUP, "**own** prefix")
     })
@@ -531,6 +587,8 @@ async fn the_avatar_s_every_part_carries_the_prefix_and_the_owner_s_own_words_ca
     .unwrap();
   up.provider
     .send(ChatSendRequest {
+      account_id: Some(ACCOUNT),
+      messenger_account: Some(on_node()),
       mode: Some(ChatVoice::HumanAvatar),
       prefix: Some(NAME_TAG.to_owned()),
       ..ChatSendRequest::new(
@@ -549,6 +607,8 @@ async fn the_avatar_s_every_part_carries_the_prefix_and_the_owner_s_own_words_ca
     assert_eq!(
       up.provider
         .send(ChatSendRequest {
+          account_id: Some(ACCOUNT),
+          messenger_account: Some(on_node()),
           prefix: blank,
           ..as_avatar(SUPERGROUP, "unmarked")
         })
@@ -595,12 +655,14 @@ async fn the_avatar_s_every_part_carries_the_prefix_and_the_owner_s_own_words_ca
   assert_eq!(album["caption"], prefix);
 }
 
-/// The typing mark and a delete in the owner's account go through the reader, and a delete of a number the
+/// The typing mark and a delete in the account go through the reader, and a delete of a number the
 /// account holds no line under is refused as gone.
 #[tokio::test]
 async fn the_avatar_s_typing_mark_and_delete_go_through_the_owner_s_account() {
   let up = standing(Some(true)).await;
   let act = |send: ChatSend| ChatSendRequest {
+    account_id: Some(ACCOUNT),
+    messenger_account: Some(on_node()),
     mode: Some(ChatVoice::HumanAvatar),
     ..ChatSendRequest::new(GROUP, send)
   };
@@ -641,6 +703,8 @@ async fn the_avatar_s_typing_mark_and_delete_go_through_the_owner_s_account() {
 async fn the_owner_s_reaction_goes_on_in_his_account_and_the_avatar_s_is_refused() {
   let up = standing(Some(true)).await;
   let react = |voice: ChatVoice, message_id: i64, emoji: &str| ChatSendRequest {
+    account_id: Some(ACCOUNT),
+    messenger_account: Some(on_node()),
     mode: Some(voice),
     ..ChatSendRequest::new(
       GROUP,
@@ -780,7 +844,7 @@ async fn the_echo_of_the_owner_s_edit_and_pin_is_not_handed_over_again() {
   up.provider.send(act(GROUP, ChatVoice::HumanReader, edit(900, "same"))).await.unwrap();
   up.telegram.edited(receiver.clone(), edited(7_101, "same")).await.unwrap();
 
-  // A supergroup: the pin's service message comes under the number the owner's account gave it.
+  // A supergroup: the pin's service message comes under the number the account gave it.
   up.provider.send(act(SUPERGROUP, ChatVoice::HumanReader, pin(900, true))).await.unwrap();
   up.telegram.message(receiver.clone(), pin_from_owner(SUPERGROUP, 76)).await.unwrap();
   up.telegram.message(receiver.clone(), pin_from_owner(SUPERGROUP, 77)).await.unwrap();
@@ -798,13 +862,15 @@ fn from_person(room: i64, message_id: i64, sender: i64, words: &str) -> Value {
 }
 
 /// In a room each account numbers apart, a reply or an act on a line the bot account read or sent reaches the
-/// owner's account under that account's own number, found by the line's stamp; a number the provider cannot line
+/// person's account under that account's own number, found by the line's stamp; a number the provider cannot line
 /// up with a line there is refused as gone before the account is asked to act, and a reply to it is refused.
 #[tokio::test]
 async fn a_reply_or_an_act_on_a_line_the_bot_account_numbered_reaches_the_owner_s_account_by_its_stamp() {
   let up = standing(Some(true)).await;
   let (receiver, _heard) = KeptReceiver::new();
   let reply = |reply_to: i64| ChatSendRequest {
+    account_id: Some(ACCOUNT),
+    messenger_account: Some(on_node()),
     reply_to_message_id: Some(reply_to),
     ..as_owner(GROUP, "agreed")
   };
@@ -883,7 +949,8 @@ async fn a_typing_mark_for_another_account_is_refused_and_the_owner_s_goes_in_hi
   let up = standing(Some(true)).await;
   let typing = |mode: Option<ChatVoice>| ChatSendRequest {
     mode,
-    account_id: Some(31),
+    account_id: Some(ACCOUNT),
+    messenger_account: Some(on_node()),
     ..ChatSendRequest::new(GROUP, ChatSend::Typing { on: true })
   };
 

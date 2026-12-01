@@ -8,9 +8,9 @@ The Rust crate this service builds on, `bmo-chat`, and the receiving side's clie
 protocol's published pair. This repository writes no client of its own for another unit: the receiver is reached
 through `bmo-chat`'s link, and no hand-written call module of an upstream route stands here.
 
-The seam between the service and the reader, and the service's own `/status`, are not public: the reader is this
-repository's own process, called over the loopback (`docs/boundary-api.md`, 「The seam between the service and
-the reader」).
+The seam between the service and the person's program, and the service's own `/status`, `/history` and
+`/messages`, are not public: the person's program is this repository's own, reached only through the node service's
+runs (`docs/boundary-api.md`, 「The seam over runs」, 「This repository's own routes」).
 
 ## The provider
 
@@ -23,17 +23,18 @@ the reader」).
 
 | Method | Path | Answer |
 |---|---|---|
-| `GET` | `/rooms` | a page of the rooms the bot account and the owner's account are in, each once, in ascending order of `id`, walked by `after` (a room) and `limit`, each as `GET /rooms/{roomId}` shapes a room; refused `unsupported-capability` while `roomList` is not declared |
-| `GET` | `/rooms/{roomId}` | what the provider knows of the room: `id`, `owns`, `identity` (null in a room the bot is not in that the receiver does not read), `kind`, `privateTo` (null in a room the bot is not in that the receiver reads), `title` and `modes` (in a room the bot is not in, `human-reader` and `human-avatar` where the receiver reads it and `human-reader` alone where it does not, which takes only the owner's own words; the declaration's active voices in a room of the bot's, `human-avatar` among them while the reader is connected); 404 `not-found` where it knows nothing of it |
+| `GET` | `/rooms` | a page of rooms, each once, in ascending order of `id`, walked by `after` (a room) and `limit`, each as `GET /rooms/{roomId}` shapes a room: with a person's account and its messenger account named, every chat of that account and the bot's rooms among them; with none, the bot's own rooms alone; refused `unsupported-capability` while `roomList` is not declared |
+| `GET` | `/rooms/{roomId}` | what the provider knows of the room: `id`, `owns`, `identity` (null in a room the bot is not in that the receiver does not read), `kind`, `privateTo` (null in a room the bot is not in that the receiver reads), `title` and `modes` (in a room the bot is not in, `human-reader` and `human-avatar` where the receiver reads it through an account and `human-reader` alone where it does not, which takes only the person's own words; the declaration's active voices in a room of the bot's, `human-avatar` among them while a person's account is connected); 404 `not-found` where it knows nothing of it |
 | `GET` | `/owner` | `roomId`, the room to reach the owner in, or null |
-| `GET` | `/rooms/{roomId}/members` | `members`, everyone the owner's account lists in the room and whoever the bot account can tell is still in it, each once, `person` their Telegram number (the sender number their messages carry), `name` and `statusMessage` (always null) (`docs/telegram.md`, 「The members of a room」); 404 `not-found` with each account's reason where neither is in the room or neither could read its members |
-| `POST` | `/rooms` | 201, the room a conversation the owner's account started came to: a one-to-one with `contactId`, read-only unless the bot is in it, or a group of `contactIds` under `title`; 400 `bad-request` for neither shape, 404 `not-found` for a number that is not a contact, `platform` for what Telegram refuses; refused `unsupported-capability` while `startChat` or `startGroup` is not declared |
+| `GET` | `/rooms/{roomId}/members` | `members`, everyone an account that read the room lists in it and whoever the bot account can tell is still in it, each once, `person` their Telegram number (the sender number their messages carry), `name` and `statusMessage` (always null) (`docs/telegram.md`, 「The members of a room」); 404 `not-found` with each account's reason where neither is in the room or neither could read its members |
+| `POST` | `/rooms` | 201, the room a conversation came to, started in the account the call's messenger account names: a one-to-one with `contactId`, read-only unless the bot is in it, or a group of `contactIds` under `title`; 400 `bad-request` for neither shape, 404 `not-found` for a number that is not a contact, `platform` for what Telegram refuses; refused `unsupported-capability` while `startChat` or `startGroup` is not declared |
 
 ## Contacts
 
 | Method | Path | Answer |
 |---|---|---|
-| `GET` | `/contacts` | a page of the owner's account's contacts in ascending order of `id`, walked by `after` and `limit`, each `id`, `name`, `kind` (`person` or `bot`) and `roomId`, the one-to-one the account has with it or null, whatever account `accountId` names, since the owner's is the one the provider holds; refused `unsupported-capability` while `contactList` is not declared |
+| `GET` | `/contacts` | a page of the contacts of the account the call's messenger account names, in ascending order of `id`, walked by `after` and `limit`, each `id`, `name`, `kind` (`person` or `bot`) and `roomId`, the one-to-one the account has with it or null; none where the call names no messenger account; refused `unsupported-capability` while `contactList` is not declared |
+| `GET` | `/attached-person` | `personId`, the number the account the call's messenger account names stands under on Telegram, its own number, as its resident or its sign-in last told it; null where neither has |
 
 ## Sends
 
@@ -46,13 +47,14 @@ A send is one `kind` and its `fields`, with an optional `mode`, `speaker`, `tag`
 
 A send, a start or a listing of contacts that carries a person's messenger account (`messengerAccount`, bmo-chat's
 `docs/contract.md`, "The account a call is for") acts in that person's account, on the node it names, and in no
-other (`docs/people.md`); one that carries none is the owner's account's, whatever `accountId` it names.
+other (`docs/people.md`); a send in a person's voice or the avatar's that carries none is refused, and a start that
+carries none is refused.
 
 ## Files
 
 | Method | Path | Answer |
 |---|---|---|
-| `GET` | `/rooms/{roomId}/messages/{messageId}/files` | a page of the message files a message carried, fetched again, each with `id`, `name`, `mime`, `bytes` and its `kind` where known; the query takes an optional `sentAt` |
+| `GET` | `/rooms/{roomId}/messages/{messageId}/files` | a page of the message files a message carried, fetched again through an account that read the room, each with `id`, `name`, `mime`, `bytes` and its `kind` where known; the query takes an optional `sentAt` |
 
 ## The dialect
 

@@ -13,7 +13,7 @@ timeout = 60
 [[entry]]
 namespace = "bmo"
 name = "telegram_messages"
-description = "Read one chat's recent messages through the owner's account, newest first."
+description = "Read one chat's recent messages through a person's account that read it, newest first."
 manual = "manual.md"
 input = "messages.json"
 capabilities = ["room.tools"]

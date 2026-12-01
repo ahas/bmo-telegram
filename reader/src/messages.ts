@@ -35,7 +35,7 @@ export interface RecentMessage {
  * peer is a search over every chat the account is in. */
 export class ChatUnresolved extends Error {
   constructor(chatId: number, cause: unknown) {
-    super(`the owner's account cannot resolve chat ${chatId}: ${cause instanceof Error ? cause.message : String(cause)}`);
+    super(`the account cannot resolve chat ${chatId}: ${cause instanceof Error ? cause.message : String(cause)}`);
   }
 }
 

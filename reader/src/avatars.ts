@@ -1,6 +1,7 @@
 // Profile pictures (docs/reader.md, 「Profile pictures」): the picture of every room and every person the
-// provider has seen, kept current from the owner's account in the provider's data folder, its record in
-// the reader's own store. The service serves the files; word that some changed goes to it once a pass.
+// provider has seen that the account can see, kept current from the account in the program's folder, its record
+// in the resident's own store. Each picture taken goes to the service as its bytes, and each subject that shows
+// none any more as gone, once a pass; the service keeps them and serves them.
 
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -12,7 +13,7 @@ import { mtproto } from "./mtproto";
 
 import type { Api, TelegramClient } from "telegram";
 import type { Entity } from "telegram/define";
-import type { Service } from "./service";
+import type { AvatarGone, AvatarPicture, Service } from "./service";
 import type { AvatarKind, AvatarRecord, ReaderStore } from "./store";
 
 export interface AvatarDeps {
@@ -21,12 +22,13 @@ export interface AvatarDeps {
   service: Service;
   // Where the picture files are kept.
   avatarDir: string;
-  ownerId: number;
+  // The account's own number.
+  me: number;
   botId: number | null;
 }
 
 // One picture to take: whose it is on screen, and which Telegram peer actually holds it. The two part
-// company in the owner's one-to-one with the bot, which wears the bot's picture, not the owner's.
+// company in the account's chat with the provider's bot, which wears the bot's picture, not the account's.
 export interface AvatarSubject {
   kind: AvatarKind;
   subjectId: number;
@@ -53,9 +55,10 @@ export function avatarFilePath(avatarDir: string, kind: AvatarKind, subjectId: n
 export function avatarSubjects(input: {
   chatIds: readonly number[];
   senderIds: readonly number[];
-  ownerId: number;
+  // The account's own number, under which the service names the account's chat with the bot.
+  me: number;
   // The bot account's number. Null where it cannot be read — then its own face is not among the people,
-  // and the owner's one-to-one is asked about by its own number.
+  // and the account's chat with the bot is asked about by its own number.
   botId: number | null;
 }): AvatarSubject[] {
   const rooms = [...new Set(input.chatIds)]
@@ -63,7 +66,7 @@ export function avatarSubjects(input: {
     .map((chatId) => ({
       kind: "room" as const,
       subjectId: chatId,
-      peer: chatId === input.ownerId ? (input.botId ?? chatId) : chatId,
+      peer: chatId === input.me ? (input.botId ?? chatId) : chatId,
     }));
 
   const people = [...new Set([...input.senderIds, ...(input.botId === null ? [] : [input.botId])])]
@@ -109,6 +112,9 @@ async function writeAvatar(path: string, bytes: Uint8Array): Promise<void> {
 // members once and takes them from there.
 const memberLimit = 500;
 
+// How many pictures one request to the service carries.
+export const picturesAtOnce = 32;
+
 export async function roomMembers(deps: Pick<AvatarDeps, "client">, rooms: readonly AvatarSubject[]): Promise<Map<number, Api.User>> {
   const members = new Map<number, Api.User>();
 
@@ -127,16 +133,19 @@ export async function roomMembers(deps: Pick<AvatarDeps, "client">, rooms: reado
   return members;
 }
 
+/** What a subject's picture came to in a pass: the picture taken, with when and its bytes, or none shown. */
+export type AvatarChange = { taken: { takenAt: number; bytes: Uint8Array } } | { gone: true };
+
 /**
  * Takes one subject's picture if it is not the one already held. A subject showing none loses the file it
  * had, so a picture taken down goes off the screen with it. `changed` hears of every subject whose picture
- * or record changed.
+ * was taken or taken down.
  */
 export async function refreshAvatar(
   deps: AvatarDeps,
   subject: AvatarSubject,
   known: Entity | null = null,
-  changed: (subject: AvatarSubject) => void = () => undefined,
+  changed: (subject: AvatarSubject, change: AvatarChange) => void = () => undefined,
 ): Promise<AvatarOutcome> {
   const { client, store } = deps;
   const path = avatarFilePath(deps.avatarDir, subject.kind, subject.subjectId);
@@ -151,7 +160,7 @@ export async function refreshAvatar(
       if (held?.photoId === null && held.path === null) return "none";
       await rm(path, { force: true });
       store.saveAvatar({ kind: subject.kind, subjectId: subject.subjectId, photoId: null, path: null, updatedAt });
-      changed(subject);
+      changed(subject, { gone: true });
 
       return "none";
     }
@@ -160,7 +169,6 @@ export async function refreshAvatar(
       // The data folder moved but the photo did not: a file standing where it now belongs repairs its record.
       if (held !== null && held.path !== path) {
         store.saveAvatar({ ...held, path, updatedAt });
-        changed(subject);
       }
 
       return "unchanged";
@@ -174,7 +182,7 @@ export async function refreshAvatar(
 
     await writeAvatar(path, new Uint8Array(data));
     store.saveAvatar({ kind: subject.kind, subjectId: subject.subjectId, photoId, path, updatedAt });
-    changed(subject);
+    changed(subject, { taken: { takenAt: updatedAt, bytes: new Uint8Array(data) } });
 
     return "taken";
   } catch (error) {
@@ -187,21 +195,30 @@ export async function refreshAvatar(
 /** One pass over everyone the provider has seen; a subject the account cannot resolve fails on its own and the pass carries on. */
 export async function sweepAvatars(deps: AvatarDeps): Promise<AvatarSweep> {
   const seen = await deps.service.seen();
-  const subjects = avatarSubjects({ chatIds: seen.rooms, senderIds: seen.people, ownerId: deps.ownerId, botId: deps.botId });
+  const subjects = avatarSubjects({ chatIds: seen.rooms, senderIds: seen.people, me: deps.me, botId: deps.botId });
   const sweep: AvatarSweep = { taken: 0, unchanged: 0, none: 0, failed: 0 };
   const members = await roomMembers(deps, subjects.filter((subject) => subject.kind === "room"));
-  const rooms: number[] = [];
-  const people: number[] = [];
-  const changed = (subject: AvatarSubject): void => {
-    (subject.kind === "room" ? rooms : people).push(subject.subjectId);
+  const pictures: AvatarPicture[] = [];
+  const gone: AvatarGone[] = [];
+  const changed = (subject: AvatarSubject, change: AvatarChange): void => {
+    if ("taken" in change) {
+      pictures.push({ kind: subject.kind, id: subject.subjectId, takenAt: change.taken.takenAt, bytes: Buffer.from(change.taken.bytes).toString("base64") });
+    } else {
+      gone.push({ kind: subject.kind, id: subject.subjectId });
+    }
   };
 
   for (const subject of subjects) {
     sweep[await refreshAvatar(deps, subject, members.get(subject.peer) ?? null, changed)] += 1;
   }
 
-  if (rooms.length > 0 || people.length > 0) {
-    await deps.service.avatarsChanged(rooms, people);
+  // The pictures go a few at a time, so no one request carries a whole pass's bytes.
+  for (let at = 0; at < pictures.length; at += picturesAtOnce) {
+    await deps.service.avatarsChanged(pictures.slice(at, at + picturesAtOnce), at === 0 ? gone : []);
+  }
+
+  if (pictures.length === 0 && gone.length > 0) {
+    await deps.service.avatarsChanged([], gone);
   }
 
   return sweep;

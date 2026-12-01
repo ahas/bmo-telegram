@@ -1,4 +1,4 @@
-// The owner's account kept online while the reader holds it (docs/reader.md, 「Typing and presence」): Telegram
+// The account kept online while the resident holds it (docs/reader.md, 「Typing and presence」): Telegram
 // pushes a person's typing and a change of status only to a session that stands online, and an online status
 // lapses unless it is renewed.
 
@@ -26,7 +26,7 @@ export interface Online {
 export function standOnline(say: SayStatus, everyMs: number, clock: Clock): Online {
   let callOff = (): void => undefined;
   const renew = (): void => {
-    say(false).catch((error) => console.error("reader online: the account's status was not renewed:", error));
+    say(false).catch((error) => console.error("resident online: the account's status was not renewed:", error));
     callOff = clock.after(everyMs, renew);
   };
 
@@ -36,7 +36,7 @@ export function standOnline(say: SayStatus, everyMs: number, clock: Clock): Onli
     stop: async () => {
       callOff();
 
-      const offline = say(true).catch((error) => console.error("reader online: the account was not said offline:", error));
+      const offline = say(true).catch((error) => console.error("resident online: the account was not said offline:", error));
       let giveUp = (): void => undefined;
       const waited = new Promise<void>((resolve) => {
         giveUp = clock.after(offlineWaitMs, resolve);
@@ -48,7 +48,7 @@ export function standOnline(say: SayStatus, everyMs: number, clock: Clock): Onli
   };
 }
 
-/** The account's status said on the connection the reader holds. */
+/** The account's status said on the connection the resident holds. */
 export function accountStatus(client: TelegramClient): SayStatus {
   return async (offline) => {
     await client.invoke(new (mtproto().Api.account.UpdateStatus)({ offline }));
@@ -63,7 +63,7 @@ export async function renewalOf(client: TelegramClient): Promise<number> {
 
     return config.onlineUpdatePeriodMs > 0 ? config.onlineUpdatePeriodMs : renewalFallbackMs;
   } catch (error) {
-    console.error("reader online: Telegram's configuration could not be read:", error);
+    console.error("resident online: Telegram's configuration could not be read:", error);
 
     return renewalFallbackMs;
   }

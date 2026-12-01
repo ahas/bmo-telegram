@@ -3,13 +3,12 @@
 
 install = 1
 
-# The reader first, so the session lock is let go before the service starts reading again.
-restart = "systemctl --user restart bmo-telegram-reader.service bmo-telegram.service"
+restart = "systemctl --user restart bmo-telegram.service"
 
 [[needs]]
 build = true
 check = 'test -x "$HOME/.bun/bin/bun"'
-what = "Bun at ~/.bun/bin/bun, which runs the reader and installs its packages: `curl -fsSL https://bun.sh/install | bash`."
+what = "Bun at ~/.bun/bin/bun, which installs the person's program's packages and compiles it: `curl -fsSL https://bun.sh/install | bash`."
 
 [[needs]]
 program = "curl"
@@ -23,11 +22,7 @@ what = "jq, which the verification reads the service's status with: the `jq` pac
 name = "telegram.server"
 number = 3222
 
-[[port]]
-name = "telegram.reader"
-number = 3223
-
-# The bearer every route of the service and of the reader takes, the receiver's road among its callers.
+# The bearer every route of the service takes, the receiver's road among its callers.
 [[token]]
 name = "telegram.route"
 file = "env/telegram-route.token"
@@ -50,17 +45,26 @@ name = "telegram.owner-id"
 what = "The owner's numeric Telegram user id, which a bot such as @userinfobot tells the owner when written to; it is also the number of the owner's one-to-one with the bot."
 file = "install/inputs/telegram.owner-id"
 
-# The environment both processes read (docs/boundary-api.md, 「Configuration」), which each release links. The
-# reader's own account (BMO_TG_API_ID, BMO_TG_API_HASH, BMO_TG_SESSION) is left out: its session is written by
-# the reader's login script, which asks the owner for a code on his phone, so the reader stands inactive until
-# the owner adds the three.
+# The deployment's app registration with Telegram, which every person's account connects through on its node
+# (docs/telegram.md, 「The app registration」); without it no person's account is read, the administrator's among them.
+[[input]]
+name = "telegram.api-id"
+what = "The application id of the deployment's Telegram app, which https://my.telegram.org gives under API development tools once the app is made."
+file = "install/inputs/telegram.api-id"
+
+[[input]]
+name = "telegram.api-hash"
+what = "The application hash of the same Telegram app, shown beside its id at https://my.telegram.org."
+file = "env/telegram-api-hash"
+secret = true
+
+# The environment the service reads (docs/boundary-api.md, 「Configuration」), which each release links.
 [[settings]]
 file = "env/telegram.env"
 text = '''
 BMO_BOT_TOKEN={{input.telegram.bot}}
 BMO_OWNER_ID={{input.telegram.owner-id}}
 BMO_TELEGRAM_PORT={{port.telegram.server}}
-BMO_TELEGRAM_READER_PORT={{port.telegram.reader}}
 BMO_TELEGRAM_TOKEN={{token.telegram.route}}
 BMO_TELEGRAM_RECEIVER_URL=http://127.0.0.1:{{port.receiver.server}}/chat
 BMO_TELEGRAM_RECEIVER_TOKEN={{token.receiver.service}}
@@ -69,6 +73,8 @@ BMO_TELEGRAM_PICTURE_ROOT={{data_root}}
 BMO_TELEGRAM_NODE_URL=http://127.0.0.1:{{port.node.server}}
 BMO_TELEGRAM_NODE_TOKEN_FILE={{data_root}}/env/telegram-node.token
 BMO_TELEGRAM_PEOPLE_SECRETS={{data_root}}/env
+BMO_TG_API_ID={{input.telegram.api-id}}
+BMO_TG_API_HASH={{input.telegram.api-hash}}
 '''
 
 # The receiver's road to this provider: one entry of its configuration's `[roads]` table, which stands last in

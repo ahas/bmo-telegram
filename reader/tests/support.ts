@@ -1,12 +1,15 @@
-// What the reader's tests share: neutral numbers, a scratch folder taken down after each test, a service
+// What the person program's tests share: neutral numbers, a scratch folder taken down after each test, a service
 // that keeps what it is handed, and a clock that stands still until moved.
 
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { readerHandler } from "../src/routes";
+
 import type { Clock } from "../src/presence";
-import type { HistoryRoom, Inbound, Rooms, Service } from "../src/service";
+import type { HandHistory, RoutesDeps } from "../src/routes";
+import type { AvatarGone, AvatarPicture, HistoryRoom, Inbound, Rooms, Service } from "../src/service";
 
 export const OWNER_ID = 42;
 export const ROOM_ID = -100;
@@ -31,13 +34,13 @@ export function sweepScratch(): void {
 
 export interface KeptService extends Service {
   handed: Inbound[];
-  changed: { rooms: number[]; people: number[] }[];
+  changed: { pictures: AvatarPicture[]; gone: AvatarGone[] }[];
 }
 
 /** A service that keeps every hand-over, names the rooms it is given, and has seen what it is told. */
 export function keptService(options: { rooms?: HistoryRoom[] | string; seen?: { rooms: number[]; people: number[] }; kept?: boolean } = {}): KeptService {
   const handed: Inbound[] = [];
-  const changed: { rooms: number[]; people: number[] }[] = [];
+  const changed: { pictures: AvatarPicture[]; gone: AvatarGone[] }[] = [];
 
   return {
     handed,
@@ -54,8 +57,8 @@ export function keptService(options: { rooms?: HistoryRoom[] | string; seen?: { 
     rooms: async (): Promise<Rooms> =>
       typeof options.rooms === "string" ? { unanswered: options.rooms } : { rooms: options.rooms ?? [] },
     seen: async () => options.seen ?? { rooms: [], people: [] },
-    avatarsChanged: async (rooms, people) => {
-      changed.push({ rooms, people });
+    avatarsChanged: async (pictures, gone) => {
+      changed.push({ pictures, gone });
     },
     reactions: async () => {},
     deleted: async () => {},
@@ -88,4 +91,17 @@ export function standingClock(start: number): Clock & { move(ms: number): void }
       due.forEach((one) => one.run());
     },
   };
+}
+
+/** No walk by hand: every one refused as busy. */
+export const noHistory: HandHistory = {
+  walk: async () => ({ refused: "busy", error: "no walk in this test" }),
+  fill: async () => ({ refused: "busy", error: "no walk in this test" }),
+};
+
+/** The account routes as a listener serves them: a route that is none of theirs answered 404. */
+export function servedRoutes(deps: RoutesDeps): (request: Request) => Promise<Response> {
+  const handle = readerHandler(deps);
+
+  return async (request) => (await handle(request)) ?? Response.json({ code: "no-route", error: "no route" }, { status: 404 });
 }

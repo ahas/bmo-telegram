@@ -1,30 +1,30 @@
-//! The service's routes the reader calls (docs/boundary-api.md, 「The service's routes, called by the
-//! reader」): what the owner's account read handed on to the receiver, and what the receiver says of its rooms,
-//! asked here because the service is the only process that talks to another unit. Every route takes the seam's
-//! token. The router holds no fallback of its own, so the service mounts it beside bmo-chat's provider routes.
+//! The service's handlers for what a resident asks (docs/boundary-api.md, 「The requests the resident queues」): what
+//! a person's account read handed on to the receiver under the account's `accountId`, and what the receiver says of
+//! the account's rooms, asked here because the service is the only process that talks to another unit. Each request
+//! names chats as the account numbers them; the service turns a one-to-one into its band room (docs/people.md,
+//! 「Numbers」) and answers for the account the request came from.
 
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
-use axum::Router;
-use axum::extract::{DefaultBodyLimit, Request, State};
-use axum::middleware::{Next, from_fn_with_state};
-use axum::response::{IntoResponse, Json, Response};
-use axum::routing::{get, post};
 use bmo_chat::{
-  AvatarChange, ChatFailure, ChatReceiver, ErrorCode, GatheredPatch, HandedMessage, MessageOrigin,
-  PersonPresence, PresenceChange, ReceiverRoom, RoomQuery, RoomsQuery, TypingMark, WireError,
+  AvatarChange, ChatAvatarKind, ChatReceiver, FileBody, GatheredPatch, HandedMessage, MessageOrigin,
+  PersonPresence, PresenceChange, RoomKind, RoomQuery, TypingMark,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::VIA;
+use crate::accounts::{Accounts, Dispatch, basic_group};
 use crate::avatar::AvatarLines;
+use crate::kept_avatars::KeptAvatars;
+use crate::people::{PumpAnswer, Request};
+use crate::person_rooms::PersonRooms;
 use crate::policy::POLICY;
 use crate::seen::{Seen, Sighted};
 
-/// One hand-over the reader makes: a message, whatever its origin, or the files a message's gathering
-/// promised.
+/// One hand-over a resident makes: a message, whatever its origin, or the files a message's gathering promised.
 #[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase", rename_all_fields = "camelCase")]
 pub enum Inbound {
@@ -40,7 +40,7 @@ pub enum Inbound {
   },
 }
 
-/// Why a part the reader runs stands down, where it does: the history walk and the word of changed profile
+/// Why a part the residents run stands down, where it does: the history walk and the word of changed profile
 /// pictures, each null while it stands.
 #[derive(Debug, Default)]
 pub struct Standing {
@@ -62,6 +62,11 @@ impl Standing {
     Self::read(&self.history)
   }
 
+  /// The history walk standing down for `reason`, or standing again.
+  pub fn history_is(&self, reason: Option<String>) {
+    Self::set(&self.history, reason);
+  }
+
   /// Why the word of changed profile pictures stands down, or null.
   pub fn avatars(&self) -> Option<String> {
     Self::read(&self.avatars)
@@ -74,128 +79,45 @@ pub trait Presence: Send + Sync {
   async fn bot_in(&self, chat_id: i64) -> bool;
 }
 
-/// What the seam's routes stand on.
+/// What the handlers stand on.
 pub struct Seam {
-  pub token: String,
   pub receiver: Arc<dyn ChatReceiver>,
   pub seen: Arc<Seen>,
   pub standing: Arc<Standing>,
   pub presence: Arc<dyn Presence>,
-  /// The avatar's lines, so one read back through the owner's account goes on as the agent's own.
+  /// The avatar's lines, so one read back through an account goes on as the agent's own.
   pub avatar: AvatarLines,
+  pub accounts: Arc<Accounts>,
+  pub person_rooms: Arc<PersonRooms>,
+  /// The provider's bots' numbers, its own and every supervisor's: a chat with one is that bot's to read.
+  pub bots: BTreeSet<i64>,
+  pub kept: Arc<KeptAvatars>,
 }
 
-/// Whether the receiving side asked for a room to be read through the owner's account: its `read`. Being
-/// listened to is no such request.
-pub fn read_asked(held: &ReceiverRoom) -> bool {
+/// Whether the receiving side asked for a room to be read: its `read`. Being listened to is no such request.
+pub fn read_asked(held: &bmo_chat::ReceiverRoom) -> bool {
   held.read
 }
 
-/// The seam's routes over `seam`.
-pub fn seam_router(seam: Arc<Seam>) -> Router {
-  Router::new()
-    .route("/reader/inbound", post(inbound))
-    .route("/reader/listened", post(listened))
-    .route("/reader/rooms", get(rooms))
-    .route("/reader/seen", get(seen))
-    .route("/reader/avatars", post(avatars))
-    .route("/reader/reactions", post(reactions))
-    .route("/reader/deleted", post(deleted))
-    .route("/reader/typing", post(typing))
-    .route("/reader/presence", post(presence))
-    // A gathered file crosses whole in its hand-over, so the seam takes a body as large as one the receiver keeps.
-    .layer(DefaultBodyLimit::max(POLICY.gathering.seam_body_bytes))
-    .layer(from_fn_with_state(seam.clone(), authorized))
-    .with_state(seam)
+// A failure answered in the protocol's error shape.
+fn failed(status: u16, code: &str, error: impl Into<String>) -> (u16, Value) {
+  (status, json!({ "code": code, "error": error.into() }))
 }
 
-fn failure(code: ErrorCode, error: impl Into<String>) -> Response {
-  WireError::new(code, error).into_response()
+fn bad(why: impl std::fmt::Display) -> (u16, Value) {
+  failed(400, "bad-request", why.to_string())
 }
 
-async fn authorized(State(seam): State<Arc<Seam>>, request: Request, next: Next) -> Response {
-  let expected = format!("Bearer {}", seam.token);
-  let given = request
-    .headers()
-    .get(axum::http::header::AUTHORIZATION)
-    .and_then(|value| value.to_str().ok());
-
-  if given == Some(expected.as_str()) {
-    next.run(request).await
-  } else {
-    failure(ErrorCode::Unauthorized, "the token is missing or wrong")
-  }
+fn not_handed(why: impl std::fmt::Display) -> (u16, Value) {
+  failed(502, "failed", why.to_string())
 }
 
-// A body read as the route takes it, or why it is not the shape the route takes.
-fn body_of<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T, String> {
-  serde_json::from_slice(body).map_err(|why| why.to_string())
+fn done() -> (u16, Value) {
+  (200, json!({}))
 }
 
-fn handed(result: Result<(), ChatFailure>) -> Response {
-  match result {
-    Ok(()) => Json(json!({})).into_response(),
-    Err(why) => failure(ErrorCode::Failed, why.to_string()),
-  }
-}
-
-async fn inbound(State(seam): State<Arc<Seam>>, body: axum::body::Bytes) -> Response {
-  let inbound: Inbound = match body_of(&body) {
-    Ok(inbound) => inbound,
-    Err(why) => return failure(ErrorCode::BadRequest, why),
-  };
-
-  match inbound {
-    Inbound::Message {
-      room_id,
-      message_id,
-      mut message,
-    } => {
-      let history = message.origin == MessageOrigin::History;
-
-      // A room the bot is not in carries the facts its own answer gives (docs/telegram.md, 「The rooms」): where the
-      // receiver reads it, the agent's identity and no person of a one-to-one; where it does not, no words of the
-      // provider's own stand there.
-      if !seam.presence.bot_in(room_id).await {
-        let query = RoomQuery {
-          via: VIA.to_owned(),
-        };
-        let read = matches!(seam.receiver.room(room_id, query).await, Ok(Some(held)) if read_asked(&held));
-
-        if read {
-          message.room.private_to = None;
-        } else {
-          message.room.identity = None;
-        }
-      }
-
-      // A line the avatar sent goes on as the agent's own (docs/telegram.md, 「The avatar」). What the reader
-      // hands over carries the provider's own number for the line, which the ledger needs no record of
-      // (docs/reader.md, 「Numbers」).
-      seam.avatar.take_as_agent_s(&mut message);
-
-      // A live line is the room's and its sender's sighting; a line of history only tells who spoke in the room.
-      if message.origin == MessageOrigin::Live {
-        seam.seen.message(room_id, message.sender_id);
-      } else {
-        seam.seen.spoke(room_id, message.sender_id);
-      }
-
-      match seam.receiver.hand_over(room_id, message_id, *message).await {
-        Ok(held) if history => {
-          Standing::set(&seam.standing.history, None);
-          Json(json!({ "kept": held.created })).into_response()
-        }
-        Ok(_) => Json(json!({})).into_response(),
-        Err(why) => failure(ErrorCode::Failed, why.to_string()),
-      }
-    }
-    Inbound::Gathered {
-      room_id,
-      message_id,
-      patch,
-    } => handed(seam.receiver.gathered(room_id, message_id, patch).await.map(drop)),
-  }
+fn body_of<T: serde::de::DeserializeOwned>(body: &Value) -> Result<T, (u16, Value)> {
+  serde_json::from_value(body.clone()).map_err(bad)
 }
 
 #[derive(Deserialize)]
@@ -204,103 +126,36 @@ struct Room {
   chat_id: i64,
 }
 
-// Whether the receiver listens to a room; a room it holds nothing of is one it does not listen to, and a
-// receiver that does not answer counts the room as listened.
-async fn listened(State(seam): State<Arc<Seam>>, body: axum::body::Bytes) -> Response {
-  let room: Room = match body_of(&body) {
-    Ok(room) => room,
-    Err(why) => return failure(ErrorCode::BadRequest, why),
-  };
-  let query = RoomQuery {
-    via: VIA.to_owned(),
-  };
-  let (listened, asked) = match seam.receiver.room(room.chat_id, query).await {
-    Ok(held) => (held.as_ref().is_some_and(|held| held.listened), held.as_ref().is_some_and(read_asked)),
-    Err(_) => (true, false),
-  };
-  // A person's words are the reader's to hand over only in a room the bot is not in that the receiving side
-  // asked to be read; a person's typing and presence wherever the room is listened to, but in a room the bot is
-  // not in only where the receiving side asked for it to be read (docs/telegram.md, 「Typing and presence」).
-  let bot_in = (asked || listened) && seam.presence.bot_in(room.chat_id).await;
-  let people = asked && !bot_in;
-  let tells = listened && (asked || bot_in);
-
-  Json(json!({ "listened": listened, "people": people, "tells": tells })).into_response()
-}
-
-// The rooms whose history may be walked, each with the oldest message the receiver holds of it.
-async fn rooms(State(seam): State<Arc<Seam>>) -> Response {
-  let query = RoomsQuery {
-    via: VIA.to_owned(),
-    after: None,
-    limit: None,
-  };
-
-  match seam.receiver.rooms(query).await {
-    Ok(page) => {
-      Standing::set(&seam.standing.history, None);
-      let rooms: Vec<Value> = page
-        .items
-        .into_iter()
-        .map(|room| {
-          json!({
-            "chatId": room.id,
-            "oldestMessageId": room.oldest_message_id,
-            "oldestSentAt": room.oldest_sent_at,
-          })
-        })
-        .collect();
-
-      Json(json!({ "rooms": rooms })).into_response()
-    }
-    Err(why) => {
-      let reason = format!("the history walk stands down: {why}");
-
-      Standing::set(&seam.standing.history, Some(reason));
-      failure(ErrorCode::NotReady, why.to_string())
-    }
-  }
-}
-
-// The rooms and the senders seen, whose pictures the reader keeps.
-async fn seen(State(seam): State<Arc<Seam>>) -> Response {
-  let Sighted { rooms, people, .. } = seam.seen.sighted();
-
-  Json(json!({ "rooms": rooms, "people": people })).into_response()
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum PictureKind {
+  Room,
+  Person,
 }
 
 #[derive(Deserialize)]
-struct Changed {
-  rooms: Vec<i64>,
-  people: Vec<i64>,
+#[serde(rename_all = "camelCase")]
+struct Picture {
+  kind: PictureKind,
+  id: i64,
+  taken_at: i64,
+  bytes: FileBody,
 }
 
-// Word of changed profile pictures carried to the receiver; where it does not take it, the pictures are kept
-// current all the same and the word stands down.
-async fn avatars(State(seam): State<Arc<Seam>>, body: axum::body::Bytes) -> Response {
-  let changed: Changed = match body_of(&body) {
-    Ok(changed) => changed,
-    Err(why) => return failure(ErrorCode::BadRequest, why),
-  };
-  let change = AvatarChange {
-    via: VIA.to_owned(),
-    room_ids: changed.rooms,
-    person_ids: changed.people,
-  };
-  let reason = seam
-    .receiver
-    .avatars_changed(change)
-    .await
-    .err()
-    .map(|why| format!("word of changed profile pictures stands down: {why}"));
-
-  Standing::set(&seam.standing.avatars, reason);
-
-  Json(Value::Object(serde_json::Map::new())).into_response()
+#[derive(Deserialize)]
+struct Gone {
+  kind: PictureKind,
+  id: i64,
 }
 
-/// The body of `POST /reader/reactions`: a message's reactions as the account sees them, the message by its number
-/// or its stamp (docs/boundary-api.md, 「The service's routes, called by the reader」).
+#[derive(Deserialize)]
+struct Pictures {
+  #[serde(default)]
+  pictures: Vec<Picture>,
+  #[serde(default)]
+  gone: Vec<Gone>,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ReactionsSeen {
@@ -314,27 +169,6 @@ struct ReactionsSeen {
   whole: bool,
 }
 
-async fn reactions(State(seam): State<Arc<Seam>>, body: axum::body::Bytes) -> Response {
-  let seen: ReactionsSeen = match body_of(&body) {
-    Ok(seen) => seen,
-    Err(why) => return failure(ErrorCode::BadRequest, why),
-  };
-  let change = bmo_chat::ReactionChange {
-    via: VIA.to_owned(),
-    room_id: seen.room_id,
-    message_id: seen.message_id,
-    stamp: seen.stamp,
-    reactions: seen.reactions,
-    whole: seen.whole,
-  };
-
-  match seam.receiver.reactions_changed(change).await {
-    Ok(()) => Json(Value::Object(serde_json::Map::new())).into_response(),
-    Err(why) => failure(ErrorCode::Failed, format!("the reactions were not handed over: {why}")),
-  }
-}
-
-/// The body of `POST /reader/deleted`: messages of one room deleted, by their numbers or their stamps.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DeletedSeen {
@@ -345,25 +179,6 @@ struct DeletedSeen {
   stamps: Vec<bmo_chat::MessageStamp>,
 }
 
-async fn deleted(State(seam): State<Arc<Seam>>, body: axum::body::Bytes) -> Response {
-  let seen: DeletedSeen = match body_of(&body) {
-    Ok(seen) => seen,
-    Err(why) => return failure(ErrorCode::BadRequest, why),
-  };
-  let deletion = bmo_chat::Deletion {
-    via: VIA.to_owned(),
-    room_id: seen.room_id,
-    message_ids: seen.message_ids,
-    stamps: seen.stamps,
-  };
-
-  match seam.receiver.deleted(deletion).await {
-    Ok(()) => Json(Value::Object(serde_json::Map::new())).into_response(),
-    Err(why) => failure(ErrorCode::Failed, format!("the deletion was not handed over: {why}")),
-  }
-}
-
-/// The body of `POST /reader/typing`: a person writing in a room now, or no longer.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct TypingHeard {
@@ -372,26 +187,6 @@ struct TypingHeard {
   on: bool,
 }
 
-async fn typing(State(seam): State<Arc<Seam>>, body: axum::body::Bytes) -> Response {
-  let heard: TypingHeard = match body_of(&body) {
-    Ok(heard) => heard,
-    Err(why) => return failure(ErrorCode::BadRequest, why),
-  };
-  let mark = TypingMark {
-    via: VIA.to_owned(),
-    room_id: heard.room_id,
-    person_id: heard.person_id,
-    on: heard.on,
-    lasts_ms: Some(POLICY.typing.lasts_ms),
-  };
-
-  match seam.receiver.typing_marked(mark).await {
-    Ok(()) => Json(Value::Object(serde_json::Map::new())).into_response(),
-    Err(why) => failure(ErrorCode::Failed, format!("the typing mark was not handed over: {why}")),
-  }
-}
-
-/// The body of `POST /reader/presence`: people's presence, one as it changes or everyone told of as a whole list.
 #[derive(Deserialize)]
 struct PresenceHeard {
   people: Vec<PersonPresence>,
@@ -399,19 +194,381 @@ struct PresenceHeard {
   whole: bool,
 }
 
-async fn presence(State(seam): State<Arc<Seam>>, body: axum::body::Bytes) -> Response {
-  let heard: PresenceHeard = match body_of(&body) {
-    Ok(heard) => heard,
-    Err(why) => return failure(ErrorCode::BadRequest, why),
-  };
-  let change = PresenceChange {
-    via: VIA.to_owned(),
-    people: heard.people,
-    whole: heard.whole,
-  };
+impl Seam {
+  /// The room `account`'s chat stands for: a one-to-one's band room, any other chat's own number; none for the chat
+  /// with one of the provider's bots, which is that bot's to read.
+  pub fn room_of(&self, account: i64, chat: i64, title: Option<&str>) -> Option<i64> {
+    if self.bots.contains(&chat) {
+      return None;
+    }
 
-  match seam.receiver.presence_changed(change).await {
-    Ok(()) => Json(Value::Object(serde_json::Map::new())).into_response(),
-    Err(why) => failure(ErrorCode::Failed, format!("the presence was not handed over: {why}")),
+    Some(if chat > 0 { self.person_rooms.room_of(account, chat, title) } else { chat })
+  }
+
+  /// The chat `account` knows `room` by: its own one-to-one's chat, a group's own number; none for a room of another
+  /// account's one-to-one or of the bot's.
+  pub fn chat_of(&self, account: i64, room: i64) -> Option<i64> {
+    match self.person_rooms.of_room(room) {
+      Some(held) if held.group || held.account == account => Some(held.chat),
+      Some(_) => None,
+      None if room > 0 || room <= crate::dm_rooms::FIRST_ROOM => None,
+      None => Some(room),
+    }
+  }
+
+  // Whether the bot is in a room; a person's band room never holds it.
+  async fn bot_in(&self, room: i64) -> bool {
+    self.person_rooms.of_room(room).is_none_or(|held| held.group) && self.presence.bot_in(room).await
+  }
+
+  /// One request of `account`'s resident answered: the status and body its handler gives.
+  pub async fn answer(&self, account: i64, method: &str, path: &str, body: &Value) -> (u16, Value) {
+    let route = path.split('?').next().unwrap_or_default();
+
+    match (method, route) {
+      ("POST", "/reader/inbound") => self.inbound(account, body).await,
+      ("POST", "/reader/listened") => self.listened(account, body).await,
+      ("GET", "/reader/rooms") => self.rooms(account),
+      ("GET", "/reader/seen") => self.seen(account),
+      ("POST", "/reader/avatars") => self.avatars(account, body).await,
+      ("POST", "/reader/reactions") => self.reactions(account, body).await,
+      ("POST", "/reader/deleted") => self.deleted(account, body).await,
+      ("POST", "/reader/typing") => self.typing(account, body).await,
+      ("POST", "/reader/presence") => self.presence(body).await,
+      _ => failed(404, "not-found", format!("no route {method} {route}")),
+    }
+  }
+
+  async fn inbound(&self, account: i64, body: &Value) -> (u16, Value) {
+    let inbound: Inbound = match body_of(body) {
+      Ok(inbound) => inbound,
+      Err(answer) => return answer,
+    };
+
+    match inbound {
+      Inbound::Message {
+        room_id: chat,
+        message_id,
+        mut message,
+      } => {
+        let Some(room) = self.room_of(account, chat, message.context.room_title.as_deref()) else {
+          return done();
+        };
+
+        // A basic group is read through one account alone, the first to hand a line of it over, so two accounts'
+        // numbers never meet in it.
+        if basic_group(chat) && !self.accounts.claims_basic(room, account) {
+          return done();
+        }
+
+        let history = message.origin == MessageOrigin::History;
+
+        // A room the bot is not in carries the facts its own answer gives (docs/telegram.md, 「The rooms」): where
+        // the receiving side reads it through this account, the account's own number as its identity and no person
+        // of a one-to-one; where it does not, no identity and the person of a one-to-one.
+        if !self.bot_in(room).await {
+          message.room.kind = Some(RoomKind::Group);
+
+          if self.accounts.reads(account, room) {
+            message.room.identity = self.accounts.me(account);
+            message.room.private_to = None;
+          } else {
+            message.room.identity = None;
+            message.room.private_to = (chat > 0).then_some(chat);
+          }
+        }
+
+        // A line the avatar sent goes on as the agent's own (docs/telegram.md, 「The avatar」).
+        self.avatar.take_as_agent_s(&mut message);
+
+        // A live line is the room's and its sender's sighting; a line of history only tells who spoke in the room.
+        if message.origin == MessageOrigin::Live {
+          self.seen.message(room, message.sender_id);
+        } else {
+          self.seen.spoke(room, message.sender_id);
+        }
+
+        self.accounts.handed(room, account);
+
+        match self.receiver.hand_over_through(room, message_id, account, *message).await {
+          Ok(held) if history => {
+            self.standing.history_is(None);
+            (200, json!({ "kept": held.created }))
+          }
+          Ok(_) => done(),
+          Err(why) => not_handed(why),
+        }
+      }
+      Inbound::Gathered {
+        room_id: chat,
+        message_id,
+        patch,
+      } => {
+        let Some(room) = self.room_of(account, chat, None) else {
+          return done();
+        };
+
+        // The files of a basic group's line are the reading account's alone, as its lines are.
+        if basic_group(chat) && !self.accounts.reads_basic(room, account) {
+          return done();
+        }
+
+        match self.receiver.gathered(room, message_id, patch).await {
+          Ok(_) => done(),
+          Err(why) => not_handed(why),
+        }
+      }
+    }
+  }
+
+  // Whether the receiver listens to a room, and whether its people's words and their typing and presence are the
+  // account's to hand over (docs/boundary-api.md, 「The requests the resident queues」).
+  async fn listened(&self, account: i64, body: &Value) -> (u16, Value) {
+    let asked: Room = match body_of(body) {
+      Ok(room) => room,
+      Err(answer) => return answer,
+    };
+    let chat = asked.chat_id;
+    let Some(room) = self.room_of(account, chat, None) else {
+      return (200, json!({ "listened": false, "people": false, "tells": false }));
+    };
+    let one_to_one = chat > 0;
+    let entry = self.accounts.entry(account, room);
+    let listened = match &entry {
+      Some(held) => held.listened,
+      None if one_to_one => true,
+      None => {
+        let query = RoomQuery {
+          via: VIA.to_owned(),
+        };
+
+        match self.receiver.room(room, query).await {
+          Ok(held) => held.is_some_and(|held| held.listened),
+          Err(_) => true,
+        }
+      }
+    };
+    let read = entry.as_ref().is_some_and(read_asked);
+    let bot_in = self.bot_in(room).await;
+    let people = !bot_in && (one_to_one || read);
+    let tells = listened && (bot_in || people);
+
+    (200, json!({ "listened": listened, "people": people, "tells": tells }))
+  }
+
+  // The rooms the receiver lists for the account, as the account numbers them, each with its oldest message.
+  fn rooms(&self, account: i64) -> (u16, Value) {
+    let Some(listed) = self.accounts.listed() else {
+      let why = self
+        .accounts
+        .list_failure()
+        .unwrap_or_else(|| "the accounts have not been listed yet".to_owned());
+
+      self.standing.history_is(Some(format!("the history walk stands down: {why}")));
+      return failed(503, "not-ready", why);
+    };
+
+    self.standing.history_is(None);
+
+    let rooms: Vec<Value> = listed
+      .get(&account)
+      .map(|held| held.rooms.as_slice())
+      .unwrap_or_default()
+      .iter()
+      .filter_map(|room| {
+        let chat = self.chat_of(account, room.id)?;
+
+        Some(json!({
+          "chatId": chat,
+          "oldestMessageId": room.oldest_message_id,
+          "oldestSentAt": room.oldest_sent_at,
+        }))
+      })
+      .collect();
+
+    (200, json!({ "rooms": rooms }))
+  }
+
+  // The rooms and the senders seen whose pictures the account may keep, the rooms as the account numbers them: the
+  // bot's one-to-one with the account's person under the account's own number, as the resident numbers its chat
+  // with the bot, which wears the bot's picture (docs/reader.md, 「Profile pictures」); no other one-to-one of the
+  // bot's, being another person's.
+  fn seen(&self, account: i64) -> (u16, Value) {
+    let Sighted { rooms, people, .. } = self.seen.sighted();
+    let me = self.accounts.me(account);
+    let rooms: Vec<i64> = rooms
+      .into_iter()
+      .filter_map(|room| match room {
+        room if room > 0 => (Some(room) == me).then_some(room),
+        room => self.chat_of(account, room),
+      })
+      .collect();
+
+    (200, json!({ "rooms": rooms, "people": people }))
+  }
+
+  // The pictures a resident took kept, those gone taken down, and word of them carried to the receiver; where it
+  // does not take the word, the pictures are kept current all the same and the word stands down.
+  async fn avatars(&self, account: i64, body: &Value) -> (u16, Value) {
+    let pictures: Pictures = match body_of(body) {
+      Ok(pictures) => pictures,
+      Err(answer) => return answer,
+    };
+    let mut rooms = Vec::new();
+    let mut people = Vec::new();
+    let mut subject = |kind: &PictureKind, id: i64| -> Option<(ChatAvatarKind, i64)> {
+      match kind {
+        PictureKind::Room => {
+          // The account's own number names the bot's one-to-one with its person, as `seen` handed it.
+          let room = if Some(id) == self.accounts.me(account) {
+            id
+          } else {
+            self.room_of(account, id, None)?
+          };
+
+          rooms.push(room);
+          Some((ChatAvatarKind::Room, room))
+        }
+        PictureKind::Person => {
+          people.push(id);
+          Some((ChatAvatarKind::Person, id))
+        }
+      }
+    };
+
+    for picture in pictures.pictures {
+      let Some((kind, id)) = subject(&picture.kind, picture.id) else { continue };
+      let bytes = match picture.bytes.read().await {
+        Ok(bytes) => bytes,
+        Err(why) => return bad(why),
+      };
+
+      if let Err(why) = self.kept.keep(kind, id, picture.taken_at, &bytes) {
+        return failed(500, "failed", format!("the picture was not kept: {why}"));
+      }
+    }
+
+    for gone in pictures.gone {
+      let Some((kind, id)) = subject(&gone.kind, gone.id) else { continue };
+
+      if let Err(why) = self.kept.forget(kind, id) {
+        return failed(500, "failed", format!("the picture was not taken down: {why}"));
+      }
+    }
+
+    if rooms.is_empty() && people.is_empty() {
+      return done();
+    }
+
+    let change = AvatarChange {
+      via: VIA.to_owned(),
+      room_ids: rooms,
+      person_ids: people,
+    };
+    let reason = self
+      .receiver
+      .avatars_changed(change)
+      .await
+      .err()
+      .map(|why| format!("word of changed profile pictures stands down: {why}"));
+
+    Standing::set(&self.standing.avatars, reason);
+    done()
+  }
+
+  async fn reactions(&self, account: i64, body: &Value) -> (u16, Value) {
+    let seen: ReactionsSeen = match body_of(body) {
+      Ok(seen) => seen,
+      Err(answer) => return answer,
+    };
+    let Some(room) = self.room_of(account, seen.room_id, None) else {
+      return done();
+    };
+    let change = bmo_chat::ReactionChange {
+      via: VIA.to_owned(),
+      room_id: room,
+      message_id: seen.message_id,
+      stamp: seen.stamp,
+      reactions: seen.reactions,
+      whole: seen.whole,
+    };
+
+    match self.receiver.reactions_changed(change).await {
+      Ok(()) => done(),
+      Err(why) => not_handed(format!("the reactions were not handed over: {why}")),
+    }
+  }
+
+  async fn deleted(&self, account: i64, body: &Value) -> (u16, Value) {
+    let seen: DeletedSeen = match body_of(body) {
+      Ok(seen) => seen,
+      Err(answer) => return answer,
+    };
+    let Some(room) = self.room_of(account, seen.room_id, None) else {
+      return done();
+    };
+    let deletion = bmo_chat::Deletion {
+      via: VIA.to_owned(),
+      room_id: room,
+      message_ids: seen.message_ids,
+      stamps: seen.stamps,
+    };
+
+    match self.receiver.deleted(deletion).await {
+      Ok(()) => done(),
+      Err(why) => not_handed(format!("the deletion was not handed over: {why}")),
+    }
+  }
+
+  async fn typing(&self, account: i64, body: &Value) -> (u16, Value) {
+    let heard: TypingHeard = match body_of(body) {
+      Ok(heard) => heard,
+      Err(answer) => return answer,
+    };
+    let Some(room) = self.room_of(account, heard.room_id, None) else {
+      return done();
+    };
+    let mark = TypingMark {
+      via: VIA.to_owned(),
+      room_id: room,
+      person_id: heard.person_id,
+      on: heard.on,
+      lasts_ms: Some(POLICY.typing.lasts_ms),
+    };
+
+    match self.receiver.typing_marked(mark).await {
+      Ok(()) => done(),
+      Err(why) => not_handed(format!("the typing mark was not handed over: {why}")),
+    }
+  }
+
+  async fn presence(&self, body: &Value) -> (u16, Value) {
+    let heard: PresenceHeard = match body_of(body) {
+      Ok(heard) => heard,
+      Err(answer) => return answer,
+    };
+    let change = PresenceChange {
+      via: VIA.to_owned(),
+      people: heard.people,
+      whole: heard.whole,
+    };
+
+    match self.receiver.presence_changed(change).await {
+      Ok(()) => done(),
+      Err(why) => not_handed(format!("the presence was not handed over: {why}")),
+    }
+  }
+}
+
+#[async_trait]
+impl Dispatch for Seam {
+  async fn dispatch(&self, account: i64, request: &Request) -> PumpAnswer {
+    let (status, body) = self.answer(account, &request.method, &request.path, &request.body).await;
+
+    PumpAnswer {
+      id: request.id.clone(),
+      status,
+      body,
+    }
   }
 }

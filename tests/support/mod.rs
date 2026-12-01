@@ -2,6 +2,7 @@
 //! keeps every hand-over and says when one came, and a router served on the loopback. The sends' own stand-ins
 //! are in `speaking`.
 
+pub mod node;
 pub mod speaking;
 
 use std::collections::HashMap;
@@ -155,6 +156,9 @@ pub struct KeptReceiver {
   pub room_failure: Mutex<Option<String>>,
   pub rooms_failure: Mutex<Option<String>>,
   pub avatars_failure: Mutex<Option<String>>,
+  /// The people's accounts the receiver asks the provider to read, and whether asking for them fails.
+  pub accounts: Mutex<Vec<bmo_chat::ReceiverAccount>>,
+  pub accounts_failure: Mutex<Option<String>>,
   came: UnboundedSender<(String, Value)>,
 }
 
@@ -176,6 +180,8 @@ impl KeptReceiver {
         room_failure: Mutex::default(),
         rooms_failure: Mutex::default(),
         avatars_failure: Mutex::default(),
+        accounts: Mutex::default(),
+        accounts_failure: Mutex::default(),
         came,
       }),
       heard,
@@ -213,6 +219,22 @@ impl ChatReceiver for KeptReceiver {
     let created = self.held.lock().unwrap().insert((room_id, message_id), message.clone()).is_none();
 
     Ok(HeldMessage { created, message })
+  }
+
+  async fn hand_over_through(
+    &self,
+    room_id: i64,
+    message_id: i64,
+    account_id: i64,
+    message: HandedMessage,
+  ) -> Result<HeldMessage, ChatFailure> {
+    let held = self.hand_over(room_id, message_id, message).await?;
+
+    if let Some((_, body)) = self.handed.lock().unwrap().last_mut() {
+      body["accountId"] = json!(account_id);
+    }
+
+    Ok(held)
   }
 
   async fn gathered(
@@ -281,6 +303,32 @@ impl ChatReceiver for KeptReceiver {
     }
 
     Ok(Page::whole(self.rooms.lock().unwrap().clone()))
+  }
+
+  async fn accounts(
+    &self,
+    query: bmo_chat::AccountsQuery,
+  ) -> Result<Page<bmo_chat::ReceiverAccount>, ChatFailure> {
+    if let Some(why) = self.accounts_failure.lock().unwrap().clone() {
+      return Err(why.into());
+    }
+
+    let after = query.after.unwrap_or(i64::MIN);
+    let limit = query.limit.unwrap_or(u32::MAX) as usize;
+    let listed: Vec<bmo_chat::ReceiverAccount> = self
+      .accounts
+      .lock()
+      .unwrap()
+      .iter()
+      .filter(|account| account.account_id > after)
+      .cloned()
+      .collect();
+    let more = listed.len() > limit;
+
+    Ok(Page {
+      items: listed.into_iter().take(limit).collect(),
+      more,
+    })
   }
 }
 

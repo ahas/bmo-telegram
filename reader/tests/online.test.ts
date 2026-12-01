@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { offlineWaitMs, standOnline } from "../src/online";
 import { standingClock } from "./support";
 
-// The owner's account kept online while the reader holds it (docs/reader.md, 「Typing and presence」).
+// The account kept online while the reader holds it (docs/reader.md, 「Typing and presence」).
 
 const EVERY_MS = 60_000;
 

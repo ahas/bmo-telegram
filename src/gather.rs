@@ -1,7 +1,7 @@
 //! What a message carries, gathered for the receiver (docs/telegram.md, 「Reading a room」): its picture, its
 //! file, and the sticker and custom emoji assets among its expressions, each fetched through the Bot API, or
-//! past the Bot API's ceiling for a bot through the reader. What is gathered crosses under the file's own name
-//! and its id; where the receiver keeps it is the receiver's. A file the reader hands is written into the spool
+//! past the Bot API's ceiling for a bot through the resident. What is gathered crosses under the file's own name
+//! and its id; where the receiver keeps it is the receiver's. A file the resident hands is written into the spool
 //! folder and handed on kept there, so it crosses as a part rather than as bytes held whole in memory
 //! (`docs/telegram.md`, 「Reading a room」). A picture is kept as `telegram-picture` keeps one.
 
@@ -18,7 +18,7 @@ use telegram_picture::{Keeping, kept, raster_type};
 use crate::bot_api::{BotApi, DOWNLOAD_LIMIT};
 use crate::file_ids::FileIds;
 use crate::policy::POLICY;
-use crate::reader::{ReaderClient, ReaderFetch};
+use crate::reader::{Fetcher, ReaderFetch};
 use crate::reading::Picture;
 
 /// A file as the gathering takes one: what Telegram calls it, the name it does not change, its own name, size
@@ -174,7 +174,7 @@ fn file_id_of(unique: Option<&str>, place: &str) -> String {
 // The next number a gathered file is named with, so two gatherings of one message never share a file.
 static GATHERED: AtomicU64 = AtomicU64::new(0);
 
-// What the reader handed, whole in memory: its answer is JSON, which carries a file inline.
+// What the resident handed, whole in memory: its answer is JSON, which carries a file inline.
 async fn whole(body: FileBody) -> Result<Vec<u8>, String> {
   match body {
     FileBody::Inline(bytes) => Ok(bytes),
@@ -194,19 +194,24 @@ impl Drop for Spooled {
   }
 }
 
-/// The gathering: the Bot API, the reader for what is past its ceiling, the files gathered lately, the record
+/// The gathering: the Bot API, the resident for what is past its ceiling, the files gathered lately, the record
 /// of the id each message's picture or file crossed with, and the folder a gathered file stands in on this
 /// machine's disk while the receiving side takes it.
 pub struct Gatherer {
   api: BotApi,
-  reader: Option<ReaderClient>,
+  reader: Option<Arc<dyn Fetcher>>,
   remembered: Mutex<Remembered>,
   file_ids: Arc<FileIds>,
   spool: PathBuf,
 }
 
 impl Gatherer {
-  pub fn new(api: BotApi, reader: Option<ReaderClient>, file_ids: Arc<FileIds>, spool: PathBuf) -> Self {
+  pub fn new(
+    api: BotApi,
+    reader: Option<Arc<dyn Fetcher>>,
+    file_ids: Arc<FileIds>,
+    spool: PathBuf,
+  ) -> Self {
     Self {
       api,
       reader,
@@ -263,11 +268,11 @@ impl Gatherer {
     self.remembered.lock().unwrap_or_else(PoisonError::into_inner).keep(key, unique);
   }
 
-  // A file's bytes past the Bot API's ceiling, through the reader, whole in memory: the seam's answer is JSON,
+  // A file's bytes past the Bot API's ceiling, through an account that read the room, whole in memory: the seam's answer is JSON,
   // which carries them inline.
   async fn through_reader(&self, chat_id: i64, message_id: i64, sent_at: i64) -> Result<Vec<u8>, String> {
     let Some(reader) = &self.reader else {
-      return Err("the file exceeds the Bot API's ceiling and no reader stands".to_owned());
+      return Err("the file exceeds the Bot API's ceiling and no account stands to fetch it".to_owned());
     };
 
     match reader.file(chat_id, message_id, sent_at).await {
@@ -325,7 +330,7 @@ impl Gatherer {
   }
 
   /// The picture a message carries, kept as a picture is kept: fetched through the Bot API, or past its ceiling
-  /// through the reader. None where nothing could be had.
+  /// through the resident. None where nothing could be had.
   pub async fn picture(
     &self,
     chat_id: i64,

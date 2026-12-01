@@ -309,10 +309,10 @@ pub async fn provider_served_with_bots(
     TelegramProvider::new(
       telegram,
       sending,
-      None,
       seen,
       Arc::default(),
-      std::path::PathBuf::from("avatars"),
+      Arc::default(),
+      Arc::new(bmo_telegram::kept_avatars::KeptAvatars::in_folder(std::path::PathBuf::from("avatars"))),
     )
     .with_supervisor_bots(&api, bots, Box::leak(Box::new(tempfile::tempdir().unwrap())).path()),
   );

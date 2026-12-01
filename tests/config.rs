@@ -16,7 +16,7 @@ fn whole() -> Config {
     token: "a-service-token".to_owned(),
     receiver_url: "http://localhost:3210".to_owned(),
     receiver_token: "a-receiver-token".to_owned(),
-    reader_port: 3221,
+    accounts_online: Ok(true),
     data: PathBuf::from("/tmp/bmo-telegram-check"),
     picture_root: None,
     sticker_set: Some("a-sticker-set".to_owned()),
@@ -67,4 +67,14 @@ fn a_supervisors_bot_may_be_named_by_the_file_its_token_is_saved_in() {
 
   assert_eq!(bots.len(), 1);
   assert_eq!(bots["kakia-chat"], "333:from-a-file");
+}
+
+#[test]
+fn an_online_switch_that_says_neither_true_nor_false_refuses_to_start() {
+  let mut unread = whole();
+  unread.accounts_online = bmo_telegram::people::accounts_online(Some("yes"));
+
+  assert_eq!(unread.missing(), ["BMO_TELEGRAM_ACCOUNTS_ONLINE must be true or false"]);
+  assert_eq!(bmo_telegram::people::accounts_online(None), Ok(true));
+  assert_eq!(bmo_telegram::people::accounts_online(Some("false")), Ok(false));
 }

@@ -1,10 +1,10 @@
-// What happens to a message after it was said, as the owner's account sees it (docs/reader.md, 「What it hands
-// over」): a message deleted, and a message's reactions. A supergroup or a channel numbers its messages for
-// everyone, so such a message is named by its number; in any other room the account numbers messages apart from
-// the bot account, so a message is named by its stamp — who sent it and when — from what the reader saw of it
-// while it ran.
+// What happens to a message after it was said, as the account sees it (docs/reader.md, 「What it hands over」): a
+// message deleted, and a message's reactions. A supergroup or a channel numbers its messages for everyone, and a
+// one-to-one's band room holds the account's numbers alone, so a message of either is named by its number; in a
+// basic group the account numbers messages apart from the bot account, so a message is named by its stamp — who
+// sent it and when — from what the resident saw of it while it ran.
 
-import { numbersForEveryone } from "./numbering";
+import { basicGroup } from "./numbering";
 
 import type { Api } from "telegram";
 
@@ -20,7 +20,7 @@ export interface PersonReactions {
   emojis: string[];
 }
 
-/** A message the reader saw, by the account's own number for it. */
+/** A message the resident saw, by the account's own number for it. */
 interface Seen extends Stamp {
   chatId: number;
 }
@@ -28,7 +28,7 @@ interface Seen extends Stamp {
 /** The most messages remembered at once; the oldest are let go first. */
 const REMEMBERED = 50_000;
 
-/** What the reader saw of each message while it ran, by the account's own number for it. */
+/** What the resident saw of each message while it ran, by the account's own number for it. */
 export class SeenMessages {
   private readonly seen = new Map<number, Seen>();
 
@@ -71,7 +71,7 @@ export interface RoomDeletion {
   stamps: Stamp[];
 }
 
-/** The deletions an update names, each room's apart; a message the reader never saw is passed over. */
+/** The deletions an update names, each room's apart; a message the resident never saw is passed over. */
 export function deletionsOf(update: { className: string; channelId?: unknown; messages: number[] }, seen: SeenMessages): RoomDeletion[] {
   if (update.className === "UpdateDeleteChannelMessages") {
     return [{ roomId: Number(`-100${String(update.channelId)}`), messageIds: [...update.messages], stamps: [] }];
@@ -88,7 +88,12 @@ export function deletionsOf(update: { className: string; channelId?: unknown; me
 
     const room = rooms.get(known.chatId) ?? { roomId: known.chatId, messageIds: [], stamps: [] };
 
-    room.stamps.push({ senderId: known.senderId, sentAt: known.sentAt });
+    if (basicGroup(known.chatId)) {
+      room.stamps.push({ senderId: known.senderId, sentAt: known.sentAt });
+    } else {
+      room.messageIds.push(id);
+    }
+
     rooms.set(known.chatId, room);
   }
 
@@ -104,7 +109,7 @@ export interface ReactionsSeen {
   whole: boolean;
 }
 
-/** The reactions an update says a message carries; none where the message is named by nothing the reader saw. */
+/** The reactions an update says a message carries; none where the message is named by nothing the resident saw. */
 export function reactionsOf(update: Api.UpdateMessageReactions, seen: SeenMessages): ReactionsSeen | null {
   const roomId = chatIdOfPeer(update.peer as never);
 
@@ -131,7 +136,7 @@ export function reactionsOf(update: Api.UpdateMessageReactions, seen: SeenMessag
   // Only where every reaction counted is listed by its person is the list the message's whole set.
   const whole = listed === counted;
 
-  if (numbersForEveryone(roomId)) {
+  if (!basicGroup(roomId)) {
     return { roomId, messageId: update.msgId, reactions, whole };
   }
 

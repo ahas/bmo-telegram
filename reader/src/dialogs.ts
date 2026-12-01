@@ -1,4 +1,4 @@
-// The rooms of the owner's account (docs/reader.md, 「The rooms of the account」): every chat in its dialog
+// The rooms of the account (docs/reader.md, 「The rooms of the account」): every chat in its dialog
 // list, under the number the service gives the room and with the title the account shows for it, read again
 // at most every thirty seconds.
 
@@ -45,13 +45,13 @@ export function roomToSpeakIn(chat: DialogChat | undefined): boolean {
   return true;
 }
 
-// The account sees the owner's one-to-one with the bot as the chat with the bot, so that chat is listed under
-// the owner's number; the account's own saved messages are no room of the provider's.
+// The account sees the account's chat with the provider's bot as the chat with the bot, so that chat is listed under
+// the account's own number; the account's own saved messages are no room of the provider's.
 export function accountRooms(dialogs: readonly DialogEntry[], peers: Peers): AccountRoom[] {
   return dialogs
     .filter((dialog) => !dialog.self && dialog.room)
     .map((dialog) => ({
-      chatId: dialog.id === peers.botId ? peers.ownerId : dialog.id,
+      chatId: dialog.id === peers.botId ? peers.me : dialog.id,
       title: dialog.title === null || dialog.title === "" ? null : dialog.title,
     }));
 }

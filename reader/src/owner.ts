@@ -1,4 +1,4 @@
-// What is sent through the owner's account, in the owner's own voice or the avatar's (docs/telegram.md, 「The
+// What is sent through the account, in the account's own voice or the avatar's (docs/telegram.md, 「The
 // owner's voice」): one part of words, and one album of files, each answering an earlier message where it
 // names one, in the markup the service gives as HTML; the typing mark; a message deleted; and the owner's own
 // reaction on a message, a message pinned and his own line edited; and the account's own number for a line the
@@ -114,14 +114,14 @@ export function albumSendOptions(kinds: readonly AttachmentKind[]): AttachmentSe
   };
 }
 
-// One file sent in the owner's voice.
+// One file sent in the account's voice.
 export interface OwnerFile {
   name: string;
   mime: string;
   bytes: Uint8Array;
 }
 
-// One part of words on its way into a room in the owner's voice: the plain words, and the dialect's HTML
+// One part of words on its way into a room in the account's voice: the plain words, and the dialect's HTML
 // where they carry marks.
 export interface OwnerWords {
   chatId: number;
@@ -131,7 +131,7 @@ export interface OwnerWords {
   replyToMessageId: number | null;
 }
 
-// One album — or one file alone — on its way into a room in the owner's voice, its caption plain and in the
+// One album — or one file alone — on its way into a room in the account's voice, its caption plain and in the
 // dialect's HTML where it carries marks.
 export interface OwnerAlbum {
   chatId: number;
@@ -180,35 +180,35 @@ export interface OwnerEdited {
 
 export class ReaderUnavailable extends Error {
   constructor() {
-    super("the owner's account is not connected");
+    super("the account is not connected");
   }
 }
 
 export class ReplyUnreachable extends Error {
   constructor() {
-    super("Telegram has no message here for the owner's account to reply to");
+    super("Telegram has no message here for the account to reply to");
   }
 }
 
-// What the owner's account was asked to do to a message, as its refusal names it.
+// What the account was asked to do to a message, as its refusal names it.
 export type MessageAct = "delete" | "react to" | "pin" | "unpin" | "edit";
 
 export class MessageGone extends Error {
   constructor(act: MessageAct) {
-    super(`Telegram has no message here for the owner's account to ${act}`);
+    super(`Telegram has no message here for the account to ${act}`);
   }
 }
 
 // A line the service names by its stamp that the account holds not exactly once.
 export class LineUnmatched extends Error {
   constructor(count: number) {
-    super(`the owner's account holds ${count} lines from that sender at that second with those words`);
+    super(`the account holds ${count} lines from that sender at that second with those words`);
   }
 }
 
 export class NotOwnLine extends Error {
   constructor() {
-    super("the message is not the owner's account's own, so it cannot edit it");
+    super("the message is not the account's own, so it cannot edit it");
   }
 }
 
@@ -246,7 +246,7 @@ export function pinServiceMessageId(answer: unknown): number | null {
   return null;
 }
 
-/** What is sent through the owner's account: one part of words, one album of files, the typing mark shown or
+/** What is sent through the account: one part of words, one album of files, the typing mark shown or
  * taken off, a message deleted for everyone, the account's own reaction put on a message or taken off, a message
  * pinned for everyone or unpinned, answering the service message Telegram wrote for a pin, the account's own
  * line edited, and the account's own number for the one line it holds with a stamp. */
@@ -314,7 +314,7 @@ async function heldLine(client: TelegramClient, entity: Awaited<ReturnType<typeo
   return (await heldMessage(client, entity, chatId, messageId))?.id ?? null;
 }
 
-/** The owner's account as this process's own connection to it, asked for at each send; every message a send
+/** The account as this process's own connection to it, asked for at each send; every message a send
  * goes out as is noted in `sends`, so the live reading does not hand it over again. */
 export function heldOwnerAccount(client: () => TelegramClient | null, peers: Peers, sends: OwnSends): OwnerAccount {
   const account: OwnerAccount = {
@@ -471,7 +471,7 @@ export function heldOwnerAccount(client: () => TelegramClient | null, peers: Pee
       const second = Math.floor(stamp.sentAt / 1000);
       const lines = await account.getMessages(entity, { offsetDate: second + 1, limit: 100 });
       const matching = lines.filter(
-        (line) => line.date === second && (line.out === true ? peers.ownerId : Number(line.senderId?.toString())) === stamp.senderId && wordsHash(line.message ?? "") === stamp.words,
+        (line) => line.date === second && (line.out === true ? peers.me : Number(line.senderId?.toString())) === stamp.senderId && wordsHash(line.message ?? "") === stamp.words,
       );
 
       if (matching.length !== 1) throw new LineUnmatched(matching.length);
@@ -492,7 +492,7 @@ export function heldOwnerAccount(client: () => TelegramClient | null, peers: Pee
   };
 }
 
-/** The name a refusal of the owner's account crosses the seam under, or null where it is none. */
+/** The name a refusal of the account crosses the seam under, or null where it is none. */
 export function ownerRefusalName(error: unknown): "unavailable" | "unreachable" | "gone" | "not-own" | "turned-down" | null {
   if (error instanceof ReaderUnavailable) return "unavailable";
   if (error instanceof ReplyUnreachable) return "unreachable";

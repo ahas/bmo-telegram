@@ -16,10 +16,11 @@ import { providerMessageId } from "../src/numbering";
 import { mtproto } from "../src/mtproto";
 import { ReaderStore } from "../src/store";
 import { BOT_ID, keptService, OWNER_ID } from "./support";
+import { gatherOneToOnes } from "../src/history";
 
 import type { TelegramClient } from "telegram";
 
-const peers = { ownerId: OWNER_ID, botId: BOT_ID };
+const peers = { me: OWNER_ID, botId: BOT_ID };
 
 describe("a room's walk", () => {
   test("hands each line over as history under the number it is kept by, below the receiver's first message", async () => {
@@ -109,16 +110,20 @@ describe("which rooms the account walks", () => {
       },
     }) as unknown as TelegramClient;
 
-  test("the rooms the receiver names, the owner's own among them, and none where it names none", async () => {
-    const named = [{ chatId: -1000000000003, oldestMessageId: 5, oldestSentAt: 1 }];
+  test("the rooms the service names but the chat with the provider's bot, and none where it names none", async () => {
+    const named = [
+      { chatId: -1000000000003, oldestMessageId: 5, oldestSentAt: 1 },
+      { chatId: OWNER_ID, oldestMessageId: 1, oldestSentAt: 1 },
+      { chatId: BOT_ID, oldestMessageId: 1, oldestSentAt: 1 },
+    ];
 
-    expect(historyRooms(named, OWNER_ID).map((room) => room.chatId)).toEqual([-1000000000003, OWNER_ID]);
+    expect(historyRooms(named, peers).map((room) => room.chatId)).toEqual([-1000000000003]);
 
     const asked: unknown[] = [];
     const service = keptService({ rooms: "the receiver does not answer the route" });
 
     await walkAll({ client: unresolvingClient(asked), peers, service, store: new ReaderStore(":memory:") });
-    expect(historyStanding()).toBe("the history walk stands down: the receiver does not answer the route");
+    expect(historyStanding()).toBe("the named rooms wait: the receiver does not answer the route");
     expect(asked).toEqual([]);
   });
 
@@ -172,8 +177,8 @@ describe("a room's recent past", () => {
   };
   const named = (chatId: number) => [{ chatId, oldestMessageId: -999_000_000, oldestSentAt: 1 }];
 
-  test("a room whose people are the reader's is filled under the live numbers, the owner's lines as the owner's", async () => {
-    const chatId = 5_000_000_123;
+  test("a basic group whose people are the account's is filled under the live numbers, the account's lines as its own", async () => {
+    const chatId = -5_000_123;
     const asked: unknown[] = [];
     const service = { ...keptService({ rooms: named(chatId) }), listened: async () => ({ listened: true, people: true, tells: false }) };
     const store = new ReaderStore(":memory:");
@@ -190,6 +195,15 @@ describe("a room's recent past", () => {
       [providerMessageId(chatId, 29), OWNER_ID, "history"],
     ]);
     expect(store.historyProgress(chatId)).toBeNull();
+  });
+
+  test("a one-to-one is filled under the account's own numbers", async () => {
+    const chatId = 5_000_000_123;
+    const service = { ...keptService({ rooms: named(chatId) }), listened: async () => ({ listened: true, people: true, tells: false }) };
+
+    await fillNamedRoom({ client: linesClient([]), peers, service, store: new ReaderStore(":memory:") }, chatId, since);
+
+    expect(service.handed.map((one) => one.messageId)).toEqual([30, 29]);
   });
 
   test("a supergroup is filled whoever reads its people", async () => {
@@ -220,5 +234,49 @@ describe("a room's recent past", () => {
       HistoryUnreadable,
     );
     expect(asked).toEqual([]);
+  });
+});
+
+// On the account's first reading its one-to-ones are walked back to their start (docs/reader.md, 「The history
+// walk」), under the account's own numbers, and gathered for it once.
+describe("the account's one-to-ones", () => {
+  const { Api } = mtproto();
+  const dialogs = [
+    { isUser: true, id: 55n },
+    { isUser: true, id: BigInt(BOT_ID) },
+    { isUser: false, id: -1000000000003n },
+  ];
+  const clientOf = (walked: unknown[]) =>
+    ({
+      getEntity: async (peer: number) => ({ id: peer }),
+      getDialogs: async () => dialogs,
+      iterMessages: async function* (entity: unknown, options: unknown) {
+        walked.push([entity, options]);
+        yield new Api.Message({ id: 8, message: "the newest", date: 1_700_000_300 } as never);
+        yield new Api.Message({ id: 3, message: "the first", date: 1_700_000_100 } as never);
+      },
+    }) as unknown as TelegramClient;
+
+  test("are walked from the top down under their own numbers, the chat with the provider's bot left out", async () => {
+    const walked: unknown[] = [];
+    const service = keptService({ rooms: [] });
+    const store = new ReaderStore(":memory:");
+
+    await walkAll({ client: clientOf(walked), peers, service, store, pause: async () => undefined });
+
+    expect(service.handed.map((one) => [one.roomId, one.messageId])).toEqual([
+      [55, 8],
+      [55, 3],
+    ]);
+    expect(walked).toEqual([[{ id: 55 }, { offsetId: 0, offsetDate: undefined, limit: undefined }]]);
+    expect(store.historyProgress(55)?.doneAt).not.toBeNull();
+  });
+
+  test("are gathered once, whatever the dialogs say later", async () => {
+    const store = new ReaderStore(":memory:");
+
+    expect(await gatherOneToOnes({ client: clientOf([]), peers, store })).toBe(1);
+    expect(await gatherOneToOnes({ client: clientOf([]), peers, store })).toBe(0);
+    expect(store.pendingWalks()).toEqual([55]);
   });
 });

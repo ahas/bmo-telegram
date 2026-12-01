@@ -1,5 +1,5 @@
-// A chat's members as the owner's account lists them (docs/reader.md, 「A room's members」): everyone Telegram
-// shows the account in a group, a supergroup or a channel, and the person and the owner of a one-to-one, each
+// A chat's members as the account lists them (docs/reader.md, 「A room's members」): everyone Telegram
+// shows the account in a group, a supergroup or a channel, and the person and the account of a one-to-one, each
 // under their Telegram number and the name the account shows for them. Nothing is kept.
 
 import { nameOf } from "./contacts";
@@ -21,13 +21,13 @@ export interface AccountMember {
 /** One user Telegram listed in a chat, as the account sees them. */
 export type MemberEntry = Omit<ContactEntry, "bot">;
 
-/** The members as the service lists them: the account itself under the owner's number, a deleted account left
+/** The members as the service lists them: the account itself under the account's own number, a deleted account left
  * out, and each person once, in the order Telegram listed them. */
 export function accountMembers(entries: readonly MemberEntry[], peers: Peers): AccountMember[] {
   const listed = new Set<number>();
 
   return entries.flatMap((entry) => {
-    const id = entry.self ? peers.ownerId : entry.id;
+    const id = entry.self ? peers.me : entry.id;
 
     if (entry.deleted || listed.has(id)) return [];
 

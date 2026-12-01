@@ -1,9 +1,9 @@
-// The history walk (docs/reader.md, 「The history walk」): the past messages of the rooms the receiver
-// names, read back on the owner's account and handed to the service as history, which the receiver keeps
-// where it lacks them and wakes nobody for; and a room's recent past filled the same way, under the numbers
-// the live reading gives its messages.
+// The history walk (docs/reader.md, 「The history walk」): the past messages of the account's one-to-ones, on its
+// first reading, and of the rooms the service names for it, read back on the account and handed to the service as
+// history, which the receiver keeps where it lacks them and wakes nobody for; and a room's recent past filled the
+// same way, under the numbers the live reading gives its messages.
 
-import { numbersForEveryone, providerMessageId } from "./numbering";
+import { basicGroup, providerMessageId } from "./numbering";
 import { peerOf } from "./media";
 import { mtproto } from "./mtproto";
 import { fill, POLICY } from "./policy";
@@ -28,7 +28,7 @@ export interface HistoryDeps {
 // wanted for, so a walk asked of another room by hand is refused before the account is asked anything.
 export class HistoryUnreadable extends Error {
   constructor(chatId: number) {
-    super(`room ${chatId} is not one the receiver names for the history walk`);
+    super(`room ${chatId} is not one the service names for the account`);
   }
 }
 
@@ -37,7 +37,7 @@ export class HistoryUnreadable extends Error {
 // so an unresolved peer is an error and never an empty answer.
 export class PeerUnresolved extends Error {
   constructor(peer: number) {
-    super(`the owner's account cannot resolve peer ${peer}`);
+    super(`the account cannot resolve peer ${peer}`);
   }
 }
 
@@ -92,11 +92,30 @@ export async function resolveEntity(client: TelegramClient, peer: number): Promi
   return entity;
 }
 
-/** The rooms whose history may be walked: those the receiver names, the owner's own among them. */
-export function historyRooms(named: readonly HistoryRoom[], ownerId: number): HistoryRoom[] {
-  return named.some((room) => room.chatId === ownerId)
-    ? [...named]
-    : [...named, { chatId: ownerId, oldestMessageId: null, oldestSentAt: null }];
+/** The rooms whose history may be walked: those the service names, but the chat with the provider's bot and the
+ * account's own number, under which that chat is listed. */
+export function historyRooms(named: readonly HistoryRoom[], peers: Peers): HistoryRoom[] {
+  return named.filter((room) => room.chatId !== peers.botId && room.chatId !== peers.me);
+}
+
+/** The mark the store keeps once the account's one-to-ones were gathered for their first walk. */
+export const oneToOnesGathered = "one-to-ones-gathered";
+
+/** The account's one-to-ones, on its first reading, set down in the store for the walk: each user dialog but the
+ * chat with the provider's bot and the account's own saved messages. Done once; the mark says it was. */
+export async function gatherOneToOnes(deps: Pick<HistoryDeps, "client" | "peers" | "store">): Promise<number> {
+  if (deps.store.marked(oneToOnesGathered)) return 0;
+
+  const ones = (await deps.client.getDialogs({}))
+    .filter((dialog) => dialog.isUser)
+    .map((dialog) => Number(dialog.id?.toString()))
+    .filter((chatId) => Number.isSafeInteger(chatId) && chatId > 0 && chatId !== deps.peers.botId && chatId !== deps.peers.me);
+
+  for (const chatId of ones) deps.store.queueWalk(chatId);
+
+  deps.store.mark(oneToOnesGathered);
+
+  return ones.length;
 }
 
 export function senderNameOf(sender: unknown, fallback: string): string {
@@ -111,11 +130,11 @@ export function senderNameOf(sender: unknown, fallback: string): string {
   return fallback;
 }
 
-// The number of the one who said a line: the owner's for the account's own, as the bot account knows the
-// owner, and the sender's own number for anyone else's.
+// The number of the one who said a line: the account's own number for its own lines, and the sender's own number
+// for anyone else's.
 export function senderIdOf(message: Api.Message, peers: Peers): number | null {
   if (message.out === true) {
-    return peers.ownerId;
+    return peers.me;
   }
 
   return message.senderId === undefined || message.senderId === null ? null : Number(message.senderId.toString());
@@ -162,7 +181,7 @@ async function handLine(
       sentAt: message.date,
       text: historyMessageText(hasPhoto, text),
       replyToMessageId: replyTo === null ? null : number(replyTo),
-      room: roomFacts(chatId, peers.ownerId, peers.botId),
+      room: roomFacts(chatId, peers.botId),
     }),
   });
 
@@ -186,7 +205,9 @@ export async function walkRoom(
 ): Promise<HistoryOutcome> {
   const { client, peers, store } = deps;
   const { chatId } = room;
-  const aligned = numbersForEveryone(chatId);
+  // A supergroup's or a channel's numbers are everyone's, and a one-to-one's are the account's own in its band
+  // room: either walks below the oldest number the receiver holds; a basic group below its oldest date.
+  const aligned = !basicGroup(chatId);
   const progress = store.historyProgress(chatId);
   const oldestKnown = aligned ? room.oldestMessageId : null;
   const candidates = [progress?.reachedId, oldestKnown].filter((id): id is number => id !== undefined && id !== null && id !== 0);
@@ -248,10 +269,10 @@ export async function walkRoom(
   return { handed, kept, reachedTop };
 }
 
-// The room the receiver names under `chatId`, or the refusal of a room it does not.
-async function namedRoom(deps: HistoryDeps, chatId: number): Promise<HistoryRoom> {
+// The room the service names under `chatId` for the account, or the refusal of a room it does not.
+export async function namedRoom(deps: HistoryDeps, chatId: number): Promise<HistoryRoom> {
   const named = await deps.service.rooms();
-  const room = "rooms" in named ? historyRooms(named.rooms, deps.peers.ownerId).find((one) => one.chatId === chatId) : undefined;
+  const room = "rooms" in named ? historyRooms(named.rooms, deps.peers).find((one) => one.chatId === chatId) : undefined;
 
   if (room === undefined) {
     throw new HistoryUnreadable(chatId);
@@ -260,20 +281,21 @@ async function namedRoom(deps: HistoryDeps, chatId: number): Promise<HistoryRoom
   return room;
 }
 
-/** One room's walk asked by hand: refused where the receiver does not name the room. */
+/** One room's walk asked by hand: refused where the service does not name the room for the account. */
 export async function walkNamedRoom(deps: HistoryDeps, chatId: number, options: { maxMessages?: number } = {}): Promise<HistoryOutcome> {
   return await walkRoom(deps, await namedRoom(deps, chatId), options);
 }
 
 /** A room's recent past, every line said since `sinceMs` (epoch milliseconds), newest first, handed over as
  * history under the number the live reading gives it, so the receiver keeps only the lines it lacks. Only a room
- * the account numbers as the live reading does is filled: a supergroup or a channel, or a room whose people are
- * the reader's; any other is refused before its past is read, as is a room the receiver does not name. The
+ * the account numbers as the live reading does is filled: a supergroup or a channel, a one-to-one, or a basic group
+ * whose people are the account's; any other is refused before its past is read, as is a room the service does not
+ * name. The
  * walk's progress is left as it stands. */
 export async function fillNamedRoom(deps: HistoryDeps, chatId: number, sinceMs: number): Promise<HistoryOutcome> {
   await namedRoom(deps, chatId);
 
-  if (!numbersForEveryone(chatId) && !(await deps.service.listened(chatId)).people) {
+  if (basicGroup(chatId) && !(await deps.service.listened(chatId)).people) {
     throw new FillUnnumbered(chatId);
   }
 
@@ -311,20 +333,29 @@ export function historyStanding(): string | null {
   return standing;
 }
 
-/** Every named room, one at a time, each to the top before the next begins; a room whose walk reached its top is not walked again. */
+/** The account's one-to-ones, then every named room, one at a time, each to the top before the next begins; a room
+ * whose walk reached its top is not walked again. */
 export async function walkAll(deps: HistoryDeps): Promise<void> {
-  const named = await deps.service.rooms();
-
-  if ("unanswered" in named) {
-    standing = `the history walk stands down: ${named.unanswered}`;
-    console.log(standing);
-
-    return;
+  try {
+    await gatherOneToOnes(deps);
+  } catch (error) {
+    console.error("history: the account's one-to-ones were not gathered:", error);
   }
 
-  standing = null;
+  const named = await deps.service.rooms();
+  const pending = deps.store.pendingWalks().map((chatId) => ({ chatId, oldestMessageId: null, oldestSentAt: null }));
 
-  for (const room of historyRooms(named.rooms, deps.peers.ownerId)) {
+  if ("unanswered" in named) {
+    standing = `the named rooms wait: ${named.unanswered}`;
+    console.log(`history: ${standing}`);
+  } else {
+    standing = null;
+  }
+
+  const listed = "rooms" in named ? historyRooms(named.rooms, deps.peers) : [];
+  const rooms = [...pending.filter((one) => !listed.some((room) => room.chatId === one.chatId)), ...listed];
+
+  for (const room of rooms) {
     if (deps.store.historyProgress(room.chatId)?.doneAt != null) {
       continue;
     }

@@ -1,5 +1,5 @@
-// The messages the reader's own sends went out as (docs/reader.md, 「What it is for」): the owner's words in a
-// room whose people are the reader's are handed over, but for these, which the sender holds already. Each is
+// The messages the resident's own sends went out as (docs/reader.md, 「What it is for」): the owner's words in a
+// room whose people are the account's are handed over, but for these, which the sender holds already. Each is
 // noted by its room and the number the account gave it, for a while and up to a bound per room; a message read
 // while a send into its room is still going waits for that send to end before it is matched.
 
@@ -67,7 +67,7 @@ export class OwnSends {
     this.noted.set(chatId, room);
   }
 
-  /** Whether message `id` of `chatId` is one the reader's own sends went out as, once the sends still going
+  /** Whether message `id` of `chatId` is one the resident's own sends went out as, once the sends still going
    * into the room have settled, gone out or failed; a match is let go. */
   async isOwn(chatId: number, id: number): Promise<boolean> {
     const going = this.going.get(chatId);

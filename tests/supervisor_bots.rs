@@ -45,7 +45,7 @@ async fn a_send_naming_a_supervisor_goes_through_its_own_bot_and_never_through_t
   let (status, _) = post_send(&base, words("kakia-chat")).await;
   assert_eq!(status, 201);
 
-  // A supervisor with no bot of its own here is refused, for the receiver to send in the owner's account.
+  // A supervisor with no bot of its own here is refused, for the receiver to send in the account.
   let (status, answer) = post_send(&base, words("agent-b")).await;
   assert_eq!((status, answer["code"].clone()), (403, json!("speaker-not-allowed")), "{answer}");
 

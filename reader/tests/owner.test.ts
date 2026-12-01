@@ -80,7 +80,7 @@ describe("the albums a send of several goes as", () => {
   });
 });
 
-// The owner's account over a client that holds the lines given by number and answers an edit as `answer` says,
+// The account over a client that holds the lines given by number and answers an edit as `answer` says,
 // keeping each edit it was asked for.
 function accountHolding(lines: Record<number, { out: boolean; message: string }>, answer: (text: string, parseMode: unknown) => string | null) {
   const edits: { message: number; text: string; parseMode: unknown }[] = [];
@@ -98,7 +98,7 @@ function accountHolding(lines: Record<number, { out: boolean; message: string }>
     },
   } as unknown as TelegramClient;
 
-  return { account: heldOwnerAccount(() => client, { ownerId: OWNER_ID, botId: BOT_ID }, new OwnSends()), edits };
+  return { account: heldOwnerAccount(() => client, { me: OWNER_ID, botId: BOT_ID }, new OwnSends()), edits };
 }
 
 describe("the owner's own line edited", () => {
@@ -184,7 +184,7 @@ describe("a line named by its stamp", () => {
       },
     } as unknown as TelegramClient;
 
-    return { account: heldOwnerAccount(() => client, { ownerId: OWNER_ID, botId: BOT_ID }, new OwnSends()), asked };
+    return { account: heldOwnerAccount(() => client, { me: OWNER_ID, botId: BOT_ID }, new OwnSends()), asked };
   };
   const stamp = (senderId: number, words: string) => ({ chatId: OWNER_ID, senderId, sentAt: second * 1000, words: wordsHash(words) });
 

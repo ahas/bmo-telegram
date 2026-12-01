@@ -1,11 +1,11 @@
 //! The ledger of whose numbering each line of a room numbered per account stands under (docs/telegram.md, 「The
-//! owner's voice」): in a room where each account numbers its own messages the bot account's numbers stand on the
-//! receiving side for the lines it read or sent, and an act in the owner's account needs that account's own
+//! account's voice」): in a room where each account numbers its own messages the bot account's numbers stand on the
+//! receiving side for the lines it read or sent, and an act in a person's account needs that account's own
 //! number, which a bot account's number finds by the line's stamp kept beside it. The ledger keeps those: one
 //! record to a line added as each is learned in the provider's data folder, so a restart forgets none, a later
-//! record of a line standing over an earlier one, and records an earlier ledger left of the owner's account's
-//! own numbers read back as they stand — a number of the owner's account crosses no more, the provider numbering
-//! every such line under the bot numbers instead, and the reader turns those back by their own arithmetic
+//! record of a line standing over an earlier one, and records an earlier ledger left of a person's account's
+//! own numbers read back as they stand — a number of a person's account crosses no more, the provider numbering
+//! every such line under the bot numbers instead, and the resident turns those back by their own arithmetic
 //! (`docs/reader.md`, 「Numbers」).
 
 use std::collections::{HashMap, HashSet};
@@ -20,7 +20,7 @@ use sha2::{Digest, Sha256};
 use crate::echoes::numbered_for_everyone;
 use crate::kinds::Message;
 
-/// A line of the bot account's as the owner's account can find it again: who sent it, when to the second, in epoch
+/// A line of the bot account's as a person's account can find it again: who sent it, when to the second, in epoch
 /// milliseconds, and the SHA-256 of its words.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -30,7 +30,7 @@ pub struct Stamp {
   pub words: String,
 }
 
-/// The SHA-256 of a line's words, in lowercase hex, as the reader reckons it too.
+/// The SHA-256 of a line's words, in lowercase hex, as the resident reckons it too.
 pub fn words_hash(words: &str) -> String {
   format!("{:x}", Sha256::digest(words.as_bytes()))
 }
@@ -38,17 +38,17 @@ pub fn words_hash(words: &str) -> String {
 /// What the ledger says a number of a room names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Line {
-  /// A number that stands for the owner's account as it is given: its own, or one the reader turns back into
+  /// A number that stands for a person's account as it is given: its own, or one the resident turns back into
   /// its own — a provider number of a room that numbers per account.
   Owners,
-  /// The bot account's number for a line, found on the owner's account by its stamp.
+  /// The bot account's number for a line, found on a person's account by its stamp.
   Bots(Stamp),
   /// No line the provider can tell: a number under both numberings, or one it never learned in a room the bot
   /// account reads.
   Unknown,
 }
 
-// Whose numbering one record holds a line under. Records of the owner's account's own numbering are read back
+// Whose numbering one record holds a line under. Records of a person's account's own numbering are read back
 // from ledgers written while owner numbers still crossed; none is added now (docs/reader.md, 「Numbers」).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "by", rename_all = "kebab-case")]
@@ -66,7 +66,7 @@ struct Record {
   numbering: Numbering,
 }
 
-// What the ledger holds of one number of a room: whether the owner's account gave it, and the stamp of the bot
+// What the ledger holds of one number of a room: whether a person's account gave it, and the stamp of the bot
 // account's line under it.
 #[derive(Debug, Default)]
 struct Held {
@@ -110,7 +110,7 @@ pub struct Lines {
 }
 
 // Whether a number of a room is one the ledger keeps: a room numbered for everyone needs none, and a number
-// below zero is one the provider gave the line, which the reader turns back into the account's own by its
+// below zero is one the provider gave the line, which the resident turns back into the account's own by its
 // arithmetic and needs no record.
 fn ledgered(chat_id: i64, message_id: i64) -> bool {
   !numbered_for_everyone(chat_id) && message_id > 0
@@ -188,7 +188,7 @@ impl Lines {
   }
 
   /// An edit the bot account read: the new words of a line the ledger holds under the bot account's number. A line
-  /// it does not hold so is left alone, since the edit may be of a line the owner's account sent, which the
+  /// it does not hold so is left alone, since the edit may be of a line a person's account sent, which the
   /// receiving side holds under that account's number.
   pub fn edited(&self, message: &Message) {
     let held = {
@@ -219,7 +219,7 @@ impl Lines {
     }
   }
 
-  /// What the number `message_id` of a room names, as the owner's account is to be asked for it.
+  /// What the number `message_id` of a room names, as a person's account is to be asked for it.
   pub fn line(&self, chat_id: i64, message_id: i64) -> Line {
     if !ledgered(chat_id, message_id) {
       return Line::Owners;

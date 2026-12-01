@@ -1,6 +1,6 @@
-// Who is writing in a room now and who is reachable now, as the owner's account hears them (docs/reader.md,
+// Who is writing in a room now and who is reachable now, as the account hears them (docs/reader.md,
 // 「Typing and presence」): a person's typing action, and the status of the people who stand in the rooms whose
-// people the service says the reader tells of. The Bot API hands a bot neither.
+// people the service says the account tells of. The Bot API hands a bot neither.
 
 import { chatIdOfPeer } from "./aftermath";
 import { roomMembers } from "./avatars";
@@ -90,7 +90,7 @@ export function typingOf(update: TypingUpdate, peers: Peers): TypingHeard | null
 
   const room = typingRoom(update);
 
-  if (room === null || room.personId === peers.ownerId || room.personId === peers.botId) {
+  if (room === null || room.personId === peers.me || room.personId === peers.botId) {
     return null;
   }
 
@@ -149,7 +149,7 @@ export function presenceOf(status: unknown, now: number): { state: "online" | "o
   }
 }
 
-/** Whether a room's people are the reader's to tell of, as the service last said within `tellsKeptMs`. */
+/** Whether a room's people are the account's to tell of, as the service last said within `tellsKeptMs`. */
 export class RoomTells {
   private readonly kept = new Map<number, { tells: boolean; at: number }>();
 
@@ -231,7 +231,7 @@ export class PresenceTeller {
       this.lapses.set(personId, this.clock.after(lapsesAt - this.clock.now(), () => {
         this.lapses.delete(personId);
         this.tell({ people: [{ personId, state: "offline", lastSeenAt: lapsesAt }], whole: false })
-          .catch((error) => console.error(`reader presence of ${personId} lapsing failed:`, error));
+          .catch((error) => console.error(`resident presence of ${personId} lapsing failed:`, error));
       }));
     }
 
@@ -254,13 +254,13 @@ export interface PeopleSources {
   membersOf(chatId: number): Promise<Standing[]>;
 }
 
-/** Everyone who stands in a room whose people the reader tells of, each with their status, but the account itself
+/** Everyone who stands in a room whose people the account tells of, each with their status, but the account itself
  * and the provider's bot; null where the receiver does not name its rooms. */
 export async function gatherPeople(sources: PeopleSources, peers: Peers): Promise<Map<number, unknown> | null> {
   const named = await sources.rooms();
 
   if ("unanswered" in named) {
-    console.error(`reader presence: no whole list this time: ${named.unanswered}`);
+    console.error(`resident presence: no whole list this time: ${named.unanswered}`);
 
     return null;
   }
@@ -268,15 +268,15 @@ export async function gatherPeople(sources: PeopleSources, peers: Peers): Promis
   const people = new Map<number, unknown>();
 
   for (const room of named.rooms) {
-    // The owner's one-to-one with the bot holds nobody but the two.
-    if (room.chatId === peers.ownerId || !(await sources.tells(room.chatId))) {
+    // The chat with the provider's bot holds nobody but the two.
+    if (room.chatId === peers.me || room.chatId === peers.botId || !(await sources.tells(room.chatId))) {
       continue;
     }
 
     const standing = room.chatId > 0 ? [await sources.personOf(room.chatId)] : await sources.membersOf(room.chatId);
 
     for (const person of standing) {
-      if (person !== null && person.id !== peers.ownerId && person.id !== peers.botId) {
+      if (person !== null && person.id !== peers.me && person.id !== peers.botId) {
         people.set(person.id, person.status);
       }
     }
@@ -285,10 +285,23 @@ export async function gatherPeople(sources: PeopleSources, peers: Peers): Promis
   return people;
 }
 
-/** The sources of the people told of, read on the account. */
-export function accountSources(client: TelegramClient, service: Service, tells: RoomTells): PeopleSources {
+/** The sources of the people told of, read on the account: the rooms the service names for it, and the account's
+ * one-to-ones but the chat with the provider's bot. */
+export function accountSources(client: TelegramClient, service: Service, tells: RoomTells, peers: Peers): PeopleSources {
   return {
-    rooms: () => service.rooms(),
+    rooms: async () => {
+      const named = await service.rooms();
+
+      if ("unanswered" in named) return named;
+
+      const listed = new Set(named.rooms.map((room) => room.chatId));
+      const ones = (await client.getDialogs({}))
+        .filter((dialog) => dialog.isUser)
+        .map((dialog) => Number(dialog.id?.toString()))
+        .filter((chatId) => chatId !== peers.botId && !listed.has(chatId));
+
+      return { rooms: [...named.rooms, ...ones.map((chatId) => ({ chatId, oldestMessageId: null, oldestSentAt: null }))] };
+    },
     tells: (chatId) => tells.of(chatId),
     personOf: async (chatId) => {
       try {
@@ -296,7 +309,7 @@ export function accountSources(client: TelegramClient, service: Service, tells: 
 
         return entity instanceof mtproto().Api.User ? { id: chatId, status: entity.status } : null;
       } catch (error) {
-        console.error(`reader presence: person ${chatId} could not be read:`, error);
+        console.error(`resident presence: person ${chatId} could not be read:`, error);
 
         return null;
       }
@@ -319,7 +332,7 @@ export interface Hearing {
 export function startHearing(deps: { client: TelegramClient; service: Service; peers: Peers }): Hearing {
   const tells = new RoomTells(async (chatId) => (await deps.service.listened(chatId)).tells, systemClock);
   const teller = new PresenceTeller((heard) => deps.service.presence(heard), systemClock);
-  const sources = accountSources(deps.client, deps.service, tells);
+  const sources = accountSources(deps.client, deps.service, tells, deps.peers);
   const whole = async (): Promise<void> => {
     try {
       const people = await gatherPeople(sources, deps.peers);
@@ -328,7 +341,7 @@ export function startHearing(deps: { client: TelegramClient; service: Service; p
         await teller.whole(people);
       }
     } catch (error) {
-      console.error("reader presence: the whole list failed:", error);
+      console.error("resident presence: the whole list failed:", error);
     }
   };
 

@@ -9,10 +9,10 @@ personal-data check is the testbed's, enabled in the declaration, and runs with 
   `bmo-picture`, `bmo-policy`, `bmo-tool`, `room-acts`, `seoul-clock`, `harness-providers`, `agent-host`,
   `test-support`). No package of the workspace takes one of those names either. What such a crate held that
   this provider uses lives in a crate of this repository under a name of its own.
-- **The reader's dependencies.** `reader/package.json` names no `@bmo/` package and no workspace or file
-  dependency: the reader stands on its own.
+- **The person's program's dependencies.** `reader/package.json` names no `@bmo/` package and no workspace or
+  file dependency: the person's program stands on its own.
 - **Manifests.** Only Cargo manifests stand at the root. The one other build tool's manifest in the
-  repository is the reader's, in `reader/`.
+  repository is the person's program's, in `reader/`.
 - **Layout.** No tracked path holds a directory named after the directory it stands in.
 - **Hangul.** No tracked file holds a Hangul character: every word this provider writes or matches on is
   English. The README is the exception: it stands at the root in English, Korean, Japanese and Chinese

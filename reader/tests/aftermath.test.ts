@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { deletionsOf, reactionsOf, SeenMessages } from "../src/aftermath";
 
-// What the owner's account sees happen to a message afterwards (docs/reader.md, 「What it hands over」): a message of
+// What the account sees happen to a message afterwards (docs/reader.md, 「What it hands over」): a message of
 // a supergroup or a channel by its number, one of any other room by the stamp the reader saw it under, and one the
 // reader never saw passed over.
 

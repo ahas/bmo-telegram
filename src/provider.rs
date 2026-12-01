@@ -1,8 +1,8 @@
 //! The Telegram provider as bmo-chat's contract states one (docs/telegram.md, 「The declaration」): what it
-//! declares, the room questions and the rooms of the owner's account, its contacts and a conversation started
-//! with them, a room's members, a send in the voice it asks for, a message's picture or file fetched again
-//! through the owner's account, and the profile pictures it keeps. The bot account reads and speaks; the reader
-//! stands behind it.
+//! declares, the room questions and the rooms of an account, its contacts and a conversation started with them, a
+//! room's members, a send in the voice it asks for, a message's picture or file fetched again through an account
+//! that read the room, and the profile pictures it keeps. The bot account reads and speaks; the people's accounts,
+//! each read on its node (docs/people.md), stand beside it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
@@ -13,29 +13,26 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use bmo_chat::{
   ChatAvatar, ChatAvatarKind, ChatCapability, ChatContact, ChatContactKind, ChatDialect, ChatFailure,
-  ChatHealth, ChatMediaRequest, ChatMediaResult, ChatMember, ChatMembersResult, ChatModeStanding,
-  ChatNumberRanges, ChatNumberSpace, ChatNumbering, ChatPicture, ChatProvider, ChatReach, ChatReadMode,
-  ChatReceiver, ChatRefusal, ChatSend, ChatSendRequest, ChatSendResult, ChatStartRequest, ChatStartResult,
-  ChatVoice, MessageFile, ProviderRoom, RoomQuery,
+  ChatHealth, ChatMediaRequest, ChatMediaResult, ChatMember, ChatMembersResult, ChatMessengerAccount,
+  ChatModeStanding, ChatNumberRanges, ChatNumberSpace, ChatNumbering, ChatPicture, ChatProvider, ChatReach,
+  ChatReadMode, ChatReceiver, ChatRefusal, ChatSend, ChatSendRequest, ChatSendResult, ChatStartRequest,
+  ChatStartResult, ChatVoice, MessageFile, ProviderRoom, RoomKind,
 };
 use serde::Serialize;
 use telegram_dialect::TelegramHtml;
 use tokio::task::{JoinHandle, JoinSet};
 
+use crate::accounts::{Accounts, basic_group};
+use crate::kept_avatars::KeptAvatars;
 use crate::members::merged;
 use crate::owner::OwnerVoice;
+use crate::people::{NotDone, node_of};
 use crate::policy::POLICY;
-use crate::reader::{
-  ReaderClient, ReaderContact, ReaderFetch, ReaderHealth, ReaderMessage, ReaderRead, ReaderRoom,
-  ReaderStart,
-};
-use crate::seam::{Standing, read_asked};
+use crate::reader::{ReaderClient, ReaderFetch, ReaderMessage, ReaderRead, ReaderRoom, ReaderStart};
+use crate::seam::Standing;
 use crate::seen::Seen;
 use crate::send::{Sending, Speaker, refused};
 use crate::telegram::{Telegram, UNANSWERED_FRESH};
-
-/// Why the owner's account is not read by where no reader stands behind the service.
-pub const NO_READER: &str = "no reader stands behind the service";
 
 /// Why the road to people's nodes stands down where nothing configured it.
 pub const NO_PEOPLE: &str = "the road to people's nodes is not configured";
@@ -43,11 +40,11 @@ pub const NO_PEOPLE: &str = "the road to people's nodes is not configured";
 // How many rooms or people Telegram is asked about at once.
 const ASKED_AT_ONCE: usize = 8;
 
-// How many of a room's recent lines the owner's account reads for who spoke there when its members are asked.
+// How many of a room's recent lines an account reads for who spoke there when its members are asked.
 const RECENT_LINES: usize = 200;
 
-/// What a chat read came to: its recent messages, the chats and contacts a name leaves to pick among, or the
-/// reader's refusal with the status it answered.
+/// What a chat read came to: its recent messages, the rooms a name leaves to pick among, or the refusal with the
+/// status it answers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReadAnswer {
   Messages(Vec<ReaderMessage>),
@@ -55,7 +52,7 @@ pub enum ReadAnswer {
   Refused { status: u16, reason: String },
 }
 
-/// One chat or contact a name could mean, so the owner picks among them by number.
+/// One room a name could mean, so the owner picks among them by number.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReaderCandidate {
@@ -64,38 +61,21 @@ pub struct ReaderCandidate {
   pub kind: String,
 }
 
-// The chats and contacts a name could mean: those whose title or name holds the words asked, and whether any
-// did; each chat once. Where none did, every one listed stands so the owner picks by number.
-fn candidates_for(
-  wanted: &str,
-  dialogs: &[ReaderRoom],
-  contacts: &[ReaderContact],
-) -> (bool, Vec<ReaderCandidate>) {
+// The rooms a name could mean: those whose title holds the words asked, and whether any did; each room once. Where
+// none did, every one listed stands so the owner picks by number.
+fn candidates_for(wanted: &str, rooms: &[(i64, Option<String>)]) -> (bool, Vec<ReaderCandidate>) {
   let wanted = wanted.trim().to_lowercase();
-  let mut candidates = Vec::new();
-
-  for room in dialogs {
-    let name = room
-      .title
-      .clone()
-      .filter(|title| !title.trim().is_empty())
-      .unwrap_or_else(|| format!("chat {}", room.chat_id));
-
-    candidates.push(ReaderCandidate {
-      chat_id: room.chat_id,
-      name,
+  let candidates: Vec<ReaderCandidate> = rooms
+    .iter()
+    .map(|(room, title)| ReaderCandidate {
+      chat_id: *room,
+      name: title
+        .clone()
+        .filter(|title| !title.trim().is_empty())
+        .unwrap_or_else(|| format!("chat {room}")),
       kind: "room".to_owned(),
-    });
-  }
-
-  for contact in contacts {
-    candidates.push(ReaderCandidate {
-      chat_id: contact.chat_id.unwrap_or(contact.id),
-      name: contact.name.clone(),
-      kind: "contact".to_owned(),
-    });
-  }
-
+    })
+    .collect();
   let matching: Vec<ReaderCandidate> = candidates
     .iter()
     .filter(|candidate| candidate.name.to_lowercase().contains(&wanted))
@@ -108,20 +88,7 @@ fn candidates_for(
   (matched, chosen.into_iter().filter(|candidate| seen.insert(candidate.chat_id)).collect())
 }
 
-// One chat read through the reader, its refusal kept with the status the reader answered.
-async fn read_one(reader: &ReaderClient, chat_id: i64, max: usize, since: Option<i64>) -> ReadAnswer {
-  match reader.messages(chat_id, max, since).await {
-    Ok(ReaderRead::Messages(messages)) => ReadAnswer::Messages(messages),
-    Ok(ReaderRead::Refused { status, reason }) => ReadAnswer::Refused { status, reason },
-    Err(why) => ReadAnswer::Refused {
-      status: 503,
-      reason: why,
-    },
-  }
-}
-
-/// The provider: the bot account, how it speaks, the reader behind it and where each of the reader's parts
-/// stands.
+/// The provider: the bot account, how it speaks, the people's accounts and where each part stands.
 pub struct TelegramProvider {
   telegram: Arc<Telegram>,
   speaker: Speaker,
@@ -131,37 +98,25 @@ pub struct TelegramProvider {
   // given (docs/telegram.md, 「A bot for each supervisor」).
   private_readers: std::collections::BTreeMap<String, Arc<Telegram>>,
   dm_rooms: Arc<crate::dm_rooms::DmRooms>,
-  // The road to people's own accounts on their nodes, and the rooms their one-to-ones are given (docs/people.md).
-  people: Arc<crate::people::People>,
+  // The people's accounts read on their nodes, and the rooms their one-to-ones are given (docs/people.md).
+  accounts: Arc<Accounts>,
   person_rooms: Arc<crate::person_rooms::PersonRooms>,
   private_reading: Mutex<Vec<JoinHandle<()>>>,
-  reader: Option<ReaderClient>,
-  reader_health: Mutex<ReaderHealth>,
   standing: Arc<Standing>,
   reading: Mutex<Option<JoinHandle<()>>>,
-  // The receiving side the provider was started with, asked whether it reads a room the bot is not in.
-  receiver: Mutex<Option<Arc<dyn ChatReceiver>>>,
-  // The folder the reader keeps the profile pictures in.
-  avatars: PathBuf,
-  // The owner's account's chats as the reader last listed them, or why it could not, and when; held while the
-  // reader is asked, so one asker asks at a time and the others take its answer.
-  listed: tokio::sync::Mutex<Option<KeptDialogs>>,
+  listing: Mutex<Option<JoinHandle<()>>>,
+  // The profile pictures the residents handed over.
+  kept: Arc<KeptAvatars>,
+  // Each account's chats as its resident last listed them, or why it could not, and when; held while the resident is
+  // asked, so one asker asks at a time and the others take its answer.
+  listed: tokio::sync::Mutex<BTreeMap<i64, KeptDialogs>>,
 }
 
-// The owner's account's chats as the reader listed them, or why it could not, and when.
+// An account's chats as its resident listed them, or why it could not, and when.
 type KeptDialogs = (Instant, Result<Vec<ReaderRoom>, String>);
 
-/// How long the list of the owner's account's chats stands before the reader is asked again.
+/// How long the list of an account's chats stands before its resident is asked again.
 const DIALOGS_FRESH: Duration = Duration::from_secs(60);
-
-// Whether the receiving side reads a room: its `read`, and not where it does not answer or holds nothing of it.
-async fn read_of(receiver: &dyn ChatReceiver, chat_id: i64) -> bool {
-  let query = RoomQuery {
-    via: crate::VIA.to_owned(),
-  };
-
-  matches!(receiver.room(chat_id, query).await, Ok(Some(held)) if read_asked(&held))
-}
 
 /// Each of `ids` asked by `ask`, `ASKED_AT_ONCE` at a time, its answer under its id; one whose asking came to no
 /// answer stands with none.
@@ -200,8 +155,7 @@ pub fn wire_name(value: &impl Serialize) -> String {
     .unwrap_or_default()
 }
 
-/// Whether a send is a typing mark in the bot's voice, or naming none, for an account: that account's own typing,
-/// not the answerer's.
+/// Whether a send is an act on a message standing, or the typing mark: one that carries no words of its own.
 pub fn its_own_act(send: &ChatSend) -> bool {
   matches!(
     send,
@@ -219,41 +173,45 @@ fn typing_for_an_account(request: &ChatSendRequest) -> bool {
     && request.account_id.is_some()
 }
 
+// What a call for a person's account that did not go comes to: refused `platform` with its reason, whatever stopped
+// it (bmo-chat's docs/contract.md, "The account a call is for").
+pub(crate) fn refusal_of(not_done: NotDone) -> ChatRefusal {
+  match not_done {
+    NotDone::Refused(why) => why,
+    NotDone::Failed(why) => POLICY.refused(&format!("the person's Telegram account did not answer: {why}")),
+  }
+}
+
+// Whether a send puts words or a file out, which in the avatar's voice go behind the prefix: every kind but the
+// typing mark and the acts on a message standing.
+fn carries_words(send: &ChatSend) -> bool {
+  !its_own_act(send)
+}
+
 impl TelegramProvider {
-  /// The provider over the bot account, speaking as `sending` configures it, with the reader where one stands
-  /// behind it, the record of what has been seen, where the reader's parts stand, and the folder the pictures
-  /// are kept in.
+  /// The provider over the bot account, speaking as `sending` configures it, with the record of what has been seen,
+  /// where the residents' parts stand, the people's accounts and the pictures kept.
   pub fn new(
     telegram: Arc<Telegram>,
     sending: Sending,
-    reader: Option<ReaderClient>,
     seen: Arc<Seen>,
     standing: Arc<Standing>,
-    avatars: PathBuf,
+    accounts: Arc<Accounts>,
+    kept: Arc<KeptAvatars>,
   ) -> Self {
-    let reason = if reader.is_some() { "the reader has not been asked yet" } else { NO_READER };
-
     Self {
       speaker: Speaker::new(telegram.api().clone(), sending, seen, telegram.lines().clone()),
       bots: Default::default(),
       private_readers: Default::default(),
       dm_rooms: Arc::default(),
-      people: Arc::new(crate::people::People::new(
-        Err(NO_PEOPLE.to_owned()),
-        Arc::new(crate::people::NodeService::new("", PathBuf::new())),
-      )),
+      accounts,
       person_rooms: Arc::default(),
       private_reading: Mutex::default(),
       telegram,
-      reader,
-      reader_health: Mutex::new(ReaderHealth {
-        connected: false,
-        reason: Some(reason.to_owned()),
-      }),
       standing,
       reading: Mutex::default(),
-      receiver: Mutex::default(),
-      avatars,
+      listing: Mutex::default(),
+      kept,
       listed: tokio::sync::Mutex::default(),
     }
   }
@@ -263,9 +221,14 @@ impl TelegramProvider {
     &self.dm_rooms
   }
 
+  /// The people's accounts read (docs/people.md).
+  pub fn accounts(&self) -> &Arc<Accounts> {
+    &self.accounts
+  }
+
   /// The road to people's own accounts (docs/people.md).
   pub fn people(&self) -> &Arc<crate::people::People> {
-    &self.people
+    self.accounts.people()
   }
 
   /// The rooms of people's own one-to-ones (docs/people.md, 「Numbers」).
@@ -273,13 +236,8 @@ impl TelegramProvider {
     &self.person_rooms
   }
 
-  /// The provider reaching people's own accounts over `people`, their one-to-ones' rooms kept in `rooms`.
-  pub fn with_people(
-    mut self,
-    people: Arc<crate::people::People>,
-    rooms: Arc<crate::person_rooms::PersonRooms>,
-  ) -> Self {
-    self.people = people;
+  /// The provider whose people's one-to-ones' rooms are kept in `rooms`.
+  pub fn with_person_rooms(mut self, rooms: Arc<crate::person_rooms::PersonRooms>) -> Self {
     self.person_rooms = rooms;
     self
   }
@@ -305,7 +263,8 @@ impl TelegramProvider {
           self.speaker.seen().clone(),
           Arc::new(crate::file_ids::FileIds::kept_in(data.join(format!("file-ids.{name}.jsonl")))),
           data.join("spool"),
-        );
+        )
+        .with_own(self.telegram.own().clone());
 
         (name.clone(), Arc::new(reader))
       })
@@ -326,21 +285,12 @@ impl TelegramProvider {
     self
   }
 
-  /// The reader asked whether the owner's account is connected, and the answer kept for the declaration.
-  pub async fn refresh_reader(&self) -> ReaderHealth {
-    let Some(reader) = &self.reader else {
-      return self.reader_health();
-    };
-    let health = reader.health().await;
-
-    *self.reader_health.lock().unwrap_or_else(PoisonError::into_inner) = health.clone();
-
-    health
-  }
-
-  /// Whether the owner's account was connected when the reader was last asked.
-  pub fn reader_health(&self) -> ReaderHealth {
-    self.reader_health.lock().unwrap_or_else(PoisonError::into_inner).clone()
+  /// The numbers of the provider's bots, its own and every supervisor's: a chat with one is that bot's to read.
+  pub fn bot_numbers(&self) -> BTreeSet<i64> {
+    std::iter::once(self.telegram.me())
+      .chain(self.bots.values().filter_map(Speaker::identity))
+      .filter(|number| *number != 0)
+      .collect()
   }
 
   // The voices a room of the bot's is read by and may be sent in: the declaration's active ones.
@@ -353,84 +303,124 @@ impl TelegramProvider {
       .collect()
   }
 
-  // Every chat of the owner's account, as the reader lists them.
-  async fn dialogs(&self) -> Result<Vec<ReaderRoom>, String> {
-    let Some(reader) = &self.reader else {
-      return Err(NO_READER.to_owned());
-    };
+  /// The chat `account` knows `room` by: its own one-to-one's chat, a group's own number; none for a room of another
+  /// account's one-to-one, of the bot's or of a supervisor's bot.
+  pub fn chat_of(&self, account: i64, room: i64) -> Option<i64> {
+    match self.person_rooms.of_room(room) {
+      Some(held) if held.group || held.account == account => Some(held.chat),
+      Some(_) => None,
+      None if room > 0 || room <= crate::dm_rooms::FIRST_ROOM => None,
+      None => Some(room),
+    }
+  }
 
+  // The account whose own one-to-one `room` is, where it is one.
+  fn one_to_one_of(&self, room: i64) -> Option<i64> {
+    self.person_rooms.of_room(room).filter(|held| !held.group).map(|held| held.account)
+  }
+
+  // A connected account that read `room`, its resident's client, and the chat it knows the room by.
+  fn reader_of(&self, room: i64) -> Option<(i64, ReaderClient, i64)> {
+    let (account, client) = self.accounts.reader_of(room, self.one_to_one_of(room))?;
+    let chat = self.chat_of(account, room)?;
+
+    Some((account, client, chat))
+  }
+
+  // Every chat of `account`, as its resident lists them, kept a minute.
+  async fn dialogs(&self, account: i64, client: &ReaderClient) -> Result<Vec<ReaderRoom>, String> {
     let mut listed = self.listed.lock().await;
     let kept = listed
-      .as_ref()
+      .get(&account)
       .filter(|(at, answer)| at.elapsed() < if answer.is_ok() { DIALOGS_FRESH } else { UNANSWERED_FRESH });
 
     if let Some((_, answer)) = kept {
       return answer.clone();
     }
 
-    let answer = reader.dialogs().await;
+    let answer = client.dialogs().await;
 
-    *listed = Some((Instant::now(), answer.clone()));
+    listed.insert(account, (Instant::now(), answer.clone()));
 
     answer
   }
 
-  // Everyone the owner's account lists in a room among its chats, the senders of its recent lines kept first as the
-  // room's; none where no reader stands, the account's chats are not read, or the room is not among them.
-  async fn account_members(&self, chat_id: i64) -> Option<Result<Vec<ChatMember>, String>> {
-    let reader = self.reader.as_ref()?;
-    let rooms = self.dialogs().await.ok()?;
-
-    if !rooms.iter().any(|room| room.chat_id == chat_id) {
-      return None;
-    }
+  // Everyone an account that read the room lists in it, the senders of its recent lines kept first as the room's;
+  // none where no connected account read it.
+  async fn account_members(&self, room: i64) -> Option<Result<Vec<ChatMember>, String>> {
+    let (_, client, chat) = self.reader_of(room)?;
 
     // Telegram may leave a member out of the account's list, so whoever spoke in the room's recent lines is kept as
     // one of its senders, for the bot account to check.
-    if let Ok(ReaderRead::Messages(lines)) = reader.messages(chat_id, RECENT_LINES, None).await {
-      self.telegram.spoke(chat_id, lines.iter().filter_map(|line| line.sender_id));
+    if let Ok(ReaderRead::Messages(lines)) = client.messages(chat, RECENT_LINES, None).await {
+      self.telegram.spoke(room, lines.iter().filter_map(|line| line.sender_id));
     }
 
-    Some(reader.members(chat_id).await)
+    Some(client.members(chat).await)
   }
 
-  // Every contact of the owner's account, as the reader lists them.
-  async fn reader_contacts(&self) -> Result<Vec<ReaderContact>, String> {
-    let Some(reader) = &self.reader else {
-      return Err(NO_READER.to_owned());
-    };
-
-    reader.contacts().await
-  }
-
-  /// One chat's recent messages on the owner's word, read through the reader without a room standing for it.
-  /// A chat named by a person or a handle is read where exactly one chat matches; where several could, the
-  /// chats and contacts are answered so the owner picks. Nothing is sent into the chat.
+  /// One chat's recent messages on the owner's word, read through a connected account that read the room, without a
+  /// room standing for it. A room named by its title is read where exactly one room matches; where several could,
+  /// the rooms are answered so the owner picks. Only rooms an account handed lines of are looked among, so no
+  /// account's other chats are shown. Nothing is sent into the chat.
   pub async fn read_messages(&self, chat: &str, max: usize, since: Option<i64>) -> ReadAnswer {
-    let Some(reader) = &self.reader else {
-      return ReadAnswer::Refused {
-        status: 503,
-        reason: NO_READER.to_owned(),
-      };
-    };
     let chat = chat.trim();
 
-    if let Ok(chat_id) = chat.parse::<i64>() {
-      return read_one(reader, chat_id, max, since).await;
+    if let Ok(room) = chat.parse::<i64>() {
+      return self.read_one(room, max, since).await;
     }
 
-    match (reader.dialogs().await, reader.contacts().await) {
-      (Ok(dialogs), Ok(contacts)) => {
-        let (matched, candidates) = candidates_for(chat, &dialogs, &contacts);
+    let mut rooms: BTreeMap<i64, Option<String>> = BTreeMap::new();
 
-        // A name that means exactly one chat reads it; one that could mean several leaves the owner to pick.
-        if matched && candidates.len() == 1 {
-          return read_one(reader, candidates[0].chat_id, max, since).await;
+    for account in self.accounts.connected() {
+      let Some(node) = self.accounts.state(account).map(|state| state.node) else { continue };
+      let client = self.accounts.client(account, &node);
+      let Ok(dialogs) = self.dialogs(account, &client).await else { continue };
+
+      for dialog in dialogs {
+        let room = if dialog.chat_id > 0 {
+          self.person_rooms.held(account, dialog.chat_id)
+        } else {
+          Some(dialog.chat_id)
+        };
+
+        if let Some(room) = room.filter(|room| self.accounts.readers_of(*room).contains(&account)) {
+          rooms.entry(room).or_insert(dialog.title);
         }
-
-        ReadAnswer::Candidates(candidates)
       }
-      (Err(why), _) | (_, Err(why)) => ReadAnswer::Refused {
+    }
+
+    if rooms.is_empty() {
+      return ReadAnswer::Refused {
+        status: 503,
+        reason: "no connected account read any room".to_owned(),
+      };
+    }
+
+    let listed: Vec<(i64, Option<String>)> = rooms.into_iter().collect();
+    let (matched, candidates) = candidates_for(chat, &listed);
+
+    // A name that means exactly one room reads it; one that could mean several leaves the owner to pick.
+    if matched && candidates.len() == 1 {
+      return self.read_one(candidates[0].chat_id, max, since).await;
+    }
+
+    ReadAnswer::Candidates(candidates)
+  }
+
+  // One room read through a connected account that read it.
+  async fn read_one(&self, room: i64, max: usize, since: Option<i64>) -> ReadAnswer {
+    let Some((_, client, chat)) = self.reader_of(room) else {
+      return ReadAnswer::Refused {
+        status: 503,
+        reason: format!("no connected account read room {room}"),
+      };
+    };
+
+    match client.messages(chat, max, since).await {
+      Ok(ReaderRead::Messages(messages)) => ReadAnswer::Messages(messages),
+      Ok(ReaderRead::Refused { status, reason }) => ReadAnswer::Refused { status, reason },
+      Err(why) => ReadAnswer::Refused {
         status: 503,
         reason: why,
       },
@@ -450,49 +440,72 @@ impl TelegramProvider {
     .await
   }
 
-  // The receiving side the provider was started with, where it has been.
-  fn receiver(&self) -> Option<Arc<dyn ChatReceiver>> {
-    self.receiver.lock().unwrap_or_else(PoisonError::into_inner).clone()
+  /// Whether the receiving side reads a room the bot is not in through an account (docs/telegram.md, 「The rooms」).
+  pub fn read_by_receiver(&self, room: i64) -> bool {
+    self.accounts.read_through(room).is_some()
   }
 
-  /// Whether the receiving side reads a room through the owner's account: its `read` of the room. One that has not
-  /// started the provider, does not answer, or holds nothing of the room reads it not (docs/telegram.md, 「The
-  /// rooms」).
-  pub async fn read_by_receiver(&self, chat_id: i64) -> bool {
-    match self.receiver() {
-      Some(receiver) => read_of(receiver.as_ref(), chat_id).await,
-      None => false,
+  /// A room the bot is not in, under `title`, as the receiving side's reading of it makes it (docs/telegram.md, 「The
+  /// rooms」): read through an account, the account's own number as its identity, both voices and no person of a
+  /// one-to-one; otherwise read-only, no identity, its own voice alone and the person of a one-to-one, `person`.
+  pub fn account_room(&self, room: i64, title: Option<String>, person: Option<i64>) -> ProviderRoom {
+    match self.accounts.read_through(room) {
+      Some(account) => ProviderRoom {
+        id: room,
+        owns: true,
+        identity: self.accounts.me(account),
+        kind: RoomKind::Group,
+        private_to: None,
+        title,
+        modes: Some(vec![ChatVoice::HumanReader, ChatVoice::HumanAvatar]),
+      },
+      None => ProviderRoom {
+        id: room,
+        owns: true,
+        identity: None,
+        kind: RoomKind::Group,
+        private_to: person,
+        title,
+        modes: Some(vec![ChatVoice::HumanReader]),
+      },
     }
   }
 
-  // Whether the receiving side reads each of `chat_ids`, asked `ASKED_AT_ONCE` rooms at a time.
-  async fn read_each(&self, chat_ids: &[i64]) -> BTreeMap<i64, bool> {
-    let Some(receiver) = self.receiver() else {
-      return chat_ids.iter().map(|&chat_id| (chat_id, false)).collect();
-    };
+  /// A person's own one-to-one or a group one started, as the protocol answers it.
+  pub fn person_room(&self, room: i64) -> Option<ProviderRoom> {
+    let held = self.person_rooms.of_room(room)?;
 
-    asked_each(chat_ids, move |chat_id| {
-      let receiver = receiver.clone();
-
-      async move { read_of(receiver.as_ref(), chat_id).await }
-    })
-    .await
+    Some(self.account_room(room, held.title, (!held.group).then_some(held.chat)))
   }
 
-  // A room of the owner's account the bot is not in, under `title`, as the receiving side's reading of it makes
-  // it.
-  async fn account_room(&self, chat_id: i64, title: Option<String>) -> ProviderRoom {
-    self.telegram.account_room_of(chat_id, title, self.read_by_receiver(chat_id).await)
-  }
-
-  // A room a conversation came to: the bot's where the bot is in it, and the owner's account's where it is not
-  // (docs/telegram.md, 「Contacts and starting a conversation」).
-  async fn started_room(&self, chat_id: i64, title: Option<String>) -> ProviderRoom {
-    if self.telegram.bot_in(chat_id).await {
-      self.telegram.room_of(chat_id, title, self.active_voices())
+  // A room a conversation came to: the bot's where the bot is in it, the account's where it is not.
+  async fn started_room(&self, room: i64, title: Option<String>) -> ProviderRoom {
+    if self.person_rooms.of_room(room).is_none_or(|held| held.group) && self.telegram.bot_in(room).await {
+      self.telegram.room_of(room, title, self.active_voices())
     } else {
-      self.account_room(chat_id, title).await
+      let held = self.person_rooms.of_room(room).filter(|held| !held.group);
+
+      self.account_room(room, title, held.map(|held| held.chat))
     }
+  }
+
+  // The room `account`'s chat is listed under: the account's chat with the provider's bot as the bot's one-to-one
+  // with the person, its chat with a supervisor's bot as that supervisor's one-to-one with the person where one is
+  // held, a one-to-one as its band room, and any other chat as its own number.
+  fn listed_room(&self, account: i64, chat: i64, title: Option<&str>) -> Option<i64> {
+    if chat == self.telegram.me() {
+      return self.accounts.me(account);
+    }
+
+    let supervisor = self.bots.iter().find(|(_, bot)| bot.identity() == Some(chat)).map(|(name, _)| name);
+
+    if let Some(supervisor) = supervisor {
+      let me = self.accounts.me(account)?;
+
+      return self.dm_rooms.held(supervisor, me);
+    }
+
+    Some(if chat > 0 { self.person_rooms.room_of(account, chat, title) } else { chat })
   }
 
   /// The prefix the avatar's words carry (docs/telegram.md, 「The avatar」): the send's own, none where it is
@@ -504,22 +517,53 @@ impl TelegramProvider {
     Some(prefix)
   }
 
-  // A send in the owner's account, in `voice`, through the reader while it has the account connected; never by
-  // the bot instead. The owner's own words go as they are, the avatar's behind its prefix. It is going into its
-  // room until it is answered, so its echo waits for it.
-  async fn in_owner_account(
+  // A client of the resident of the account a call names through its messenger account, made to answer; or the
+  // refusal the call is answered with.
+  async fn account_client(
+    &self,
+    account_id: Option<i64>,
+    messenger: &ChatMessengerAccount,
+  ) -> Result<(i64, ReaderClient), NotDone> {
+    let account = account_id.ok_or_else(|| {
+      NotDone::Failed("a call through a person's messenger account names no account".to_owned())
+    })?;
+    let node = node_of(messenger)?;
+
+    if let Some(down) = self.people().down() {
+      return Err(NotDone::Failed(down));
+    }
+
+    Ok((account, self.accounts.ready(account, node).await?))
+  }
+
+  /// A send in a person's account, in `voice`, through that account's resident; never by the bot instead. The
+  /// person's own words go as they are, the avatar's behind its prefix. It is going into its room until it is
+  /// answered, so its echo waits for it.
+  async fn in_account(
     &self,
     request: &ChatSendRequest,
     voice: ChatVoice,
   ) -> Result<ChatSendResult, ChatFailure> {
-    let health = self.refresh_reader().await;
-    let Some(reader) = self.reader.as_ref().filter(|_| health.connected) else {
-      let why = health.reason.as_deref().unwrap_or(NO_READER);
+    let Some(messenger) = &request.messenger_account else {
+      let why = "the send names no person's messenger account to speak in";
 
       return Ok(refused(POLICY.mode_down(&wire_name(&voice), Some(why))));
     };
-    let echoes = self.telegram.echoes();
-    let _going = echoes.going(request.room_id);
+    let Some(account) = request.account_id else {
+      return Ok(refused(POLICY.mode_down(&wire_name(&voice), Some("the send names no account"))));
+    };
+    let room = request.room_id;
+    let Some(chat) = self.chat_of(account, room) else {
+      return Ok(refused(POLICY.read_only()));
+    };
+    let bot_in =
+      self.person_rooms.of_room(room).is_none_or(|held| held.group) && self.telegram.bot_in(room).await;
+
+    // A room the bot is not in takes the avatar only where the receiving side reads it through this account.
+    if voice == ChatVoice::HumanAvatar && !bot_in && !self.accounts.reads(account, room) {
+      return Ok(refused(POLICY.read_only()));
+    }
+
     // Only words carry the prefix: a send in the avatar's voice that puts words out and names none is refused.
     let prefix = match voice {
       ChatVoice::HumanAvatar => self.avatar_prefix(request),
@@ -529,9 +573,20 @@ impl TelegramProvider {
     if voice == ChatVoice::HumanAvatar && prefix.is_none() && carries_words(&request.send) {
       return Ok(refused(POLICY.avatar_unprefixed()));
     }
+
+    let client = match self.account_client(Some(account), messenger).await {
+      Ok((_, client)) => client,
+      Err(NotDone::Refused(why)) => return Ok(refused(why)),
+      Err(NotDone::Failed(why)) => return Ok(refused(POLICY.mode_down(&wire_name(&voice), Some(&why)))),
+    };
+    let numbers_own = !basic_group(chat) || self.accounts.reads_basic(room, account);
+    let echoes = self.telegram.echoes();
+    let _going = echoes.going(room);
     let voice = OwnerVoice {
       speaker: &self.speaker,
-      reader,
+      reader: &client,
+      chat,
+      numbers_own,
       echoes,
       voice,
       prefix,
@@ -539,19 +594,36 @@ impl TelegramProvider {
 
     voice.send(request).await
   }
-}
 
-// Whether a send puts words or a file out, which in the avatar's voice go behind the prefix: every kind but the
-// typing mark and the acts on a message standing.
-fn carries_words(send: &ChatSend) -> bool {
-  !matches!(
-    send,
-    ChatSend::Typing { .. }
-      | ChatSend::Delete { .. }
-      | ChatSend::Reaction { .. }
-      | ChatSend::Pin { .. }
-      | ChatSend::Edit { .. }
-  )
+  /// A walk of one room's history by hand through `account`'s resident, as far as `max` messages, or with `days`
+  /// its recent past filled (docs/boundary-api.md, 「This repository's own routes」): the status and the reason
+  /// where it did not begin.
+  pub async fn history(
+    &self,
+    account: i64,
+    room: i64,
+    max: Option<u64>,
+    days: Option<f64>,
+  ) -> Result<(), (u16, String)> {
+    if self.accounts.node_of(account).is_none() {
+      return Err((404, format!("account {account} is not read")));
+    }
+
+    let Some(chat) = self.chat_of(account, room) else {
+      return Err((404, format!("room {room} is not account {account}'s")));
+    };
+    let Some(state) = self.accounts.state(account).filter(|state| state.connected) else {
+      return Err((503, format!("account {account}'s resident is not connected")));
+    };
+    let client = self.accounts.client(account, &state.node);
+
+    match client.history(chat, max, days).await {
+      Ok(crate::reader::AsOwner::Sent(())) => Ok(()),
+      Ok(crate::reader::AsOwner::Refused { name, error }) if name == "busy" => Err((409, error)),
+      Ok(crate::reader::AsOwner::Refused { error, .. }) => Err((404, error)),
+      Err(why) => Err((503, why.to_string())),
+    }
+  }
 }
 
 #[async_trait]
@@ -573,9 +645,6 @@ impl ChatProvider for TelegramProvider {
   }
 
   async fn start(&self, receiver: Arc<dyn ChatReceiver>) -> Result<(), ChatFailure> {
-    self.refresh_reader().await;
-    *self.receiver.lock().unwrap_or_else(PoisonError::into_inner) = Some(receiver.clone());
-
     let reading = tokio::spawn(self.telegram.clone().read(receiver.clone()));
     let private: Vec<JoinHandle<()>> = self
       .private_readers
@@ -584,6 +653,7 @@ impl ChatProvider for TelegramProvider {
         tokio::spawn(reader.clone().read_private(receiver.clone(), name.clone(), self.dm_rooms.clone()))
       })
       .collect();
+    let listing = self.accounts.clone().keep_current(receiver.clone());
 
     for earlier in
       std::mem::replace(&mut *self.private_reading.lock().unwrap_or_else(PoisonError::into_inner), private)
@@ -595,6 +665,10 @@ impl ChatProvider for TelegramProvider {
       earlier.abort();
     }
 
+    if let Some(earlier) = self.listing.lock().unwrap_or_else(PoisonError::into_inner).replace(listing) {
+      earlier.abort();
+    }
+
     Ok(())
   }
 
@@ -602,6 +676,12 @@ impl ChatProvider for TelegramProvider {
     if let Some(reading) = self.reading.lock().unwrap_or_else(PoisonError::into_inner).take() {
       reading.abort();
     }
+
+    if let Some(listing) = self.listing.lock().unwrap_or_else(PoisonError::into_inner).take() {
+      listing.abort();
+    }
+
+    self.accounts.stop_all();
 
     for reading in std::mem::take(&mut *self.private_reading.lock().unwrap_or_else(PoisonError::into_inner))
     {
@@ -617,22 +697,18 @@ impl ChatProvider for TelegramProvider {
   }
 
   fn modes(&self) -> Vec<ChatReadMode> {
-    let reader = self.reader_health();
+    let (connected, reason) = self.accounts.standing();
     let mode = |voice: ChatVoice, standing: ChatModeStanding, reason: Option<String>| ChatReadMode {
       voice,
       reach: ChatReach::AllMessages,
       standing,
       reason,
-      // An answer can be pinned in every voice: the owner's account finds the line by the message's number.
+      // An answer can be pinned in every voice: an account finds the line by the message's number.
       can_reply_to: true,
     };
-    let (standing, reason) = if reader.connected {
-      (ChatModeStanding::Active, None)
-    } else {
-      (ChatModeStanding::Inactive, reader.reason.or_else(|| Some(NO_READER.to_owned())))
-    };
+    let standing = if connected { ChatModeStanding::Active } else { ChatModeStanding::Inactive };
 
-    // The owner's own words and the avatar's both stand on the owner's account, and so stand or fall together.
+    // A person's own words and the avatar's both stand on the people's accounts, and so stand or fall together.
     vec![
       mode(ChatVoice::BotAccount, ChatModeStanding::Active, None),
       mode(ChatVoice::HumanReader, standing, reason.clone()),
@@ -641,21 +717,19 @@ impl ChatProvider for TelegramProvider {
   }
 
   fn can(&self) -> BTreeSet<ChatCapability> {
-    let reading = self.reader_health().connected;
+    let reading = self.accounts.standing().0;
     let mut can: BTreeSet<ChatCapability> = POLICY.telegram.can.iter().copied().collect();
+
+    // A person's own account lists its contacts and starts conversations on their node (docs/people.md).
+    if !self.people().standing() {
+      can.remove(&ChatCapability::ContactList);
+      can.remove(&ChatCapability::StartChat);
+      can.remove(&ChatCapability::StartGroup);
+    }
 
     if !reading {
       can.remove(&ChatCapability::FetchMedia);
-      can.remove(&ChatCapability::RoomList);
-
-      // A person's own account lists its contacts and starts conversations on their node (docs/people.md).
-      if !self.people.standing() {
-        can.remove(&ChatCapability::ContactList);
-        can.remove(&ChatCapability::StartChat);
-        can.remove(&ChatCapability::StartGroup);
-      }
-
-      // The bot account hears nobody's typing or status: only the owner's account does.
+      // The bot account hears nobody's typing or status: only the people's accounts do.
       can.remove(&ChatCapability::PeopleTyping);
       can.remove(&ChatCapability::Presence);
     }
@@ -719,7 +793,7 @@ impl ChatProvider for TelegramProvider {
     // answered as theirs only where nothing else here knows it.
     let person_room = self.person_room(room_id);
 
-    if let Some(room) = person_room.clone().filter(|room| room.private_to.is_some()) {
+    if let Some(room) = person_room.clone().filter(|_| self.one_to_one_of(room_id).is_some()) {
       return Ok(Some(room));
     }
 
@@ -729,7 +803,7 @@ impl ChatProvider for TelegramProvider {
         id: room_id,
         owns: true,
         identity: self.bots.get(&dm.supervisor).and_then(Speaker::identity),
-        kind: bmo_chat::RoomKind::Group,
+        kind: RoomKind::Group,
         private_to: Some(dm.person),
         title: None,
         modes: Some(vec![ChatVoice::BotAccount]),
@@ -740,131 +814,156 @@ impl ChatProvider for TelegramProvider {
       return Ok(Some(self.telegram.bot_room(room_id, self.active_voices()).await));
     }
 
-    // A room the bot is not in is the owner's account's: one the account lists, under its title, or one seen.
-    let listed = self
-      .dialogs()
-      .await
-      .unwrap_or_default()
-      .into_iter()
-      .find(|room| room.chat_id == room_id);
+    // A room the bot is not in is the people's accounts': one an account read, under its title, or one seen.
+    if room_id < 0
+      && let Some((account, client, chat)) = self.reader_of(room_id)
+    {
+      let title = self
+        .dialogs(account, &client)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .find(|room| room.chat_id == chat)
+        .and_then(|room| room.title);
 
-    if let Some(room) = listed {
-      return Ok(Some(self.account_room(room_id, room.title).await));
+      return Ok(Some(self.account_room(room_id, title, None)));
     }
 
-    if self.telegram.has_seen(room_id) {
-      return Ok(Some(self.account_room(room_id, None).await));
+    if room_id < 0
+      && (self.telegram.has_seen(room_id)
+        || self.accounts.read_through(room_id).is_some()
+        || !self.accounts.readers_of(room_id).is_empty())
+    {
+      return Ok(Some(self.account_room(room_id, None, None)));
     }
 
-    if person_room.is_some() {
-      return Ok(person_room);
-    }
-
-    // A one-to-one with a contact stands before its first message, under the contact's number.
-    if self.telegram.private_room_of(room_id).is_none() {
-      return Ok(None);
-    }
-
-    let contact = self
-      .reader_contacts()
-      .await
-      .unwrap_or_default()
-      .into_iter()
-      .find(|contact| contact.id == room_id);
-
-    let Some(contact) = contact else {
-      return Ok(None);
-    };
-
-    Ok(Some(self.account_room(room_id, Some(contact.name)).await))
+    Ok(person_room)
   }
 
   async fn owner_room(&self) -> Result<Option<i64>, ChatFailure> {
     Ok(Some(self.telegram.owner_id()))
   }
 
-  // The bot's rooms and every chat of the owner's account, each once (docs/telegram.md, 「The rooms」): a chat the
-  // account lists is the bot's where the bot is in it and read-only where it is not; a room of the bot's the
-  // account does not list is titled as Telegram tells the bot.
+  // The bot's own rooms alone, where no account is named: the owner's one-to-one and every room seen that the bot
+  // is in (docs/telegram.md, 「The rooms」), so no person's chats are shown to another.
   async fn account_rooms(&self) -> Result<Vec<ProviderRoom>, ChatFailure> {
-    let dialogs = self
-      .dialogs()
-      .await
-      .map_err(|why| format!("the owner's account's rooms were not read: {why}"))?;
-    let mut titles = BTreeMap::new();
-
-    for ReaderRoom { chat_id, title } in dialogs {
-      titles.entry(chat_id).or_insert(title);
-    }
-
-    let bot_rooms: BTreeSet<i64> = std::iter::once(self.telegram.owner_id())
+    let rooms: Vec<i64> = std::iter::once(self.telegram.owner_id())
       .chain(self.telegram.seen_rooms())
-      .filter(|chat_id| !titles.contains_key(chat_id))
+      .filter(|room| self.person_rooms.of_room(*room).is_none() && self.dm_rooms.of_room(*room).is_none())
+      .collect::<BTreeSet<i64>>()
+      .into_iter()
       .collect();
-    let asked: Vec<i64> = titles.keys().chain(&bot_rooms).copied().collect();
-    let present = self.bot_in_each(&asked).await;
-    let bot_in = |chat_id: &i64| present.get(chat_id).copied().unwrap_or(false);
-    let account_only: Vec<i64> = titles.keys().copied().filter(|chat_id| !bot_in(chat_id)).collect();
-    let read = self.read_each(&account_only).await;
+    let present = self.bot_in_each(&rooms).await;
     let voices = self.active_voices();
-    let mut rooms = BTreeMap::new();
+    let mut listed = Vec::new();
 
-    for (chat_id, title) in titles {
-      let room = if bot_in(&chat_id) {
-        self.telegram.room_of(chat_id, title, voices.clone())
-      } else {
-        self
-          .telegram
-          .account_room_of(chat_id, title, read.get(&chat_id).copied().unwrap_or(false))
-      };
-
-      rooms.insert(chat_id, room);
+    for room in rooms.into_iter().filter(|room| present.get(room).copied().unwrap_or(false)) {
+      listed.push(self.telegram.bot_room(room, voices.clone()).await);
     }
 
-    for chat_id in bot_rooms.into_iter().filter(bot_in) {
-      rooms.insert(chat_id, self.telegram.bot_room(chat_id, voices.clone()).await);
-    }
-
-    Ok(rooms.into_values().collect())
+    Ok(listed)
   }
 
-  // The owner's account's contacts, whichever account a listing names: it is the one person's account this
-  // provider holds (bmo-chat's docs/contract.md, 「The account a call is for」).
-  // A person's contacts, listed on their node where the call hands their messenger account (docs/people.md); the
-  // owner's account's otherwise.
+  // The rooms of the account a call names through its messenger account, each chat once (docs/telegram.md, 「The
+  // rooms」); the bot's own rooms where it names none.
+  async fn account_rooms_through(
+    &self,
+    account_id: Option<i64>,
+    messenger: Option<&ChatMessengerAccount>,
+  ) -> Result<Vec<ProviderRoom>, ChatFailure> {
+    let Some(messenger) = messenger else {
+      return self.account_rooms().await;
+    };
+    let (account, client) = self
+      .account_client(account_id, messenger)
+      .await
+      .map_err(|not_done| format!("the account's rooms were not read: {}", refusal_of(not_done)))?;
+    let dialogs = self
+      .dialogs(account, &client)
+      .await
+      .map_err(|why| format!("the account's rooms were not read: {why}"))?;
+    let mut titles: BTreeMap<i64, Option<String>> = BTreeMap::new();
+
+    for ReaderRoom { chat_id, title } in dialogs {
+      if let Some(room) = self.listed_room(account, chat_id, title.as_deref()) {
+        titles.entry(room).or_insert(title);
+      }
+    }
+
+    let groups: Vec<i64> = titles
+      .keys()
+      .copied()
+      .filter(|room| self.one_to_one_of(*room).is_none() && self.dm_rooms.of_room(*room).is_none())
+      .collect();
+    let present = self.bot_in_each(&groups).await;
+    let voices = self.active_voices();
+    let mut rooms = Vec::new();
+
+    for (room, title) in titles {
+      let listed = if self.one_to_one_of(room).is_some() {
+        self.person_room(room)
+      } else if self.dm_rooms.of_room(room).is_some() {
+        self.room(room).await.ok().flatten().map(|answered| ProviderRoom { title, ..answered })
+      } else if present.get(&room).copied().unwrap_or(false) {
+        Some(self.telegram.room_of(room, title, voices.clone()))
+      } else {
+        Some(self.account_room(room, title, None))
+      };
+
+      rooms.extend(listed);
+    }
+
+    Ok(rooms)
+  }
+
+  // A person's contacts, listed through their account's resident where the call hands their messenger account
+  // (docs/people.md); none otherwise, since the bot accounts have none.
   async fn contacts_through(
     &self,
     account_id: Option<i64>,
-    messenger: Option<&bmo_chat::ChatMessengerAccount>,
+    messenger: Option<&ChatMessengerAccount>,
   ) -> Result<Vec<ChatContact>, ChatFailure> {
-    match messenger {
-      Some(messenger) => self.person_contacts(account_id, messenger).await,
-      None => self.contacts(account_id).await,
-    }
-  }
-
-  async fn contacts(&self, _account_id: Option<i64>) -> Result<Vec<ChatContact>, ChatFailure> {
-    let contacts = self
-      .reader_contacts()
+    let Some(messenger) = messenger else {
+      return Ok(Vec::new());
+    };
+    let (account, client) = self
+      .account_client(account_id, messenger)
       .await
-      .map_err(|why| format!("the owner's account's contacts were not read: {why}"))?;
+      .map_err(|not_done| format!("the person's contacts were not read: {}", refusal_of(not_done)))?;
+    let contacts = client
+      .contacts()
+      .await
+      .map_err(|why| format!("the person's contacts were not read: {why}"))?;
 
     Ok(
       contacts
         .into_iter()
         .map(|contact| ChatContact {
+          room_id: contact.chat_id.and_then(|chat| self.listed_room(account, chat, Some(&contact.name))),
           id: contact.id,
           name: contact.name,
           kind: if contact.bot { ChatContactKind::Bot } else { ChatContactKind::Person },
-          room_id: contact.chat_id,
         })
         .collect(),
     )
   }
 
-  // A room's members (docs/telegram.md, 「The members of a room」): everyone the owner's account lists where it is
-  // in the room, then whoever the bot account can tell is still there. Where neither gave any, the room's members
-  // are not held, for the reason of each account that tried.
+  async fn contacts(&self, _account_id: Option<i64>) -> Result<Vec<ChatContact>, ChatFailure> {
+    Ok(Vec::new())
+  }
+
+  // The number an attached account stands under: its own, as its resident or its sign-in told it.
+  async fn attached_person(
+    &self,
+    account_id: Option<i64>,
+    _messenger: &ChatMessengerAccount,
+  ) -> Result<Option<i64>, ChatFailure> {
+    Ok(account_id.and_then(|account| self.accounts.me(account)))
+  }
+
+  // A room's members (docs/telegram.md, 「The members of a room」): everyone an account that read the room lists,
+  // then whoever the bot account can tell is still there. Where none gave any, the room's members are not held,
+  // for the reason of each that tried.
   async fn members(&self, room_id: i64) -> Result<ChatMembersResult, ChatFailure> {
     // A supervisor's one-to-one holds its person and the supervisor's bot.
     if let Some(dm) = self.dm_rooms.of_room(room_id) {
@@ -887,11 +986,11 @@ impl ChatProvider for TelegramProvider {
 
     match self.account_members(room_id).await {
       Some(Ok(listed)) => lists.push(listed),
-      Some(Err(why)) => unread.push(format!("the owner's account read none: {why}")),
+      Some(Err(why)) => unread.push(format!("the account that read it read none: {why}")),
       None => {}
     }
 
-    if self.telegram.bot_in(room_id).await {
+    if self.one_to_one_of(room_id).is_none() && self.telegram.bot_in(room_id).await {
       match self.telegram.bot_members(room_id).await {
         Ok(listed) => lists.push(listed),
         Err(why) => unread.push(format!("the bot account read none: {why}")),
@@ -900,7 +999,7 @@ impl ChatProvider for TelegramProvider {
 
     if lists.is_empty() {
       let reason = if unread.is_empty() {
-        format!("neither the bot nor the owner's account is in room {room_id}")
+        format!("neither the bot nor a connected account that read it is in room {room_id}")
       } else {
         unread.join("; ")
       };
@@ -911,30 +1010,30 @@ impl ChatProvider for TelegramProvider {
     Ok(ChatMembersResult::Listed(merged(lists)))
   }
 
-  // A conversation started by the owner's account, never by the bot, which cannot start a one-to-one
+  // A conversation started by the account the call names, never by the bot, which cannot start a one-to-one
   // (docs/telegram.md, 「Contacts and starting a conversation」).
   async fn start_chat(&self, request: ChatStartRequest) -> Result<ChatStartResult, ChatFailure> {
-    // A start for a person's own account runs on their node (docs/people.md).
-    if let Some(messenger) = request.messenger_account.clone() {
-      return self.person_start(request, &messenger).await;
-    }
-
-    let start = request.start;
-    let health = self.refresh_reader().await;
-    let Some(reader) = self.reader.as_ref().filter(|_| health.connected) else {
-      let why = health.reason.as_deref().unwrap_or(NO_READER);
-
-      return Ok(ChatStartResult::Refused(
-        POLICY.mode_down(&wire_name(&ChatVoice::HumanReader), Some(why)),
-      ));
+    let Some(messenger) = request.messenger_account.clone() else {
+      return Ok(ChatStartResult::Refused(POLICY.person(&POLICY.people.account_unnamed, &[])));
     };
-    let started = reader
-      .start(&start)
+    let (account, client) = match self.account_client(request.account_id, &messenger).await {
+      Ok(ready) => ready,
+      Err(not_done) => return Ok(ChatStartResult::Refused(refusal_of(not_done))),
+    };
+    let started = client
+      .start(&request.start)
       .await
-      .map_err(|why| format!("the owner's account did not start the conversation: {why}"))?;
+      .map_err(|why| format!("the account did not start the conversation: {why}"))?;
 
     Ok(match started {
+      ReaderStart::Started { chat_id, title } if chat_id > 0 => {
+        let room = self.person_rooms.room_of(account, chat_id, title.as_deref());
+
+        ChatStartResult::Started(self.started_room(room, title).await)
+      }
       ReaderStart::Started { chat_id, title } => {
+        self.person_rooms.keep_group(account, chat_id, title.as_deref());
+
         ChatStartResult::Started(self.started_room(chat_id, title).await)
       }
       ReaderStart::NoContact(contact_id) => ChatStartResult::NoContact { contact_id },
@@ -943,13 +1042,13 @@ impl ChatProvider for TelegramProvider {
   }
 
   async fn send(&self, request: ChatSendRequest) -> Result<ChatSendResult, ChatFailure> {
-    // A send in a person's own account goes from their node, and a person's own one-to-one takes no other send
-    // (docs/people.md).
-    if let Some(messenger) = &request.messenger_account {
-      return self.person_send(&request, messenger).await;
+    // A send in a person's own voice, or the avatar's, goes in the account the send names (docs/people.md).
+    if let Some(voice @ (ChatVoice::HumanReader | ChatVoice::HumanAvatar)) = request.mode {
+      return self.in_account(&request, voice).await;
     }
 
-    if self.person_rooms.of_room(request.room_id).is_some_and(|room| !room.group) {
+    // A person's own one-to-one takes no other send.
+    if self.one_to_one_of(request.room_id).is_some() {
       return Ok(refused(POLICY.read_only()));
     }
 
@@ -966,19 +1065,10 @@ impl ChatProvider for TelegramProvider {
     // A send naming a supervisor goes through its own bot alone; any other speaker is refused, so another account's
     // words go in the service's voice with their name before them. Where that bot cannot send — none, not in the
     // room, or turned down — the refusal is the answer and nothing goes out in another account: the receiver sends
-    // the words again in the owner's account and keeps the voice they went out in (docs/telegram.md, 「A bot for each
+    // the words again in a person's account and keeps the voice they went out in (docs/telegram.md, 「A bot for each
     // supervisor」).
-    let bot_voice = matches!(request.mode, None | Some(ChatVoice::BotAccount));
-
     if let Some(speaker) = &request.speaker {
-      if !bot_voice || speaker.contains(':') {
-        return Ok(refused(ChatRefusal::SpeakerNotAllowed {
-          label: self.label().to_owned(),
-          speaker: speaker.clone(),
-        }));
-      }
-
-      let Some(bot) = self.bots.get(speaker) else {
+      let Some(bot) = self.bots.get(speaker).filter(|_| !speaker.contains(':')) else {
         return Ok(refused(ChatRefusal::SpeakerNotAllowed {
           label: self.label().to_owned(),
           speaker: speaker.clone(),
@@ -988,45 +1078,49 @@ impl ChatProvider for TelegramProvider {
       return bot.send(request.room_id, request.reply_to_message_id, &request.send).await;
     }
 
-    // A person's typing goes only in their own voice: one in the bot's voice for an account is that account's,
-    // and the provider holds no Telegram account of theirs (docs/telegram.md, 「Sends」).
+    // A person's typing goes only in their own voice: one in the bot's voice for an account is that account's, which
+    // the bot cannot show (docs/telegram.md, 「Sends」).
     if typing_for_an_account(&request) {
       return Ok(refused(POLICY.typing_account()));
     }
 
-    // A room the bot is not in takes the owner's own words, and the avatar's where the receiving side reads it
-    // (docs/telegram.md, 「The rooms」).
-    if request.mode != Some(ChatVoice::HumanReader) && !self.telegram.bot_in(request.room_id).await {
-      let answered_as_owner =
-        request.mode == Some(ChatVoice::HumanAvatar) && self.read_by_receiver(request.room_id).await;
-
-      if !answered_as_owner {
-        return Ok(refused(POLICY.read_only()));
-      }
+    // A room the bot is not in takes no words of the bot's (docs/telegram.md, 「The rooms」).
+    if !self.telegram.bot_in(request.room_id).await {
+      return Ok(refused(POLICY.read_only()));
     }
 
     match request.mode {
       None | Some(ChatVoice::BotAccount) => {
         self.speaker.send(request.room_id, request.reply_to_message_id, &request.send).await
       }
-      Some(voice @ (ChatVoice::HumanReader | ChatVoice::HumanAvatar)) => {
-        self.in_owner_account(&request, voice).await
-      }
       Some(other) => Ok(refused(POLICY.mode_down(&wire_name(&other), None))),
     }
   }
 
   async fn fetch_media(&self, request: ChatMediaRequest) -> Result<ChatMediaResult, ChatFailure> {
-    let Some(reader) = &self.reader else {
-      return Ok(ChatMediaResult::Refused(self.unsupported(ChatCapability::FetchMedia)));
-    };
     let ChatMediaRequest {
       room_id,
       message_id,
       sent_at,
     } = request;
-    let fetched = match reader.picture(room_id, message_id, sent_at).await {
-      ReaderFetch::Unavailable(_) => reader.file(room_id, message_id, sent_at.unwrap_or_default()).await,
+    // A person's one-to-one with the bot is fetched through that person's own account, which knows the chat by its
+    // own number (docs/people.md, 「Which calls take it」).
+    // The account finds the line by the second it was sent in, since it numbers that chat's lines apart from the bot.
+    let reader = self.reader_of(room_id).or_else(|| {
+      let (account, client) =
+        self.accounts.own_reader(room_id).filter(|_| room_id > 0 && sent_at.is_some())?;
+
+      Some((account, client, room_id))
+    });
+    let Some((_, client, chat)) = reader else {
+      let why = format!("no connected account read room {room_id}");
+
+      return Ok(ChatMediaResult::Refused(
+        POLICY.mode_down(&wire_name(&ChatVoice::HumanReader), Some(&why)),
+      ));
+    };
+    let fetched = match client.picture(chat, message_id, sent_at).await {
+      ReaderFetch::Unavailable(_) => client.file(chat, message_id, sent_at.unwrap_or_default()).await,
       other => other,
     };
 
@@ -1044,18 +1138,11 @@ impl ChatProvider for TelegramProvider {
   }
 
   async fn avatars(&self) -> Result<Vec<ChatAvatar>, ChatFailure> {
-    let Some(reader) = &self.reader else {
-      return Ok(Vec::new());
-    };
-
-    reader
-      .avatars()
-      .await
-      .map_err(|why| format!("the reader's profile pictures were not read: {why}").into())
+    Ok(self.kept.listed())
   }
 
   async fn avatar(&self, kind: ChatAvatarKind, id: i64) -> Result<Option<ChatPicture>, ChatFailure> {
-    let path = self.avatars.join(kind.to_string()).join(format!("{id}.jpg"));
+    let path = self.kept.path(kind, id);
 
     match tokio::fs::read(&path).await {
       Ok(bytes) => Ok(Some(ChatPicture {

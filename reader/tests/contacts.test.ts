@@ -1,19 +1,18 @@
 import { afterAll, describe, expect, test } from "bun:test";
 
 import { accountContacts, contactLister, startChat } from "../src/contacts";
-import { readerHandler } from "../src/routes";
-import { BOT_ID, OWNER_ID, ROOM_ID } from "./support";
+import { BOT_ID, OWNER_ID, ROOM_ID, noHistory, servedRoutes } from "./support";
 
 import type { TelegramClient } from "telegram";
 import type { AccountContact, ContactEntry, StartAsked, Starting } from "../src/contacts";
 import type { OwnerAccount } from "../src/owner";
 
-// The owner's account's contacts and a conversation started with them: the contact list as the service lists
+// The account's contacts and a conversation started with them: the contact list as the service lists
 // it, read again only once stale, a one-to-one that sends nothing, a group made only of contacts, and the two
 // routes that answer them while the account is connected.
 
 const token = "seam-token";
-const peers = { ownerId: OWNER_ID, botId: BOT_ID };
+const peers = { me: OWNER_ID, botId: BOT_ID };
 const owner: OwnerAccount = {
   say: async () => ({ id: null, text: "" }),
   album: async () => [],
@@ -153,7 +152,7 @@ function served(connected: boolean, asked: StartAsked[]): ReturnType<typeof Bun.
   return Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch: readerHandler({
+    fetch: servedRoutes({
       token,
       peers,
       owner,
@@ -165,7 +164,7 @@ function served(connected: boolean, asked: StartAsked[]): ReturnType<typeof Bun.
 
         return { outcome: "started", chatId: 501, title: "Ann Lee" };
       },
-      avatars: () => [],
+      history: noHistory,
       messages: async () => [],
       members: async () => [],
       missing: () => "the account's values are not set",

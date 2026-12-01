@@ -1,8 +1,9 @@
-// The reader's routes, called by the service alone (docs/boundary-api.md, 「The reader's routes, called by the
-// service」): whether the owner's account is connected, the chats it is in, its contacts and a conversation
-// started with them, a chat's members, a picture or a file fetched through it, and a send through the owner's account, its typing
-// mark, a delete, a reaction, a pin, an edit and the account's own number for a line named by its stamp. Every
-// route takes the seam's token.
+// The resident's routes, which the program's runs on the node call alone (docs/boundary-api.md, 「The resident's
+// routes」): the chats the account is in, its contacts and a conversation started with them, a chat's members and
+// recent messages, a picture or a file fetched through it, a room's history walked or filled by hand, and a send
+// through the account, its typing mark, a delete, a reaction, a pin, an edit and the account's own number for a
+// line named by its stamp. Every route takes the resident's own token; the resident's own routes, its health,
+// registration, pump and stop, stand beside these (`resident.ts`).
 
 import { fetchFile, fetchPicture } from "./media";
 import { ChatUnresolved, DEFAULT_MAX, LARGEST_MAX } from "./messages";
@@ -15,14 +16,15 @@ import type { AccountRoom } from "./dialogs";
 import type { AccountMember } from "./members";
 import type { Peers } from "./media";
 import type { MessagesAsked, RecentMessage } from "./messages";
-import type { AvatarKind } from "./store";
 import type { OwnerAccount } from "./owner";
 
-// One kept profile picture as the service lists it: whose it is, and when it was taken.
-export interface KeptAvatar {
-  kind: AvatarKind;
-  id: number;
-  takenAt: number;
+/** A walk or a fill by hand, as the history routes answer it: begun, or refused by its name with why. */
+export type HandWalk = { started: true } | { refused: "busy" | "unnamed" | "unresolved" | "unnumbered"; error: string };
+
+/** The room history walked or filled by hand on the connected account. */
+export interface HandHistory {
+  walk(chatId: number, max: number | null): Promise<HandWalk>;
+  fill(chatId: number, days: number): Promise<HandWalk>;
 }
 
 export interface RoutesDeps {
@@ -36,8 +38,8 @@ export interface RoutesDeps {
   contacts: (client: TelegramClient) => Promise<AccountContact[]>;
   // A conversation started on the connected account.
   start: (client: TelegramClient, asked: StartAsked) => Promise<StartOutcome>;
-  // Every profile picture the reader keeps.
-  avatars: () => KeptAvatar[];
+  // A room's history walked or filled by hand.
+  history: HandHistory;
   // One chat's recent messages, newest first, without a room standing for it.
   messages: (client: TelegramClient, asked: MessagesAsked) => Promise<RecentMessage[]>;
   // Everyone the connected account lists in one chat.
@@ -59,7 +61,7 @@ function failure(code: string, error: string, status: number): Response {
   return json({ code, error }, status);
 }
 
-// The message a send in the owner's voice answers, as it crosses: null where none is named, undefined where
+// The message a send in the account's voice answers, as it crosses: null where none is named, undefined where
 // what was named is not a number.
 function replyOf(value: unknown): number | null | undefined {
   if (value === null || value === undefined) return null;
@@ -67,7 +69,7 @@ function replyOf(value: unknown): number | null | undefined {
   return isNumber(value) ? value : undefined;
 }
 
-// The markup a send in the owner's voice carries: null where none is given, undefined where what was given
+// The markup a send in the account's voice carries: null where none is given, undefined where what was given
 // is not text.
 function markupOf(value: unknown): string | null | undefined {
   if (value === null || value === undefined) return null;
@@ -91,7 +93,7 @@ function startOf(body: Body): StartAsked | null {
   return null;
 }
 
-// A send through the owner's account carried, a refusal of the account answered by its name.
+// A send through the account carried, a refusal of the account answered by its name.
 async function asOwner(send: () => Promise<Body>): Promise<Response> {
   try {
     return json(await send());
@@ -122,7 +124,29 @@ function routes(deps: RoutesDeps): Record<string, (body: Body) => Promise<Respon
       return json(await fetchFile(deps.client(), deps.peers, { chatId: body.chatId, messageId: body.messageId, sentAt: body.sentAt }));
     },
 
-    "/owner/say": async (body) => {
+    "/history/walk": async (body) => {
+      const max = body.max === null || body.max === undefined ? null : body.max;
+
+      if (!isNumber(body.chatId) || (max !== null && (!isNumber(max) || max < 1))) {
+        return failure("bad-request", "chatId (number) and max (a number above zero, or null) are required", 400);
+      }
+
+      if (deps.client() === null) return failure("not-ready", deps.missing() ?? notConnectedYet, 503);
+
+      return json(await deps.history.walk(body.chatId, max));
+    },
+
+    "/history/fill": async (body) => {
+      if (!isNumber(body.chatId) || !isNumber(body.days) || body.days <= 0) {
+        return failure("bad-request", "chatId and days (numbers, days above zero) are required", 400);
+      }
+
+      if (deps.client() === null) return failure("not-ready", deps.missing() ?? notConnectedYet, 503);
+
+      return json(await deps.history.fill(body.chatId, body.days));
+    },
+
+    "/account/say": async (body) => {
       const replyToMessageId = replyOf(body.replyToMessageId);
       const markup = markupOf(body.markup);
 
@@ -139,7 +163,7 @@ function routes(deps: RoutesDeps): Record<string, (body: Body) => Promise<Respon
       });
     },
 
-    "/owner/album": async (body) => {
+    "/account/album": async (body) => {
       const replyToMessageId = replyOf(body.replyToMessageId);
       const files = Array.isArray(body.files) ? (body.files as Body[]) : null;
 
@@ -167,7 +191,7 @@ function routes(deps: RoutesDeps): Record<string, (body: Body) => Promise<Respon
       });
     },
 
-    "/owner/typing": async (body) => {
+    "/account/typing": async (body) => {
       if (!isNumber(body.chatId) || typeof body.on !== "boolean") return failure("bad-request", "chatId (number) and on (boolean) are required", 400);
 
       const chatId = body.chatId;
@@ -180,7 +204,7 @@ function routes(deps: RoutesDeps): Record<string, (body: Body) => Promise<Respon
       });
     },
 
-    "/owner/delete": async (body) => {
+    "/account/delete": async (body) => {
       if (!isNumber(body.chatId) || !isNumber(body.messageId)) return failure("bad-request", "chatId and messageId (numbers) are required", 400);
 
       const chatId = body.chatId;
@@ -193,7 +217,7 @@ function routes(deps: RoutesDeps): Record<string, (body: Body) => Promise<Respon
       });
     },
 
-    "/owner/reaction": async (body) => {
+    "/account/reaction": async (body) => {
       if (!isNumber(body.chatId) || !isNumber(body.messageId) || !isText(body.emoji)) {
         return failure("bad-request", "chatId and messageId (numbers) and emoji (string) are required", 400);
       }
@@ -209,7 +233,7 @@ function routes(deps: RoutesDeps): Record<string, (body: Body) => Promise<Respon
       });
     },
 
-    "/owner/pin": async (body) => {
+    "/account/pin": async (body) => {
       if (!isNumber(body.chatId) || !isNumber(body.messageId) || typeof body.on !== "boolean" || typeof body.silent !== "boolean") {
         return failure("bad-request", "chatId and messageId (numbers) and on and silent (booleans) are required", 400);
       }
@@ -222,7 +246,7 @@ function routes(deps: RoutesDeps): Record<string, (body: Body) => Promise<Respon
       return await asOwner(async () => ({ messageId: await deps.owner.pin(chatId, messageId, on, silent) }));
     },
 
-    "/owner/line": async (body) => {
+    "/account/line": async (body) => {
       if (!isNumber(body.chatId) || !isNumber(body.senderId) || !isNumber(body.sentAt) || !isText(body.words)) {
         return failure("bad-request", "chatId, senderId and sentAt (numbers) and words (string) are required", 400);
       }
@@ -232,7 +256,7 @@ function routes(deps: RoutesDeps): Record<string, (body: Body) => Promise<Respon
       return await asOwner(async () => ({ messageId: await deps.owner.line(stamp) }));
     },
 
-    "/owner/edit": async (body) => {
+    "/account/edit": async (body) => {
       const markup = markupOf(body.markup);
 
       if (!isNumber(body.chatId) || !isNumber(body.messageId) || !isText(body.text) || markup === undefined) {
@@ -250,8 +274,12 @@ function routes(deps: RoutesDeps): Record<string, (body: Body) => Promise<Respon
   };
 }
 
-/** The reader's listener: every route under the seam's token. */
-export function readerHandler(deps: RoutesDeps): (request: Request) => Promise<Response> {
+/** Why the account is not connected, where nothing more is known. */
+const notConnectedYet = "the account is not connected yet";
+
+/** The resident's account routes, every one under its token: a response, or null for a route that is not one of
+ * them. */
+export function readerHandler(deps: RoutesDeps): (request: Request) => Promise<Response | null> {
   const table = routes(deps);
 
   return async (request) => {
@@ -261,13 +289,7 @@ export function readerHandler(deps: RoutesDeps): (request: Request) => Promise<R
       return failure("unauthorized", "the token is missing or wrong", 401);
     }
 
-    const notConnected = (): string => deps.missing() ?? "the owner's account is not connected yet";
-
-    if (request.method === "GET" && pathname === "/health") {
-      const reason = deps.client() === null ? notConnected() : null;
-
-      return json({ connected: reason === null, reason });
-    }
+    const notConnected = (): string => deps.missing() ?? notConnectedYet;
 
     if (request.method === "GET" && pathname === "/reader/dialogs") {
       const client = deps.client();
@@ -358,13 +380,9 @@ export function readerHandler(deps: RoutesDeps): (request: Request) => Promise<R
       }
     }
 
-    if (request.method === "GET" && pathname === "/reader/avatars") {
-      return json({ avatars: deps.avatars() });
-    }
-
     const route = request.method === "POST" ? table[pathname] : undefined;
 
-    if (route === undefined) return failure("no-route", `no route ${request.method} ${pathname}`, 404);
+    if (route === undefined) return null;
 
     const body = (await request.json().catch(() => null)) as Body | null;
 

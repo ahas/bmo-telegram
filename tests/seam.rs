@@ -1,5 +1,6 @@
-//! The seam between the service and the reader (docs/boundary-api.md): the service's client of the reader's
-//! routes against a fake reader, and the service's routes the reader calls, over an in-memory receiver.
+//! The seam over runs (docs/boundary-api.md, 「The seam over runs」): the service's client of a resident's routes
+//! against a fake resident, and the service's handlers of what a resident queues, each answered for the account the
+//! request came from, over an in-memory receiver.
 
 use crate::support;
 
@@ -10,11 +11,14 @@ use axum::http::StatusCode;
 use axum::response::Json;
 use axum::routing::{get, post};
 use bmo_chat::{ChatPresence, ChatPresenceState, FileItem, MessageFile, ReceiverRoom, TypingMark};
+use bmo_telegram::accounts::{Accounts, OwnNumbers};
 use bmo_telegram::avatar::AvatarLines;
 use bmo_telegram::compose::Part;
+use bmo_telegram::kept_avatars::KeptAvatars;
 use bmo_telegram::lines::{Line, Lines};
+use bmo_telegram::person_rooms::{FIRST_ROOM, PersonRooms};
 use bmo_telegram::reader::{AsOwner, OwnerSent, ReaderClient, ReaderFetch, ReaderRoom};
-use bmo_telegram::seam::{Presence, Seam, Standing, seam_router};
+use bmo_telegram::seam::{Presence, Seam, Standing};
 use bmo_telegram::seen::Seen;
 use bmo_telegram::wire::Wire;
 use serde_json::{Value, json};
@@ -23,8 +27,13 @@ use support::{KeptReceiver, OWNER};
 const TOKEN: &str = "seam-token";
 // The one room of the receiver's the bot is in.
 const BOT_ROOM: i64 = -1001;
-// A one-to-one of the owner's account the bot is not in, added, so the receiver reads it.
-const ADDED_PERSON: i64 = 77;
+// The account every request here comes from, the number it speaks under, and another account.
+const ACCOUNT: i64 = 31;
+const OTHER: i64 = 32;
+// The provider's own bot.
+const BOT: i64 = 7_000_000_001;
+// A person the account has a one-to-one with.
+const PERSON: i64 = 77;
 
 // The bot account, in `BOT_ROOM` alone.
 struct InBotRoom;
@@ -62,15 +71,6 @@ fn fake_reader(asked: Arc<Mutex<Vec<Value>>>) -> Router {
   Router::new()
     .route("/health", get(|| async { Json(json!({ "connected": true, "reason": null })) }))
     .route(
-      "/reader/avatars",
-      get(|| async {
-        Json(json!({ "avatars": [
-          { "kind": "person", "id": 55, "takenAt": 1_700_000_000_000_i64 },
-          { "kind": "room", "id": -1001, "takenAt": 1_700_000_001_000_i64 }
-        ] }))
-      }),
-    )
-    .route(
       "/reader/dialogs",
       get(|| async {
         Json(json!({ "rooms": [{ "chatId": -1001, "title": "Board" }, { "chatId": 55, "title": null }] }))
@@ -89,11 +89,11 @@ fn fake_reader(asked: Arc<Mutex<Vec<Value>>>) -> Router {
     .route(
       "/reader/file",
       post(|| async {
-        Json(json!({ "outcome": "no-reader", "reason": "the owner's account is not connected" }))
+        Json(json!({ "outcome": "not-connected", "reason": "the account is not connected" }))
       }),
     )
     .route(
-      "/owner/say",
+      "/account/say",
       post(move |Json(body): Json<Value>| async move {
         let refused = body["text"] == "unreachable";
 
@@ -107,7 +107,7 @@ fn fake_reader(asked: Arc<Mutex<Vec<Value>>>) -> Router {
       }),
     )
     .route(
-      "/owner/album",
+      "/account/album",
       post(move |Json(body): Json<Value>| async move {
         album(body);
         Json(json!({ "ids": [901, null], "texts": ["a caption"] }))
@@ -156,7 +156,7 @@ async fn the_reader_is_asked_for_its_health_its_fetches_its_pictures_and_the_own
   );
   assert_eq!(
     reader.file(5, 7, 1).await,
-    ReaderFetch::NoReader("the owner's account is not connected".to_owned())
+    ReaderFetch::NoReader("the account is not connected".to_owned())
   );
   let part = |plain: &str, markup: Option<&str>| Part {
     plain: plain.to_owned(),
@@ -195,21 +195,6 @@ async fn the_reader_is_asked_for_its_health_its_fetches_its_pictures_and_the_own
     asked[2]["files"][0],
     json!({ "name": "a.pdf", "mime": "application/pdf", "bytes": "AQI=" })
   );
-  assert_eq!(
-    reader.avatars().await.unwrap(),
-    vec![
-      bmo_chat::ChatAvatar {
-        kind: bmo_chat::ChatAvatarKind::Person,
-        id: 55,
-        taken_at: 1_700_000_000_000
-      },
-      bmo_chat::ChatAvatar {
-        kind: bmo_chat::ChatAvatarKind::Room,
-        id: -1001,
-        taken_at: 1_700_000_001_000
-      },
-    ]
-  );
 }
 
 #[tokio::test]
@@ -245,39 +230,85 @@ async fn a_reader_whose_account_is_not_connected_lists_no_rooms() {
   assert_eq!(reader.dialogs().await, Err("the account's values are not set".to_owned()));
 }
 
+// The handlers over an in-memory receiver, the accounts the last list gave, and the stands of the residents' parts.
 struct Served {
-  port: u16,
+  seam: Seam,
   receiver: Arc<KeptReceiver>,
   standing: Arc<Standing>,
+  accounts: Arc<Accounts>,
+  rooms: Arc<PersonRooms>,
+  _pictures: tempfile::TempDir,
+}
+
+impl Served {
+  async fn post(&self, path: &str, body: &Value) -> (u16, Value) {
+    self.seam.answer(ACCOUNT, "POST", path, body).await
+  }
+
+  async fn post_as(&self, account: i64, path: &str, body: &Value) -> (u16, Value) {
+    self.seam.answer(account, "POST", path, body).await
+  }
+
+  async fn get(&self, path: &str) -> (u16, Value) {
+    self.seam.answer(ACCOUNT, "GET", path, &Value::Null).await
+  }
 }
 
 // An agent's name tag a send handed the avatar, as the receiver hands every send one.
 const NAME_TAG: &str = "\u{1F916} Agent A ";
 
-// The avatar having learnt the tag `NAME_TAG`.
-fn tagged_avatar() -> AvatarLines {
-  let avatar = AvatarLines::new(OWNER);
-
-  avatar.learn(NAME_TAG);
-  avatar
+// One room of an account's as the receiving side lists it.
+fn listed(id: i64, read: bool) -> ReceiverRoom {
+  ReceiverRoom {
+    id,
+    listened: true,
+    read,
+    oldest_message_id: Some(5),
+    oldest_sent_at: Some(1_700_000_000_000),
+  }
 }
 
-async fn seam_over(receiver: Arc<KeptReceiver>) -> Served {
+// The handlers for the account `ACCOUNT`, read on a node with the rooms given, speaking under the owner's number.
+async fn seam_over(receiver: Arc<KeptReceiver>, rooms: Vec<ReceiverRoom>) -> Served {
   let standing = Arc::new(Standing::default());
+  let own = Arc::new(OwnNumbers::of([OWNER]));
+  let accounts = Arc::new(Accounts::default());
+  let account = |id: i64, rooms: Vec<ReceiverRoom>| bmo_chat::ReceiverAccount {
+    account_id: id,
+    mode: bmo_chat::ChatAccountWay::Node,
+    handle: None,
+    node: Some("node-a".to_owned()),
+    rooms,
+  };
+
+  accounts.set_listed(vec![account(ACCOUNT, rooms), account(OTHER, Vec::new())]);
+  accounts.told_me(ACCOUNT, OWNER);
+
+  let avatar = AvatarLines::new(own);
+  let person_rooms = Arc::new(PersonRooms::default());
+  let pictures = tempfile::tempdir().unwrap();
+
+  avatar.learn(NAME_TAG);
+
   let seam = Seam {
-    token: TOKEN.to_owned(),
     receiver: receiver.clone(),
     seen: Arc::new(Seen::in_memory()),
     standing: standing.clone(),
     presence: Arc::new(InBotRoom),
-    avatar: tagged_avatar(),
+    avatar,
+    accounts: accounts.clone(),
+    person_rooms: person_rooms.clone(),
+    bots: [BOT].into(),
+    kept: Arc::new(KeptAvatars::in_folder(pictures.path().to_path_buf())),
   };
-  let port = serve(seam_router(Arc::new(seam))).await;
 
   Served {
-    port,
+    seam,
     receiver,
     standing,
+    accounts,
+    rooms: person_rooms,
+    _pictures: pictures,
   }
 }
 
@@ -292,18 +323,17 @@ fn message(origin: &str, room_id: i64, message_id: i64, sender: i64) -> Value {
       "text": "words", "replyToMessageId": null, "via": "telegram", "album": null,
       "mode": "human-reader",
       "context": { "roomTitle": "Room", "carriesFile": true },
-      "room": { "kind": "group", "identity": 7_000_000_001_i64, "privateTo": null },
+      "room": { "kind": "group", "identity": BOT, "privateTo": (room_id > 0).then_some(room_id) },
       "files": [], "gathering": true
     }
   })
 }
 
-/// A line the reader hands over in a room each account numbers apart crosses under the provider's own numbering,
-/// below every bot number, which no ledger record is needed to act on (docs/reader.md, 「Numbers」): the seam
-/// hands it on and writes nothing, and an unrecorded positive number of the room stays one the ledger cannot
-/// tell.
+/// A line of a basic group crosses under the provider's own numbering, below every bot number, which no ledger
+/// record is needed to act on (docs/reader.md, 「Numbers」); and the group is read through the first account that
+/// handed a line of it over alone, so another account's lines of it are passed over (docs/people.md, 「Numbers」).
 #[tokio::test]
-async fn a_line_the_reader_hands_over_crosses_under_the_provider_s_numbering_and_needs_no_ledger_record() {
+async fn a_basic_group_crosses_under_the_provider_s_numbering_through_the_first_account_alone() {
   let (receiver, _heard) = KeptReceiver::new();
   let lines = Lines::in_memory();
   let group = -4_242;
@@ -312,93 +342,81 @@ async fn a_line_the_reader_hands_over_crosses_under_the_provider_s_numbering_and
     "from": { "id": 55, "is_bot": false, "first_name": "Someone" }, "text": "hello" });
 
   lines.bots(&serde_json::from_value(read).unwrap());
-  assert_eq!(lines.line(group, 900), Line::Unknown);
 
-  let served = seam_over(receiver).await;
-  let seam = Wire::loopback(served.port, TOKEN);
-  // The reader's number for its account's 900th line of the room: offset below every bot number.
+  let served = seam_over(receiver, Vec::new()).await;
+  // The account's number for its 900th line of the room: offset below every bot number.
   let provider_number = -1_000_000_000_i64 + 900;
 
   assert_eq!(
-    seam
-      .post("/reader/inbound", &message("live", group, provider_number, 56))
-      .await
-      .unwrap()
-      .status,
+    served.post("/reader/inbound", &message("live", group, provider_number, 56)).await.0,
     200
   );
+  assert_eq!(
+    served
+      .post_as(OTHER, "/reader/inbound", &message("live", group, -999_999_000, 57))
+      .await,
+    (200, json!({}))
+  );
 
-  // The hand-over went on under the number it crossed with, and the ledger stands as it was: the provider's
-  // numbering turns back by its own arithmetic, and an unrecorded positive number names no line.
   let handed = served.receiver.handed.lock().unwrap().clone();
 
-  assert!(
-    matches!(&handed[0], (route, body) if route == "message" && body["messageId"] == provider_number)
+  assert_eq!(handed.len(), 1, "the other account's line of the group is passed over");
+  assert_eq!(
+    (handed[0].1["messageId"].clone(), handed[0].1["accountId"].clone()),
+    (json!(provider_number), json!(ACCOUNT))
   );
   assert_eq!(lines.line(group, provider_number), Line::Owners);
   assert_eq!(lines.line(group, 900), Line::Unknown);
+  assert_eq!(served.accounts.basic_reader(group), Some(ACCOUNT));
 }
 
-/// A video the reader gathered crosses whole: a hand-over far past a web server's usual two megabytes, as a
-/// twelve-second phone video is, reaches the receiver rather than being refused for its size.
+/// A video a resident gathered crosses whole: a hand-over far past a web server's usual two megabytes, as a
+/// twelve-second phone video is, reaches the receiver.
 #[tokio::test]
-async fn a_gathered_video_of_many_megabytes_crosses_the_seam_whole() {
+async fn a_gathered_video_of_many_megabytes_crosses_whole() {
   let (receiver, _heard) = KeptReceiver::new();
+  let served = seam_over(receiver, Vec::new()).await;
 
-  *receiver.rooms.lock().unwrap() = vec![ReceiverRoom {
-    id: -1001,
-    listened: true,
-    read: false,
-    oldest_message_id: Some(5),
-    oldest_sent_at: Some(1_700_000_000_000),
-  }];
-
-  let served = seam_over(receiver).await;
-  let seam = Wire::loopback(served.port, TOKEN);
-
-  assert_eq!(seam.post("/reader/inbound", &message("live", -1001, 7, 55)).await.unwrap().status, 200);
+  assert_eq!(served.post("/reader/inbound", &message("live", BOT_ROOM, 7, 55)).await.0, 200);
 
   // Twelve million bytes, as base64.
   let bytes = "A".repeat(16_000_000);
   let gathered = json!({
-    "kind": "gathered", "roomId": -1001, "messageId": 7,
+    "kind": "gathered", "roomId": BOT_ROOM, "messageId": 7,
     "patch": { "files": [{ "id": "f1", "name": "IMG_0001.MOV", "mime": "video/quicktime", "bytes": bytes, "kind": "video" }] }
   });
 
-  assert_eq!(seam.post("/reader/inbound", &gathered).await.unwrap().status, 200);
-
-  let handed = served.receiver.handed.lock().unwrap().clone();
-
+  assert_eq!(served.post("/reader/inbound", &gathered).await.0, 200);
   assert_eq!(
-    handed.iter().map(|(route, _)| route.as_str()).collect::<Vec<_>>(),
+    served
+      .receiver
+      .handed
+      .lock()
+      .unwrap()
+      .iter()
+      .map(|(route, _)| route.clone())
+      .collect::<Vec<_>>(),
     ["message", "gathered"]
   );
 }
 
+/// What a resident hands over goes on to the receiver under its account, its room and sender seen, and the rooms
+/// and pictures it asks of are its account's: the rooms listed for it, as it numbers them, and the pictures it took
+/// kept and word of them carried.
 #[tokio::test]
-async fn what_the_reader_hands_over_goes_on_to_the_receiver_and_its_room_and_sender_are_seen() {
+async fn what_a_resident_hands_over_goes_on_under_its_account_and_its_rooms_are_its_own() {
   let (receiver, _heard) = KeptReceiver::new();
+  let served = seam_over(receiver, vec![listed(BOT_ROOM, false)]).await;
 
-  *receiver.rooms.lock().unwrap() = vec![ReceiverRoom {
-    id: -1001,
-    listened: true,
-    read: false,
-    oldest_message_id: Some(5),
-    oldest_sent_at: Some(1_700_000_000_000),
-  }];
-
-  let served = seam_over(receiver).await;
-  let seam = Wire::loopback(served.port, TOKEN);
-
-  assert_eq!(seam.post("/reader/inbound", &message("live", -1001, 7, 55)).await.unwrap().status, 200);
-  assert_eq!(seam.post("/reader/inbound", &message("live", -1002, 7, 56)).await.unwrap().status, 200);
+  assert_eq!(served.post("/reader/inbound", &message("live", BOT_ROOM, 7, 55)).await.0, 200);
+  assert_eq!(served.post("/reader/inbound", &message("live", -1002, 7, 56)).await.0, 200);
 
   let gathered = json!({
-    "kind": "gathered", "roomId": -1001, "messageId": 7,
+    "kind": "gathered", "roomId": BOT_ROOM, "messageId": 7,
     "patch": { "files": [], "gatherFailure": "The file could not be kept." }
   });
 
-  assert_eq!(seam.post("/reader/inbound", &gathered).await.unwrap().status, 200);
+  assert_eq!(served.post("/reader/inbound", &gathered).await.0, 200);
 
   let handed = served.receiver.handed.lock().unwrap().clone();
 
@@ -406,44 +424,99 @@ async fn what_the_reader_hands_over_goes_on_to_the_receiver_and_its_room_and_sen
     handed.iter().map(|(route, _)| route.as_str()).collect::<Vec<_>>(),
     ["message", "message", "gathered"]
   );
-  assert_eq!(handed[0].1["gathering"], true);
-  // A room the bot is in keeps the bot's number as its identity; one it is not in carries none.
-  assert_eq!(handed[0].1["room"]["identity"], 7_000_000_001_i64);
+  assert_eq!(handed[0].1["accountId"], ACCOUNT);
+  // A room the bot is in keeps the bot's number as its identity; one it is not in, unread, carries none.
+  assert_eq!(handed[0].1["room"]["identity"], BOT);
   assert_eq!(handed[1].1["room"], json!({ "kind": "group" }));
   assert_eq!(handed[2].1["gatherFailure"], "The file could not be kept.");
   assert_eq!(
-    seam.get("/reader/seen").await.unwrap().body,
-    json!({ "rooms": [-1002, -1001], "people": [55, 56] })
+    served.get("/reader/seen").await.1,
+    json!({ "rooms": [-1002, BOT_ROOM], "people": [55, 56] })
   );
 
-  let history = seam.post("/reader/inbound", &message("history", -1003, 8, 55)).await.unwrap();
+  assert_eq!(
+    served.post("/reader/inbound", &message("history", -1003, 8, 55)).await,
+    (200, json!({ "kept": true }))
+  );
+  assert_eq!(
+    served.get("/reader/rooms").await.1,
+    json!({ "rooms": [{ "chatId": BOT_ROOM, "oldestMessageId": 5, "oldestSentAt": 1_700_000_000_000_i64 }] })
+  );
 
-  assert_eq!((history.status, history.body), (200, json!({ "kept": true })));
-  assert_eq!(
-    seam.post("/reader/listened", &json!({ "chatId": -9 })).await.unwrap().body,
-    json!({ "listened": false, "people": false, "tells": false })
-  );
-  assert_eq!(
-    seam.post("/reader/listened", &json!({ "chatId": -1001 })).await.unwrap().body,
-    json!({ "listened": true, "people": false, "tells": true })
-  );
-  assert_eq!(seam.get("/reader/rooms").await.unwrap().body["rooms"][0]["oldestMessageId"], 5);
-  assert_eq!(
-    seam
-      .post("/reader/avatars", &json!({ "rooms": [-1001], "people": [] }))
-      .await
-      .unwrap()
-      .status,
-    200
-  );
+  let pictures = json!({
+    "pictures": [{ "kind": "room", "id": BOT_ROOM, "takenAt": 1_700_000_000_000_i64, "bytes": "AQID" }],
+    "gone": [{ "kind": "person", "id": 55 }]
+  });
+
+  assert_eq!(served.post("/reader/avatars", &pictures).await, (200, json!({})));
   assert_eq!(served.standing.history(), None);
   assert_eq!(served.standing.avatars(), None);
-  assert_eq!(served.receiver.avatar_changes.lock().unwrap().clone()[0].room_ids, vec![-1001]);
+
+  let change = served.receiver.avatar_changes.lock().unwrap()[0].clone();
+
+  assert_eq!((change.room_ids, change.person_ids), (vec![BOT_ROOM], vec![55]));
+  assert_eq!(
+    served.seam.kept.listed(),
+    [bmo_chat::ChatAvatar {
+      kind: bmo_chat::ChatAvatarKind::Room,
+      id: BOT_ROOM,
+      taken_at: 1_700_000_000_000
+    }]
+  );
+  assert_eq!(
+    std::fs::read(served.seam.kept.path(bmo_chat::ChatAvatarKind::Room, BOT_ROOM)).unwrap(),
+    [1, 2, 3]
+  );
 }
 
-// A line of the owner's account the reader hands over, with the words typed and the room's identity and person as
-// the reader names them.
-fn owner_line(room_id: i64, message_id: i64, words: &str) -> Value {
+/// A one-to-one of the account's crosses into its band room, every account's own (docs/people.md, 「Numbers」):
+/// read-only, naming its person and no identity, until the receiving side reads it through the account, then the
+/// account's own number as its identity and no person; the chat with the provider's bot is the bot's alone.
+#[tokio::test]
+async fn a_one_to_one_crosses_into_its_band_room_and_the_chat_with_the_bot_is_the_bot_s() {
+  let (receiver, _heard) = KeptReceiver::new();
+  let served = seam_over(receiver, Vec::new()).await;
+
+  assert_eq!(served.post("/reader/inbound", &message("live", PERSON, 3, PERSON)).await.0, 200);
+  assert_eq!(served.post("/reader/inbound", &message("live", BOT, 4, BOT)).await, (200, json!({})));
+
+  let room = served.rooms.held(ACCOUNT, PERSON).expect("the one-to-one is given its band room");
+
+  assert_eq!(room, FIRST_ROOM);
+  assert_eq!(
+    served.post_as(OTHER, "/reader/inbound", &message("live", PERSON, 3, PERSON)).await.0,
+    200
+  );
+  assert_ne!(
+    served.rooms.held(OTHER, PERSON),
+    Some(room),
+    "another account's one-to-one is a room of its own"
+  );
+
+  // The receiving side reads it once it was added through the account.
+  served.accounts.set_listed(vec![bmo_chat::ReceiverAccount {
+    account_id: ACCOUNT,
+    mode: bmo_chat::ChatAccountWay::Node,
+    handle: None,
+    node: Some("node-a".to_owned()),
+    rooms: vec![listed(room, true)],
+  }]);
+  assert_eq!(served.post("/reader/inbound", &message("live", PERSON, 5, PERSON)).await.0, 200);
+
+  let handed = served.receiver.handed.lock().unwrap().clone();
+
+  assert_eq!(handed.len(), 3);
+  assert_eq!(
+    (handed[0].1["roomId"].clone(), handed[0].1["room"].clone()),
+    (json!(room), json!({ "kind": "group", "privateTo": PERSON }))
+  );
+  assert_eq!(handed[2].1["room"], json!({ "kind": "group", "identity": OWNER }));
+  assert_eq!(served.get("/reader/rooms").await.1["rooms"][0]["chatId"], PERSON);
+  assert_eq!(served.get("/reader/seen").await.1["rooms"], json!([PERSON]));
+}
+
+// A line of the account's own a resident hands over, with the words typed.
+fn own_line(room_id: i64, message_id: i64, words: &str) -> Value {
   json!({
     "kind": "message",
     "roomId": room_id,
@@ -454,112 +527,88 @@ fn owner_line(room_id: i64, message_id: i64, words: &str) -> Value {
       "text": words, "replyToMessageId": null, "via": "telegram", "album": null,
       "mode": "human-reader",
       "context": { "spokenText": words },
-      "room": { "kind": "group", "identity": 7_000_000_001_i64, "privateTo": (room_id > 0).then_some(room_id) },
+      "room": { "kind": "group", "identity": BOT, "privateTo": (room_id > 0).then_some(room_id) },
       "files": []
     }
   })
 }
 
-/// A line the avatar sent, read back through the reader in a room the bot is in or one the receiver reads, goes on
-/// as the agent's own under the room's identity with the prefix taken off, a read room naming no person; an
-/// unprefixed line is the owner's, and so is a prefixed one in a room the bot is not in that the receiver does not
-/// read, where no avatar send goes (docs/telegram.md, 「The rooms」, 「The avatar」).
+/// A line the avatar sent, read back in a room the bot is in or one the receiving side reads through the account,
+/// goes on as the agent's own under the room's identity; an unprefixed line is the person's, and so is a prefixed
+/// one in a room with no identity, where no avatar send goes (docs/telegram.md, 「The avatar」).
 #[tokio::test]
-async fn a_line_the_avatar_sent_read_back_through_the_reader_goes_on_as_the_agent_s_own() {
+async fn a_line_the_avatar_sent_read_back_through_an_account_goes_on_as_the_agent_s_own() {
   let (receiver, _heard) = KeptReceiver::new();
-
-  *receiver.rooms.lock().unwrap() = vec![ReceiverRoom {
-    id: ADDED_PERSON,
-    listened: true,
-    read: true,
-    oldest_message_id: None,
-    oldest_sent_at: None,
-  }];
-
-  let served = seam_over(receiver).await;
-  let seam = Wire::loopback(served.port, TOKEN);
+  let served = seam_over(receiver, vec![listed(-1004, true)]).await;
   let prefix = NAME_TAG;
-  let lines = [
-    owner_line(BOT_ROOM, 1, &format!("{prefix}on my way")),
-    owner_line(BOT_ROOM, 2, "typed by hand"),
-    owner_line(-1002, 3, &format!("{prefix}typed by hand")),
-    owner_line(ADDED_PERSON, 4, &format!("{prefix}on my way")),
-  ];
+  let tagged = format!("{prefix}on my way");
+  let typed = format!("{prefix}typed by hand");
 
-  for line in &lines {
-    assert_eq!(seam.post("/reader/inbound", line).await.unwrap().status, 200);
+  for line in [
+    own_line(BOT_ROOM, 1, &tagged),
+    own_line(BOT_ROOM, 2, "typed by hand"),
+    own_line(-1002, 3, &typed),
+    own_line(-1004, 4, &tagged),
+  ] {
+    assert_eq!(served.post("/reader/inbound", &line).await.0, 200);
   }
 
   let handed = served.receiver.handed.lock().unwrap().clone();
-  let said: Vec<(Value, Value, Value, Value)> = handed
+  let said: Vec<(Value, Value)> = handed
     .iter()
-    .map(|(_, body)| {
-      (
-        body["senderId"].clone(),
-        body["text"].clone(),
-        body["context"]["spokenText"].clone(),
-        body["mode"].clone(),
-      )
-    })
+    .map(|(_, body)| (body["senderId"].clone(), body["mode"].clone()))
     .collect();
-  let typed = format!("{prefix}typed by hand");
-  // The agent's line is handed over with its tag on, for the receiving side to read the agent off and take off.
-  let tagged = format!("{prefix}on my way");
 
   assert_eq!(
     said,
     [
-      (json!(7_000_000_001_i64), json!(tagged), json!(tagged), json!("human-avatar")),
-      (json!(OWNER), json!("typed by hand"), json!("typed by hand"), json!("human-reader")),
-      (json!(OWNER), json!(typed), json!(typed), json!("human-reader")),
-      (json!(7_000_000_001_i64), json!(tagged), json!(tagged), json!("human-avatar")),
+      (json!(BOT), json!("human-avatar")),
+      (json!(OWNER), json!("human-reader")),
+      (json!(OWNER), json!("human-reader")),
+      (json!(OWNER), json!("human-avatar")),
     ]
   );
-  // A room the receiver reads keeps the agent's identity and names no person; one it does not read keeps none.
+  assert_eq!(
+    handed[3].1["text"],
+    json!(tagged),
+    "the tag stays on for the receiving side to read the agent off"
+  );
   assert_eq!(handed[2].1["room"], json!({ "kind": "group" }));
-  assert_eq!(handed[3].1["room"], json!({ "kind": "group", "identity": 7_000_000_001_i64 }));
+  assert_eq!(handed[3].1["room"], json!({ "kind": "group", "identity": OWNER }));
 }
 
-/// A person's words are the reader's to hand over only in a room the bot is not in whose `read` the receiving
-/// side answers true; being listened to is no such request (docs/telegram.md, 「The rooms」). Their typing and
-/// presence are the reader's to tell in a listened room the bot is in as well (「Typing and presence」).
+/// A person's words are the account's to hand over in its one-to-ones, and in another room the bot is not in only
+/// where the account's rooms list it with `read` true; their typing and presence are told in a listened room the
+/// bot is in as well (docs/boundary-api.md, 「The requests the resident queues」).
 #[tokio::test]
-async fn a_person_s_words_are_handed_over_only_where_the_receiver_asked_for_a_room_the_bot_is_not_in() {
+async fn a_person_s_words_are_handed_over_in_one_to_ones_and_rooms_the_account_is_asked_to_read() {
   let (receiver, _heard) = KeptReceiver::new();
-  let held = |id, read| ReceiverRoom {
-    id,
-    listened: true,
-    read,
-    oldest_message_id: None,
-    oldest_sent_at: None,
-  };
-
-  *receiver.rooms.lock().unwrap() = vec![held(BOT_ROOM, true), held(-1004, true), held(-1005, false)];
-
-  let served = seam_over(receiver).await;
-  let seam = Wire::loopback(served.port, TOKEN);
-  let people = async |chat_id: i64| {
-    let answer = seam.post("/reader/listened", &json!({ "chatId": chat_id })).await.unwrap().body;
+  let served =
+    seam_over(receiver, vec![listed(BOT_ROOM, true), listed(-1004, true), listed(-1005, false)]).await;
+  let reading = async |chat_id: i64| {
+    let (_, answer) = served.post("/reader/listened", &json!({ "chatId": chat_id })).await;
     (answer["listened"].clone(), answer["people"].clone(), answer["tells"].clone())
   };
 
+  assert_eq!(reading(BOT_ROOM).await, (json!(true), json!(false), json!(true)), "the bot's own room");
+  assert_eq!(reading(-1004).await, (json!(true), json!(true), json!(true)), "a room asked to be read");
   assert_eq!(
-    people(BOT_ROOM).await,
-    (json!(true), json!(false), json!(true)),
-    "the bot's own room is read by the bot, and its people's typing told"
-  );
-  assert_eq!(
-    people(-1004).await,
-    (json!(true), json!(true), json!(true)),
-    "a room the receiver asked to be read"
-  );
-  assert_eq!(
-    people(-1005).await,
+    reading(-1005).await,
     (json!(true), json!(false), json!(false)),
-    "a room listened to but not asked for"
+    "listed, not asked to be read"
   );
   assert_eq!(
-    people(-1006).await,
+    reading(PERSON).await,
+    (json!(true), json!(true), json!(true)),
+    "a one-to-one of the account's"
+  );
+  assert_eq!(
+    reading(BOT).await,
+    (json!(false), json!(false), json!(false)),
+    "the chat with the provider's bot"
+  );
+  assert_eq!(
+    reading(-1006).await,
     (json!(false), json!(false), json!(false)),
     "a room the receiver holds nothing of"
   );
@@ -570,62 +619,56 @@ async fn where_the_receiver_does_not_answer_each_need_falls_back_as_the_boundary
   let (receiver, _heard) = KeptReceiver::new();
 
   *receiver.room_failure.lock().unwrap() = Some("the receiver failed".to_owned());
-  *receiver.rooms_failure.lock().unwrap() = Some("the receiver failed".to_owned());
   *receiver.avatars_failure.lock().unwrap() = Some("the receiver failed".to_owned());
   *receiver.hand_over_failure.lock().unwrap() = Some("the receiver failed".to_owned());
 
-  let served = seam_over(receiver.clone()).await;
-  let seam = Wire::loopback(served.port, TOKEN);
+  let served = seam_over(receiver, Vec::new()).await;
 
   assert_eq!(
-    seam.post("/reader/listened", &json!({ "chatId": -9 })).await.unwrap().body,
+    served.post("/reader/listened", &json!({ "chatId": -9 })).await.1,
     json!({ "listened": true, "people": false, "tells": false })
   );
+  assert_eq!(served.post("/reader/inbound", &message("history", BOT_ROOM, 7, 55)).await.0, 502);
 
-  let rooms = seam.get("/reader/rooms").await.unwrap();
+  let pictures = json!({ "pictures": [{ "kind": "person", "id": 2, "takenAt": 1, "bytes": "AQID" }] });
 
-  assert_eq!((rooms.status, rooms.body["code"].clone()), (503, json!("not-ready")));
+  assert_eq!(served.post("/reader/avatars", &pictures).await.0, 200);
+  assert!(served.standing.avatars().is_some());
+
+  // Before a whole list of accounts was read, no rooms are named and the history walk stands down.
+  let unlisted = Arc::new(Accounts::default());
+  let seam = Seam {
+    accounts: unlisted,
+    ..served.seam
+  };
+  let (status, body) = seam.answer(ACCOUNT, "GET", "/reader/rooms", &Value::Null).await;
+
+  assert_eq!((status, body["code"].clone()), (503, json!("not-ready")));
   assert!(
-    served
+    seam
       .standing
       .history()
       .is_some_and(|why| why.starts_with("the history walk stands down"))
   );
-  assert_eq!(
-    seam.post("/reader/inbound", &message("history", -1001, 7, 55)).await.unwrap().status,
-    500
-  );
-  assert_eq!(
-    seam
-      .post("/reader/avatars", &json!({ "rooms": [1], "people": [2] }))
-      .await
-      .unwrap()
-      .status,
-    200
-  );
-  assert!(served.standing.avatars().is_some());
 }
 
 #[tokio::test]
-async fn the_seam_takes_its_own_token_alone_and_refuses_a_body_it_cannot_read() {
+async fn a_body_or_a_route_the_handlers_cannot_read_is_refused() {
   let (receiver, _heard) = KeptReceiver::new();
-  let served = seam_over(receiver.clone()).await;
-  let stranger = Wire::loopback(served.port, "other");
-  let seam = Wire::loopback(served.port, TOKEN);
+  let served = seam_over(receiver.clone(), Vec::new()).await;
 
-  assert_eq!(stranger.get("/reader/seen").await.unwrap().status, 401);
-  assert_eq!(seam.post("/reader/inbound", &json!({ "kind": "shout" })).await.unwrap().status, 400);
+  assert_eq!(served.post("/reader/inbound", &json!({ "kind": "shout" })).await.0, 400);
+  assert_eq!(served.post("/reader/typing", &json!({ "roomId": 1 })).await.0, 400);
+  assert_eq!(served.get("/reader/nothing").await.0, 404);
   assert!(receiver.handed.lock().unwrap().is_empty());
 }
 
-/// What the reader sees happen to a message afterwards goes on as the protocol's reaction change and deletion,
-/// a message named by its number or by its stamp (docs/boundary-api.md, 「The service's routes, called by the
-/// reader」).
+/// What a resident sees happen to a message afterwards goes on as the protocol's reaction change and deletion, a
+/// one-to-one's in its band room (docs/boundary-api.md, 「The requests the resident queues」).
 #[tokio::test]
-async fn a_reaction_and_a_deletion_the_reader_sees_go_on_to_the_receiver() {
+async fn a_reaction_and_a_deletion_a_resident_sees_go_on_to_the_receiver() {
   let (receiver, _heard) = KeptReceiver::new();
-  let served = seam_over(receiver.clone()).await;
-  let seam = Wire::loopback(served.port, TOKEN);
+  let served = seam_over(receiver.clone(), Vec::new()).await;
   let reacted = json!({
     "roomId": -5_000_000_001_i64,
     "stamp": { "senderId": 55, "sentAt": 1_700_000_000_000_i64 },
@@ -633,13 +676,12 @@ async fn a_reaction_and_a_deletion_the_reader_sees_go_on_to_the_receiver() {
     "whole": true
   });
 
-  assert_eq!(seam.post("/reader/reactions", &reacted).await.unwrap().status, 200);
+  assert_eq!(served.post("/reader/reactions", &reacted).await.0, 200);
   assert_eq!(
-    seam
-      .post("/reader/deleted", &json!({ "roomId": -1_001_234_567_890_i64, "messageIds": [7, 8] }))
+    served
+      .post("/reader/deleted", &json!({ "roomId": PERSON, "messageIds": [7, 8] }))
       .await
-      .unwrap()
-      .status,
+      .0,
     200
   );
 
@@ -651,17 +693,18 @@ async fn a_reaction_and_a_deletion_the_reader_sees_go_on_to_the_receiver() {
     Some((55, 1_700_000_000_000))
   );
   assert_eq!(change.reactions[0].emojis, ["\u{1F44D}"]);
-  assert_eq!(receiver.deletions.lock().unwrap()[0].message_ids, [7, 8]);
+
+  let deletion = receiver.deletions.lock().unwrap()[0].clone();
+
+  assert_eq!((deletion.room_id, deletion.message_ids), (FIRST_ROOM, vec![7, 8]));
 }
 
-/// Who is writing and who is reachable, as the reader hears them, go on as the protocol's typing mark, under the
-/// policy's life, and presence change (docs/boundary-api.md, 「The service's routes, called by the reader」).
+/// Who is writing and who is reachable, as a resident hears them, go on as the protocol's typing mark, under the
+/// policy's life, and presence change.
 #[tokio::test]
-async fn typing_and_presence_the_reader_hears_go_on_to_the_receiver() {
+async fn typing_and_presence_a_resident_hears_go_on_to_the_receiver() {
   let (receiver, _heard) = KeptReceiver::new();
-  let served = seam_over(receiver.clone()).await;
-  let seam = Wire::loopback(served.port, TOKEN);
-  let typing = json!({ "roomId": BOT_ROOM, "personId": 55, "on": true });
+  let served = seam_over(receiver.clone(), Vec::new()).await;
   let presence = json!({
     "people": [
       { "personId": 55, "state": "online", "lastSeenAt": null },
@@ -670,10 +713,14 @@ async fn typing_and_presence_the_reader_hears_go_on_to_the_receiver() {
     "whole": true
   });
 
-  assert_eq!(seam.post("/reader/typing", &typing).await.unwrap().status, 200);
-  assert_eq!(seam.post("/reader/presence", &presence).await.unwrap().status, 200);
-  assert_eq!(seam.post("/reader/typing", &json!({ "roomId": 1 })).await.unwrap().status, 400);
-
+  assert_eq!(
+    served
+      .post("/reader/typing", &json!({ "roomId": BOT_ROOM, "personId": 55, "on": true }))
+      .await
+      .0,
+    200
+  );
+  assert_eq!(served.post("/reader/presence", &presence).await.0, 200);
   assert_eq!(
     receiver.typing_marks.lock().unwrap().clone(),
     [TypingMark {
@@ -730,4 +777,68 @@ fn a_reaction_update_is_the_persons_reactions_now() {
   assert!(
     bmo_telegram::telegram::reaction_change(&json!({ "chat": { "id": 1 }, "message_id": 1 })).is_none()
   );
+}
+
+/// The files of a basic group's line follow its line: a patch from an account the group is not read through is
+/// passed over as that account's lines are.
+#[tokio::test]
+async fn a_gathered_patch_of_a_basic_group_goes_on_from_its_reading_account_alone() {
+  let (receiver, _heard) = KeptReceiver::new();
+  let served = seam_over(receiver, Vec::new()).await;
+  let group = -4_242;
+  let gathered = |message_id: i64| {
+    json!({
+      "kind": "gathered", "roomId": group, "messageId": message_id,
+      "patch": { "files": [], "gatherFailure": "The file could not be kept." }
+    })
+  };
+
+  assert_eq!(served.post("/reader/inbound", &message("live", group, -999_999_100, 56)).await.0, 200);
+  assert_eq!(
+    served.post_as(OTHER, "/reader/inbound", &gathered(-999_999_000)).await,
+    (200, json!({}))
+  );
+  assert_eq!(served.post("/reader/inbound", &gathered(-999_999_100)).await.0, 200);
+
+  let handed = served.receiver.handed.lock().unwrap().clone();
+
+  assert_eq!(
+    handed.iter().map(|(route, _)| route.as_str()).collect::<Vec<_>>(),
+    ["message", "gathered"]
+  );
+  assert_eq!(
+    served.receiver.held.lock().unwrap()[&(group, -999_999_100)].gather_failure.as_deref(),
+    Some("The file could not be kept.")
+  );
+}
+
+/// The bot's one-to-one with the account's person reaches the picture sweep under the account's own number, and the
+/// picture taken for it is kept as that room's; another person's one-to-one with the bot does not reach it.
+#[tokio::test]
+async fn the_bot_s_one_to_one_with_the_account_s_person_wears_the_bot_s_picture() {
+  let (receiver, _heard) = KeptReceiver::new();
+  let served = seam_over(receiver, Vec::new()).await;
+
+  served.seam.seen.message(OWNER, Some(OWNER));
+  served.seam.seen.message(PERSON, Some(PERSON));
+  served.seam.seen.message(BOT_ROOM, Some(55));
+
+  assert_eq!(served.get("/reader/seen").await.1["rooms"], json!([BOT_ROOM, OWNER]));
+
+  let pictures = json!({
+    "pictures": [{ "kind": "room", "id": OWNER, "takenAt": 1_700_000_000_000_i64, "bytes": "AQID" }],
+    "gone": []
+  });
+
+  assert_eq!(served.post("/reader/avatars", &pictures).await, (200, json!({})));
+  assert_eq!(served.rooms.held(ACCOUNT, OWNER), None, "no band room is made for it");
+  assert_eq!(
+    served.seam.kept.listed(),
+    [bmo_chat::ChatAvatar {
+      kind: bmo_chat::ChatAvatarKind::Room,
+      id: OWNER,
+      taken_at: 1_700_000_000_000
+    }]
+  );
+  assert_eq!(served.receiver.avatar_changes.lock().unwrap()[0].room_ids, [OWNER]);
 }

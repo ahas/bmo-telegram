@@ -1,7 +1,9 @@
 //! The Telegram chat provider, `bmo-telegram` (docs/boundary-api.md): the bot account's connection to the Bot
 //! API, the provider's declaration, the send verbs and the `telegram-html` dialect, served as bmo-chat's provider
-//! routes. The owner's account is the reader's, in `reader/`, reached over the seam on the loopback.
+//! routes. Every person's own account is read on their node by the person's program built from `reader/`, reached
+//! through the node service's runs (docs/people.md).
 
+pub mod accounts;
 pub mod acts;
 pub mod albums;
 pub mod avatar;
@@ -13,12 +15,12 @@ pub mod echoes;
 pub mod file_ids;
 pub mod files;
 pub mod gather;
+pub mod kept_avatars;
 pub mod kinds;
 pub mod lines;
 pub mod members;
 pub mod owner;
 pub mod people;
-pub mod person_calls;
 pub mod person_rooms;
 pub mod pictures;
 pub mod policy;

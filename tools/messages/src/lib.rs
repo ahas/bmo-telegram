@@ -51,7 +51,7 @@ pub fn refusal(said: &str) -> Value {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Input {
-  /// The chat: its number, or the name or handle the owner's account shows it by.
+  /// The chat: its number, or the name the account that read it shows it by.
   pub chat: String,
   /// How many messages at most, newest first.
   #[serde(default)]

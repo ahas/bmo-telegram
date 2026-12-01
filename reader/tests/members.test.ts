@@ -2,18 +2,17 @@ import { afterAll, describe, expect, test } from "bun:test";
 
 import { accountMembers } from "../src/members";
 import { ChatUnresolved } from "../src/messages";
-import { readerHandler } from "../src/routes";
-import { BOT_ID, OWNER_ID, ROOM_ID } from "./support";
+import { BOT_ID, OWNER_ID, ROOM_ID, noHistory, servedRoutes } from "./support";
 
 import type { TelegramClient } from "telegram";
 import type { MemberEntry } from "../src/members";
 import type { OwnerAccount } from "../src/owner";
 
-// A chat's members as the owner's account lists them: the account itself under the owner's number, a deleted
+// A chat's members as the account lists them: the account itself under the owner's number, a deleted
 // account left out, each person once, and the route that answers them while the account is connected.
 
 const token = "seam-token";
-const peers = { ownerId: OWNER_ID, botId: BOT_ID };
+const peers = { me: OWNER_ID, botId: BOT_ID };
 
 function entry(id: number, names: Partial<MemberEntry> = {}): MemberEntry {
   return { id, firstName: null, lastName: null, username: null, self: false, deleted: false, ...names };
@@ -58,7 +57,7 @@ describe("GET /reader/members", () => {
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch: readerHandler({
+    fetch: servedRoutes({
       token,
       peers,
       owner,
@@ -66,7 +65,7 @@ describe("GET /reader/members", () => {
       rooms: async () => [],
       contacts: async () => [],
       start: async () => ({ outcome: "refused", reason: "never asked" }),
-      avatars: () => [],
+      history: noHistory,
       messages: async () => [],
       members: async (_client, chatId) => {
         if (chatId !== ROOM_ID) throw new ChatUnresolved(chatId, new Error("no entity"));

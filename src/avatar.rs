@@ -1,12 +1,14 @@
 //! The avatar prefix (docs/telegram.md, 「The avatar」): what the agent's words begin with in the owner's
 //! account, the one thing telling them from the owner's own, put before every line the avatar sends and read
-//! off every line of the owner's account that comes back with it.
+//! off every line of a person's account that comes back with it.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use bmo_chat::{ChatVoice, HandedMessage};
+
+use crate::accounts::OwnNumbers;
 
 /// The prefix as words are read against it: a platform may trim the space after it, so the mark ends at its last
 /// character that is not a space.
@@ -33,24 +35,30 @@ pub fn without_prefix<'a>(prefix: &str, words: &'a str) -> &'a str {
   rest.strip_prefix(' ').unwrap_or(rest)
 }
 
-/// The avatar as the provider's reading knows it: the owner's number its lines come from, and the prefixes the
-/// sends handed it.
+/// The avatar as the provider's reading knows it: the numbers of the accounts its lines come from, and the prefixes
+/// the sends handed it.
 #[derive(Debug, Clone)]
 pub struct AvatarLines {
-  owner_id: i64,
+  own: Arc<OwnNumbers>,
   // Every prefix a send has handed it, each an agent's name tag, as their marks, and the file they are kept in.
   known: Arc<Mutex<BTreeSet<String>>>,
   kept_in: Option<PathBuf>,
 }
 
 impl AvatarLines {
-  /// The avatar of the owner `owner_id`, knowing no prefix yet.
-  pub fn new(owner_id: i64) -> Self {
+  /// The avatar speaking in the accounts whose numbers `own` holds, knowing no prefix yet.
+  pub fn new(own: Arc<OwnNumbers>) -> Self {
     Self {
-      owner_id,
+      own,
       known: Arc::default(),
       kept_in: None,
     }
+  }
+
+  /// The same avatar, its lines known by the accounts' numbers `own` holds.
+  pub fn speaking_under(mut self, own: Arc<OwnNumbers>) -> Self {
+    self.own = own;
+    self
   }
 
   /// The avatar keeping the prefixes it is handed in `file`, one a line, and reading those kept there before.
@@ -97,7 +105,7 @@ impl AvatarLines {
       .cloned()
   }
 
-  /// A message read back from the owner's account made the agent's own where it is a line the avatar sent: from
+  /// A message read back from a person's account made the agent's own where it is a line the avatar sent: from
   /// the owner's number, in a room with an identity of the provider's own, its words behind the prefix. Such a
   /// message goes under that identity in the avatar's mode, its words as they stand, so the receiving side reads
   /// the agent off the tag and takes it off. Whether it was.
@@ -107,7 +115,7 @@ impl AvatarLines {
     };
     let words = message.context.spoken_text.as_deref().unwrap_or(&message.text);
 
-    if message.sender_id != Some(self.owner_id) {
+    if !message.sender_id.is_some_and(|sender| self.own.holds(sender)) {
       return false;
     }
 

@@ -1,5 +1,5 @@
 //! The id each picture and file the bot account handed over crossed with (docs/telegram.md, 「Reading a
-//! room」), by its message, so the same file fetched again through the reader crosses under the same id. Kept
+//! room」), by its message, so the same file fetched again through the resident crosses under the same id. Kept
 //! in the provider's data folder, one record to a line added as each is handed over, so a restart forgets
 //! none of them; a later record of a message stands over an earlier one.
 

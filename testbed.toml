@@ -1,5 +1,5 @@
 # How the testbed tests, checks, builds and deploys this repository, in the testbed's declaration format.
-# The Cargo suite is the workspace's; the bun suite is the owner's reader in `reader/`.
+# The Cargo suite is the workspace's; the bun suite is the person's program's, in `reader/`.
 
 testbed = 0
 name = "telegram"
@@ -27,22 +27,21 @@ line = 'reqwest = { version = "0.13.5", features = ["json", "multipart", "query"
 # No Cargo static step is declared. The testbed's own Cargo workspace check formats and lints every member,
 # every target compiled, through its Cargo verb in the shared build directory wherever a change marks a crate,
 # and the change check compiles every crate a change marks; a change that marks none has no Rust to judge. The
-# reader's type check is declared because nothing else reaches it.
+# person's program's type check is declared because nothing else reaches it.
 
 [[check.step]]
-id = "reader-types"
+id = "person-program-types"
 command = "./node_modules/.bin/tsc --noEmit"
 dir = "reader"
 when = ["reader/**", "policy/**"]
 
 [build]
-# The service's binary and the hosted tool's executable; the reader is a bun package run from the release's
-# reader/, which the setup steps install, not a Cargo binary.
+# The service's binary and the hosted tool's executable; the person's program is compiled by bun, below.
 binaries = ["bmo-telegram", "messages-tool"]
 
 # The provider's deploy tree, and the data root it shares with the services that read its files. The env file
-# both processes read is linked into the release (docs/boundary-api.md, 「Configuration」); the service's unit
-# carries the bot mark and the reader's the restart mark.
+# the service reads is linked into the release (docs/boundary-api.md, 「Configuration」); the service's unit
+# carries the bot mark, and the retired unit beside it the retire mark.
 [deploy]
 root = "~/.local/share/bmo-telegram"
 link = "deploy"
@@ -99,24 +98,15 @@ brain="$HOME/.local/share/bmo-brain/deploy/bin/bmo-brain"
 "$brain" holder withdraw telegram
 '''
 
-# The reader's packages, laid on the building machine from the lock and copied into the release, where its unit
-# runs it.
-[[build.step]]
-id = "reader-packages"
-dir = "reader"
-command = "bun install --frozen-lockfile --production && release=\"$(git rev-parse --show-toplevel)/../deploy-releases/$(git rev-parse HEAD | cut -c1-12)/reader\" && mkdir -p \"$release\" && rm -rf \"$release/node_modules\" && cp -r node_modules \"$release/\""
-
-# The person's program (docs/people.md, 「The program on the node」), compiled on the building machine from the reader's
-# packages into one executable for each system a node runs, kept in the release's person/, which the service lays on
-# a person's node.
+# The person's program (docs/people.md, 「The program on the node」), compiled on the building machine from `reader/`
+# and its packages, laid from the lock, into one executable for each system a node runs, kept in the release's
+# person/, which the service lays on a person's node.
 [[build.step]]
 id = "person-programs"
 dir = "reader"
-command = "release=\"$(git rev-parse --show-toplevel)/../deploy-releases/$(git rev-parse HEAD | cut -c1-12)/person\" && mkdir -p \"$release\" && bun build --compile --target=bun-windows-x64 src/person/main.ts --outfile \"$release/bmo-telegram-person-windows-x64.exe\" && bun build --compile --target=bun-linux-x64 src/person/main.ts --outfile \"$release/bmo-telegram-person-linux-x64\""
+command = "bun install --frozen-lockfile && release=\"$(git rev-parse --show-toplevel)/../deploy-releases/$(git rev-parse HEAD | cut -c1-12)/person\" && mkdir -p \"$release\" && bun build --compile --target=bun-windows-x64 src/person/main.ts --outfile \"$release/bmo-telegram-person-windows-x64.exe\" && bun build --compile --target=bun-linux-x64 src/person/main.ts --outfile \"$release/bmo-telegram-person-linux-x64\""
 
-# The release a person's machine runs, packed as an artifact (bmo-testbed's docs/artifacts.md): the binaries, the
-# reader with its packages, the placed tool and the brain holder, with Bun to run the reader.
+# The release a machine runs, packed as an artifact (bmo-testbed's docs/artifacts.md): the binaries, the person's
+# programs, the placed tool and the brain holder.
 [artifact]
-keep = ["reader", "person"]
-drop = ["reader/tests"]
-runtimes = ["bun"]
+keep = ["person"]

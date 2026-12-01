@@ -1,6 +1,6 @@
-//! The service as one router (docs/boundary-api.md, 「Routes served」): bmo-chat's provider routes, the seam's
-//! routes the reader calls, and this repository's own `/status`, all under the service's token. The binary and
-//! the service's tests stand on this one assembly.
+//! The service as one router (docs/boundary-api.md, 「Routes served」): bmo-chat's provider routes and this
+//! repository's own `/status`, `/history` and `/messages`, all under the service's token. The binary and the
+//! service's tests stand on this one assembly.
 
 use std::sync::Arc;
 
@@ -9,14 +9,13 @@ use axum::extract::{Query, Request, State};
 use axum::http::header::AUTHORIZATION;
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Json, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use bmo_chat::{ChatHealth, ChatProvider, ErrorCode, WireError, provider_router};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::task::JoinHandle;
 
 use crate::provider::{ReadAnswer, TelegramProvider};
-use crate::seam::{Seam, seam_router};
+use crate::seam::Standing;
 
 /// Why a route that takes the token was asked without it.
 const WRONG_TOKEN: &str = "the token is missing or wrong";
@@ -25,23 +24,23 @@ const WRONG_TOKEN: &str = "the token is missing or wrong";
 const DEFAULT_MAX: usize = 50;
 const LARGEST_MAX: usize = 200;
 
-/// What the service's own routes stand on: the provider and the seam.
+/// What the service's own routes stand on: the provider, where the residents' parts stand, and the token.
 pub struct Served {
   provider: Arc<TelegramProvider>,
-  seam: Arc<Seam>,
+  standing: Arc<Standing>,
+  token: String,
 }
 
-/// The service's routes over `provider` and the seam.
-pub fn service(provider: Arc<TelegramProvider>, seam: Arc<Seam>) -> Router {
+/// The service's routes over `provider`, where the residents' parts stand in `standing`, under `token`.
+pub fn service(provider: Arc<TelegramProvider>, standing: Arc<Standing>, token: &str) -> Router {
   let own = Arc::new(Served {
     provider: provider.clone(),
-    seam: seam.clone(),
+    standing,
+    token: token.to_owned(),
   });
   let protocol: Arc<dyn ChatProvider> = provider;
 
-  provider_router(protocol, seam.token.as_str())
-    .merge(seam_router(seam))
-    .merge(own_routes(own))
+  provider_router(protocol, token).merge(own_routes(own))
 }
 
 /// The repository's own routes, under the service's token like every other route of it.
@@ -49,19 +48,9 @@ fn own_routes(served: Arc<Served>) -> Router {
   Router::new()
     .route("/status", get(status))
     .route("/messages", get(messages))
+    .route("/history", post(history))
     .layer(from_fn_with_state(served.clone(), authorized))
     .with_state(served)
-}
-
-/// The reader asked for its health on a beat, so the declaration and `/status` answer with what the owner's
-/// account stands on now.
-pub fn keep_reader_current(provider: Arc<TelegramProvider>, every: std::time::Duration) -> JoinHandle<()> {
-  tokio::spawn(async move {
-    loop {
-      provider.refresh_reader().await;
-      tokio::time::sleep(every).await;
-    }
-  })
 }
 
 fn failure(code: ErrorCode, error: impl Into<String>) -> Response {
@@ -69,7 +58,7 @@ fn failure(code: ErrorCode, error: impl Into<String>) -> Response {
 }
 
 async fn authorized(State(served): State<Arc<Served>>, request: Request, next: Next) -> Response {
-  let expected = format!("Bearer {}", served.seam.token);
+  let expected = format!("Bearer {}", served.token);
   let given = request.headers().get(AUTHORIZATION).and_then(|value| value.to_str().ok());
 
   if given == Some(expected.as_str()) {
@@ -96,9 +85,9 @@ struct MessagesQuery {
   since: Option<i64>,
 }
 
-/// One chat's recent messages on the owner's word, read through the reader without a room standing for it and
-/// nothing sent into the chat; or, where the chat is named by a person or a handle, the chats and contacts that
-/// name could mean, so the owner picks.
+/// One chat's recent messages on the owner's word, read through an account that read the room, without a room
+/// standing for it and nothing sent into the chat; or, where the chat is named by its title, the rooms that name
+/// could mean, so the owner picks.
 async fn messages(State(served): State<Arc<Served>>, Query(asked): Query<MessagesQuery>) -> Response {
   let chat = asked.chat.trim();
 
@@ -123,19 +112,57 @@ async fn messages(State(served): State<Arc<Served>>, Query(asked): Query<Message
   }
 }
 
-/// What stands of each part: the bot account, the reader, the history walk and the word of changed profile
-/// pictures. The reader is asked again before the parts are written down.
+/// What stands of each part: the bot account, the people's accounts, the history walk and the word of changed
+/// profile pictures.
 async fn status(State(served): State<Arc<Served>>) -> Response {
-  let reader = served.provider.refresh_reader().await;
+  let (every, why) = served.provider.accounts().every_standing();
   let ChatHealth { ready, reason, .. } = served.provider.health();
-  let history = served.seam.standing.history();
-  let avatars = served.seam.standing.avatars();
+  let history = served.standing.history();
+  let avatars = served.standing.avatars();
 
   Json(json!({
     "bot": standing(ready, reason),
-    "reader": standing(reader.connected, reader.reason),
+    "accounts": standing(every, why),
     "history": standing(history.is_none(), history),
     "avatars": standing(avatars.is_none(), avatars),
   }))
   .into_response()
+}
+
+/// What a walk of a room's history by hand is asked for: the account, the room, and how far, or how many days of
+/// its recent past to fill.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HistoryAsked {
+  account_id: i64,
+  room_id: i64,
+  max: Option<u64>,
+  days: Option<f64>,
+}
+
+/// One room's history walked by hand through an account's resident, or its recent past filled
+/// (docs/boundary-api.md, 「This repository's own routes」).
+async fn history(State(served): State<Arc<Served>>, body: axum::body::Bytes) -> Response {
+  let asked: HistoryAsked = match serde_json::from_slice(&body) {
+    Ok(asked) => asked,
+    Err(why) => return failure(ErrorCode::BadRequest, why.to_string()),
+  };
+
+  if asked.days.is_some_and(|days| days <= 0.0 || !days.is_finite()) {
+    return failure(ErrorCode::BadRequest, "days must be a number above zero".to_owned());
+  }
+
+  match served.provider.history(asked.account_id, asked.room_id, asked.max, asked.days).await {
+    Ok(()) => Json(json!({ "started": true })).into_response(),
+    Err((status, reason)) => {
+      let code = match status {
+        404 => ErrorCode::NotFound,
+        409 => ErrorCode::Conflict,
+        503 => ErrorCode::NotReady,
+        _ => ErrorCode::Failed,
+      };
+
+      failure(code, reason)
+    }
+  }
 }

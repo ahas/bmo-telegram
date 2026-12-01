@@ -1,4 +1,4 @@
-// The owner's account's contacts and a conversation started with them (docs/reader.md, 「Contacts and starting a
+// The account's contacts and a conversation started with them (docs/reader.md, 「Contacts and starting a
 // conversation」): the contact list, each with the one-to-one the account has with it, read again at most every
 // thirty seconds; a one-to-one started by naming a contact, and a group made with contacts under a title.
 
@@ -41,9 +41,10 @@ export type StartOutcome =
 // How long a contact list read off the account answers before it is read again.
 const freshForMs = 30_000;
 
-// The number the service gives the one-to-one with a user: the chat with the bot is the owner's one-to-one.
+// The number the one-to-one with a user is listed under: the chat with the provider's bot under the account's own
+// number, as the service numbers the bot's one-to-one with the person.
 function roomOf(id: number, peers: Peers): number {
-  return id === peers.botId ? peers.ownerId : id;
+  return id === peers.botId ? peers.me : id;
 }
 
 /** The name the account shows for a user: their first and last name, else their handle, else their number. */

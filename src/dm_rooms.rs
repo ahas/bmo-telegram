@@ -89,6 +89,13 @@ impl DmRooms {
     room
   }
 
+  /// The room of a person's one-to-one with a supervisor's bot where one was given, none where it was not.
+  pub fn held(&self, supervisor: &str, person: i64) -> Option<i64> {
+    let kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+
+    kept.by_chat.get(&(supervisor.to_owned(), person)).copied()
+  }
+
   /// The one-to-one a room stands for, none where it is no supervisor's one-to-one.
   pub fn of_room(&self, room: i64) -> Option<DmRoom> {
     self.kept.lock().unwrap_or_else(PoisonError::into_inner).by_room.get(&room).cloned()

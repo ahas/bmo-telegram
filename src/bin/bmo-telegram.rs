@@ -1,6 +1,7 @@
-//! The service's binary (docs/boundary-api.md): `serve` answers the provider's routes and reads the bot
-//! account's rooms until the unit tells it to stop, and `health` ends 0 only where the served service answers
-//! ready, which a deployment waits on. Both read the environment the deployment's env file supplies.
+//! The service's binary (docs/boundary-api.md): `serve` answers the provider's routes, reads the bot account's
+//! rooms and the people's accounts until the unit tells it to stop; `health` ends 0 only where the served service
+//! answers ready, which a deployment waits on; and `history` asks the served service to walk a room's history by
+//! hand through an account. Each reads the environment the deployment's env file supplies.
 
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -8,14 +9,15 @@ use std::sync::Arc;
 use clap::{Parser, Subcommand};
 
 use bmo_chat::{ChatProvider, ChatReceiver, ChatReceiverLink};
+use bmo_telegram::accounts::{Accounts, OwnNumbers};
 use bmo_telegram::config::Config;
 use bmo_telegram::file_ids::FileIds;
+use bmo_telegram::kept_avatars::KeptAvatars;
 use bmo_telegram::lines::Lines;
 use bmo_telegram::people::People;
 use bmo_telegram::person_rooms::PersonRooms;
 use bmo_telegram::provider::TelegramProvider;
-use bmo_telegram::reader::ReaderClient;
-use bmo_telegram::routes::{keep_reader_current, service};
+use bmo_telegram::routes::service;
 use bmo_telegram::seam::{Seam, Standing};
 use bmo_telegram::seen::Seen;
 use bmo_telegram::send::Sending;
@@ -33,7 +35,7 @@ fn release() -> Option<std::path::PathBuf> {
 #[command(
   name = "bmo-telegram",
   version,
-  about = "The Telegram chat provider: the bot account, its sends and the owner's reader behind it."
+  about = "The Telegram chat provider: the bot account, its sends and the people's accounts read on their nodes."
 )]
 struct Cli {
   #[command(subcommand)]
@@ -46,6 +48,21 @@ enum Command {
   Serve,
   /// Whether the served service answers ready: exit code 0 where it does, 1 where it does not.
   Health,
+  /// One room's history walked by hand through an account's resident, or its recent past filled.
+  History {
+    /// The account whose resident walks it.
+    #[arg(long)]
+    account: i64,
+    /// The room, as the provider numbers it.
+    #[arg(long)]
+    room: i64,
+    /// How many messages at most.
+    #[arg(long, conflicts_with = "days")]
+    max: Option<u64>,
+    /// How many days of the room's recent past to fill, in place of the walk.
+    #[arg(long)]
+    days: Option<f64>,
+  },
 }
 
 // The stop the served routes answer to: the signal the unit sends, either of them once.
@@ -66,15 +83,19 @@ async fn stopped() {
   }
 }
 
-/// The service stood up from the environment: the provider reading its rooms, the seam the reader calls and
-/// the routes served on the loopback, until a stop takes the reading down and ends the process.
+/// The service stood up from the environment: the provider reading its rooms, the people's accounts read on their
+/// nodes and the routes served on the loopback, until a stop takes the reading down and ends the process.
 async fn serve() -> Result<(), String> {
   let config = Config::from_environment();
   let missing = config.missing();
 
   if !missing.is_empty() {
     for name in missing {
-      eprintln!("telegram: {name} is not set");
+      if name.contains(' ') {
+        eprintln!("telegram: {name}");
+      } else {
+        eprintln!("telegram: {name} is not set");
+      }
     }
 
     return Err("the configuration is incomplete".to_owned());
@@ -86,17 +107,23 @@ async fn serve() -> Result<(), String> {
 
   let seen = Arc::new(Seen::kept_in(config.data.join("seen.json")));
   let standing = Arc::new(Standing::default());
-  let reader = ReaderClient::new(Wire::loopback(config.reader_port, config.token.as_str()));
+  let own = Arc::new(OwnNumbers::default());
+  let accounts = Arc::new(Accounts::new(
+    Arc::new(People::from_environment(release())),
+    own.clone(),
+    Some(config.data.join("accounts.json")),
+  ));
   let telegram = Arc::new(
     Telegram::new(
       &config.bot_token,
       &config.api,
       config.owner_id,
-      Some(reader.clone()),
+      Some(accounts.clone()),
       seen.clone(),
       Arc::new(FileIds::kept_in(config.data.join("file-ids.jsonl"))),
       config.data.join("spool"),
     )
+    .with_own(own)
     .with_avatar_kept_in(config.data.join("avatar-prefixes.txt"))
     .with_lines(Arc::new(Lines::kept_in(config.data.join("lines.jsonl")))),
   );
@@ -106,20 +133,19 @@ async fn serve() -> Result<(), String> {
     picture_root: config.picture_root,
     sticker_set: config.sticker_set,
   };
+  let person_rooms = Arc::new(PersonRooms::kept_in(config.data.join("person-rooms.jsonl")));
+  let kept = Arc::new(KeptAvatars::in_folder(config.data.join("avatars")));
   let provider = Arc::new(
     TelegramProvider::new(
       telegram,
       sending,
-      Some(reader),
       seen.clone(),
       standing.clone(),
-      config.data.join("avatars"),
+      accounts.clone(),
+      kept.clone(),
     )
     .with_supervisor_bots(&config.api, &config.supervisor_bots, &config.data)
-    .with_people(
-      Arc::new(People::from_environment(release())),
-      Arc::new(PersonRooms::kept_in(config.data.join("person-rooms.jsonl"))),
-    ),
+    .with_person_rooms(person_rooms.clone()),
   );
   // The link reads the provider's declaration at each typing mark and presence change, and drops one whose
   // capability the provider does not declare now.
@@ -127,32 +153,35 @@ async fn serve() -> Result<(), String> {
     .declared_by(&provider);
   let receiver: Arc<dyn ChatReceiver> = Arc::new(link);
   let seam = Arc::new(Seam {
-    token: config.token,
     receiver: receiver.clone(),
     seen,
-    standing,
+    standing: standing.clone(),
     presence: seam_presence,
     avatar,
+    accounts: accounts.clone(),
+    person_rooms,
+    bots: provider.bot_numbers(),
+    kept,
   });
+
+  accounts.dispatch_to(seam);
 
   provider.start(receiver).await.map_err(|why| why.to_string())?;
 
   let listener = tokio::net::TcpListener::bind(("127.0.0.1", config.port))
     .await
     .map_err(|why| why.to_string())?;
-  let app = service(provider.clone(), seam);
+  let app = service(provider.clone(), standing, &config.token);
   let on = config.port;
 
   println!("telegram: serving on 127.0.0.1:{on}");
 
-  let refreshing = keep_reader_current(provider.clone(), std::time::Duration::from_secs(5));
   let served = axum::serve(listener, app)
     .with_graceful_shutdown(stopped())
     .await
     .map_err(|why| why.to_string());
 
   provider.stop().await;
-  refreshing.abort();
 
   served
 }
@@ -179,6 +208,25 @@ async fn health() -> Result<(), String> {
   }
 }
 
+/// A room's history walked by hand through an account: the served service asked, and what it answered said.
+async fn history(account: i64, room: i64, max: Option<u64>, days: Option<f64>) -> Result<(), String> {
+  let config = Config::from_environment();
+
+  if config.token.is_empty() {
+    return Err("BMO_TELEGRAM_TOKEN is not set".to_owned());
+  }
+
+  let body = serde_json::json!({ "accountId": account, "roomId": room, "max": max, "days": days });
+  let answer = Wire::loopback(config.port, config.token).post("/history", &body).await?;
+
+  if answer.ok() {
+    println!("account {account}'s resident began on room {room}; its log says how it ends");
+    Ok(())
+  } else {
+    Err(format!("the service answered {}: {}", answer.status, answer.reason()))
+  }
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
   let cli = Cli::parse();
@@ -186,6 +234,12 @@ async fn main() -> ExitCode {
   let ended = match cli.command {
     Command::Serve => serve().await.map(|()| 0),
     Command::Health => health().await.map(|()| 0),
+    Command::History {
+      account,
+      room,
+      max,
+      days,
+    } => history(account, room, max, days).await.map(|()| 0),
   };
 
   match ended {

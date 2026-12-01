@@ -2,7 +2,7 @@
   "additionalProperties": false,
   "properties": {
     "chat": {
-      "description": "The chat: its number, or the name or handle the owner's account shows it by.",
+      "description": "The chat: its number, or the name the account that read it shows it by.",
       "minLength": 1,
       "type": "string"
     },
