@@ -26,6 +26,9 @@ export interface RunInputs {
   apiHash: string;
   act: PersonAct;
   signIn: SignIn;
+  // Telegram's test servers, by the data centre named, in place of its own (docs/people.md, 「The program on the
+  // node」); null for Telegram's own.
+  testDc: { id: number; address: string } | null;
 }
 
 function decoded<T>(value: string | undefined, name: string): T {
@@ -49,6 +52,7 @@ export function inputsOf(env: Record<string, string | undefined>): RunInputs {
     apiHash: env.TG_API_HASH as string,
     act: decoded<PersonAct>(env.TG_ACT, "TG_ACT"),
     signIn: decoded<SignIn>(env.TG_SIGN_IN, "TG_SIGN_IN"),
+    testDc: (env.TG_TEST_DC ?? "") === "" ? null : decoded<{ id: number; address: string }>(env.TG_TEST_DC, "TG_TEST_DC"),
   };
 }
 
@@ -87,10 +91,15 @@ export async function run(inputs: RunInputs): Promise<object> {
   const sessionFile = join(inputs.folder, "session");
   const saved = existsSync(sessionFile) ? readFileSync(sessionFile, "utf8").trim() : "";
   const { Logger, LogLevel } = require("telegram/extensions/Logger") as typeof TelegramLogger;
-  const client = new (mtproto().TelegramClient)(new (mtprotoSessions().StringSession)(saved), inputs.apiId, inputs.apiHash, {
+  const session = new (mtprotoSessions().StringSession)(saved);
+
+  if (inputs.testDc !== null && saved === "") session.setDC(inputs.testDc.id, inputs.testDc.address, 443);
+
+  const client = new (mtproto().TelegramClient)(session, inputs.apiId, inputs.apiHash, {
     connectionRetries: 3,
     floodSleepThreshold: floodSleepSeconds,
     baseLogger: new Logger(LogLevel.NONE),
+    testServers: inputs.testDc !== null,
   });
 
   try {

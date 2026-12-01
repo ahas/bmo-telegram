@@ -356,3 +356,73 @@ async fn no_other_account_and_no_other_verb_goes_into_a_person_s_room() {
   // Only the listing ran on the node.
   assert_eq!(node.envs.lock().unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn a_send_or_start_that_cannot_run_is_refused_while_a_listing_fails() {
+  let seen = Arc::new(Seen::in_memory());
+  let telegram = Arc::new(Telegram::new(
+    "1:token",
+    "http://127.0.0.1:9",
+    1,
+    None,
+    seen.clone(),
+    Arc::new(FileIds::in_memory()),
+    PathBuf::from("spool"),
+  ));
+  let down = People::new(Err("the road is not configured".to_owned()), Node::answering(&[]));
+  let provider = TelegramProvider::new(
+    telegram,
+    Sending::default(),
+    None,
+    seen,
+    Arc::default(),
+    PathBuf::from("avatars"),
+  )
+  .with_people(Arc::new(down), Arc::default());
+
+  match provider.send(words(-77, ACCOUNT, Some(on("pc")))).await.unwrap() {
+    ChatSendResult::Refused(refusal) => assert!(detail(&refusal).contains("the road is not configured")),
+    ChatSendResult::Sent(sent) => panic!("{sent:?}"),
+  }
+
+  let started = ChatStartRequest {
+    account_id: Some(ACCOUNT),
+    messenger_account: Some(on("pc")),
+    ..ChatStartRequest::new(ChatStart::OneToOne { contact_id: 502 })
+  };
+
+  assert!(matches!(provider.start_chat(started).await.unwrap(), ChatStartResult::Refused(_)));
+  assert!(provider.contacts_through(Some(ACCOUNT), Some(&on("pc"))).await.is_err());
+}
+
+#[tokio::test]
+async fn a_group_a_person_started_is_kept_and_answered_as_one_chat_for_everyone() {
+  let node = Node::answering(&[
+    r#"{"ok":true,"started":{"chatId":-4242,"title":"Team"}}"#,
+    r#"{"ok":true,"sent":{"id":3,"text":"hello"}}"#,
+  ]);
+  let provider = provider(node.clone());
+  let started = ChatStartRequest {
+    account_id: Some(ACCOUNT),
+    messenger_account: Some(on("pc")),
+    ..ChatStartRequest::new(ChatStart::Group {
+      title: "Team".to_owned(),
+      contact_ids: vec![501],
+    })
+  };
+
+  match provider.start_chat(started).await.unwrap() {
+    ChatStartResult::Started(room) => assert_eq!((room.id, room.private_to), (-4242, None)),
+    other => panic!("{other:?}"),
+  }
+
+  let answered = provider.room(-4242).await.unwrap().expect("the group answers");
+
+  assert_eq!(answered.title.as_deref(), Some("Team"));
+
+  // Another person's account speaks there too, and a basic group answers no number of theirs.
+  match provider.send(words(-4242, ACCOUNT + 1, Some(on("pc")))).await.unwrap() {
+    ChatSendResult::Sent(sent) => assert_eq!(sent.message_id, None),
+    ChatSendResult::Refused(refusal) => panic!("{refusal:?}"),
+  }
+}

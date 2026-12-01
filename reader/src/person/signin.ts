@@ -46,8 +46,9 @@ export type NotSignedIn =
   | { code: "password-needed" }
   | { code: "password-wrong" };
 
-// How long a code asked for is waited on before a call asks for another.
-const codeLivesMs = 15 * 60_000;
+// How long a code asked for is waited on before a call asks Telegram for another: a day, so calls made for a person
+// who has not typed the code yet never send them code after code, which Telegram also answers with a flood wait.
+const codeLivesMs = 24 * 60 * 60_000;
 
 /** The name Telegram gave an error, such as `PHONE_CODE_INVALID`, or its message. */
 export function errorName(error: unknown): string {

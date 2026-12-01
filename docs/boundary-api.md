@@ -234,7 +234,7 @@ This provider's own:
 | `BMO_TELEGRAM_STICKER_SET` | service | the Telegram sticker set a `sticker` send picks from by its emoji; where unset, a sticker send naming an emoji is refused saying no set is configured |
 | `BMO_TELEGRAM_NODE_URL` | service | the node service's base address, where a person's calls run on their node (`docs/people.md`); the road to people's nodes stands down while it, `BMO_TELEGRAM_NODE_TOKEN_FILE`, `BMO_TELEGRAM_PEOPLE_SECRETS` or the application id and hash is unset, and a call for a person's account fails saying which |
 | `BMO_TELEGRAM_NODE_TOKEN_FILE` | service | the file holding the caller token the node service's configuration keeps for this provider, read for each call; the nodes a person's calls run on name this provider among their callers |
-| `BMO_TELEGRAM_PEOPLE_SECRETS` | service | the folder every person's own secret space stands in, the data root's `env/users`, where a person's `telegram-sign-in` is read for each call (`docs/people.md`, 「Signing a person in」) |
+| `BMO_TELEGRAM_PEOPLE_SECRETS` | service | the secret store's folder, the data root's `env/`, under which every person's own secret space stands as `users/<account>/`, where a person's `telegram-sign-in` is read for each call (`docs/people.md`, 「Signing a person in」) |
 | `BMO_TELEGRAM_PERSON_PROGRAMS` | service | the folder the person's program is kept in, one executable for each system; the release's `person/` where unset |
 
 ## Statements about siblings

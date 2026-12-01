@@ -22,6 +22,9 @@ pub struct PersonRoom {
   pub account: i64,
   pub chat: i64,
   pub title: Option<String>,
+  /// Whether it is a group a person started, kept under Telegram's own number for it.
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  pub group: bool,
 }
 
 #[derive(Default)]
@@ -46,7 +49,10 @@ impl PersonRooms {
     if let Ok(text) = std::fs::read_to_string(&file) {
       for line in text.lines() {
         if let Ok(room) = serde_json::from_str::<PersonRoom>(line) {
-          kept.by_chat.insert((room.account, room.chat), room.room);
+          if !room.group {
+            kept.by_chat.insert((room.account, room.chat), room.room);
+          }
+
           kept.by_room.insert(room.room, room);
         }
       }
@@ -83,23 +89,44 @@ impl PersonRooms {
       account,
       chat,
       title: title.map(str::to_owned),
+      group: false,
     };
 
-    if let Some(file) = &self.file {
-      let written = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(file)
-        .and_then(|mut opened| writeln!(opened, "{}", serde_json::to_string(&made).unwrap_or_default()));
-
-      if let Err(why) = written {
-        eprintln!("telegram: the room of account {account}'s one-to-one was not kept: {why}");
-      }
-    }
-
+    self.kept_line(&made);
     kept.by_chat.insert((account, chat), room);
     kept.by_room.insert(room, made);
     room
+  }
+
+  /// A group `account` started, kept under Telegram's own number for it, so the provider answers it afterwards.
+  pub fn keep_group(&self, account: i64, chat: i64, title: Option<&str>) {
+    let made = PersonRoom {
+      room: chat,
+      account,
+      chat,
+      title: title.map(str::to_owned),
+      group: true,
+    };
+
+    self.kept_line(&made);
+    self.kept.lock().unwrap_or_else(PoisonError::into_inner).by_room.insert(chat, made);
+  }
+
+  // A record written at the end of the file, where one is kept.
+  fn kept_line(&self, made: &PersonRoom) {
+    let Some(file) = &self.file else { return };
+    let written = std::fs::OpenOptions::new()
+      .create(true)
+      .append(true)
+      .open(file)
+      .and_then(|mut opened| writeln!(opened, "{}", serde_json::to_string(made).unwrap_or_default()));
+
+    if let Err(why) = written {
+      eprintln!(
+        "telegram: the room of account {}'s chat {} was not kept: {why}",
+        made.account, made.chat
+      );
+    }
   }
 
   /// The room of `account`'s one-to-one with `chat` where one was given, none where it was not.

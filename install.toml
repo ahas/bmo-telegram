@@ -32,6 +32,13 @@ number = 3223
 name = "telegram.route"
 file = "env/telegram-route.token"
 
+# The caller token this provider presents to the node service, where a person's calls run on their node
+# (docs/people.md); the node service's configuration keeps the same file under [callers.telegram], with
+# personal_nodes = true, so every personal node names this provider among its callers as it joins.
+[[token]]
+name = "telegram.node-caller"
+file = "env/telegram-node.token"
+
 [[input]]
 name = "telegram.bot"
 what = "The Telegram bot's token, which @BotFather gives when the bot is made with /newbot (or with /token for one that stands)."
@@ -59,6 +66,9 @@ BMO_TELEGRAM_RECEIVER_URL=http://127.0.0.1:{{port.receiver.server}}/chat
 BMO_TELEGRAM_RECEIVER_TOKEN={{token.receiver.service}}
 BMO_TELEGRAM_DATA={{data_root}}/telegram
 BMO_TELEGRAM_PICTURE_ROOT={{data_root}}
+BMO_TELEGRAM_NODE_URL=http://127.0.0.1:{{port.node.server}}
+BMO_TELEGRAM_NODE_TOKEN_FILE={{data_root}}/env/telegram-node.token
+BMO_TELEGRAM_PEOPLE_SECRETS={{data_root}}/env
 '''
 
 # The receiver's road to this provider: one entry of its configuration's `[roads]` table, which stands last in

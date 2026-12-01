@@ -88,15 +88,19 @@ export async function performed(account: PersonAccount, asked: PersonAct): Promi
   }
 }
 
-/** The connected client as the acts use it. Every chat and contact is read before a peer is named, so the
- * client knows each one it is asked to reach. */
+/** The connected client as the acts use it. A peer is named from what the session already knows; a user it does not
+ * know yet is found among the contacts, and a chat among the dialogs, only then. */
 export function clientAccount(client: TelegramClient): PersonAccount {
-  let known: Promise<void> | null = null;
-  const know = () =>
-    (known ??= (async () => {
-      await client.getDialogs({});
-      await contactUsers(client);
-    })());
+  const peerOf = async (chatId: number) => {
+    try {
+      return await client.getInputEntity(chatId);
+    } catch {
+      if (chatId > 0) await contactUsers(client);
+      else await client.getDialogs({});
+
+      return client.getInputEntity(chatId);
+    }
+  };
 
   return {
     contacts: async () =>
@@ -111,14 +115,12 @@ export function clientAccount(client: TelegramClient): PersonAccount {
     },
     makeGroup: (title, contactIds) => makeGroup(client, title, contactIds),
     holds: async (chatId, messageId) => {
-      await know();
-      const [line] = await client.getMessages(chatId, { ids: [messageId] });
+      const [line] = await client.getMessages(await peerOf(chatId), { ids: [messageId] });
 
       return line !== undefined && line.id === messageId;
     },
     say: async (chatId, message, html, silent, replyTo) => {
-      await know();
-      const sent = await client.sendMessage(chatId, { message, parseMode: html ? "html" : false, silent, replyTo: replyTo ?? undefined });
+      const sent = await client.sendMessage(await peerOf(chatId), { message, parseMode: html ? "html" : false, silent, replyTo: replyTo ?? undefined });
 
       return { id: sent.id ?? null, text: sent.message ?? "" };
     },

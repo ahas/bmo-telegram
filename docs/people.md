@@ -16,8 +16,10 @@ configuration it stands on are `docs/boundary-api.md`.
   `node`, so a person's messenger account names the node it connects from. A call that hands `own` instead is
   refused `platform`, saying that Telegram reads a person's account through their node, and nothing is tried.
 - **A node is never stood in for.** Every call runs on the node the messenger account names, never on another
-  node of the person's and never in the deployment's own account; a call that cannot run there is refused or
-  fails saying why.
+  node of the person's and never in the deployment's own account. A send or a start that cannot run there, for
+  whatever reason, the road not configured, the node service refusing or the node out of reach among them, is
+  refused `platform` saying why; a listing of contacts fails saying why (bmo-chat's `docs/contract.md`, "The account
+  a call is for").
 - **What a person's account does:** a send of words (`text`), in the person's own voice or the avatar's behind
   its prefix, with the reply it names where the room numbers its messages for that account alone; their contacts
   listed; a one-to-one with a contact started; a group with contacts made. Every other send verb is refused
@@ -45,7 +47,16 @@ configuration it stands on are `docs/boundary-api.md`.
   person's account signs in to it as to any Telegram app, so no person registers an app of their own and the
   provider declares no `registration`.
 - **A flood wait is not slept through.** Where Telegram asks a run to wait longer than five seconds, the run ends
-  saying how long, and the call fails saying so.
+  saying how long, and the call is refused with the policy's `flood`.
+- **A peer is named from what the session knows.** A send names its chat from the session's own knowledge, and
+  only where it does not know the peer yet reads the contacts, for a person, or the dialogs, for a chat; a listing
+  of contacts reads the dialogs once, to tell which contacts the account already has a chat with.
+- **A node's folder is the person's own as the node is.** The node service runs a call only on a node whose
+  owners hold the account. On a node several accounts own together, agency's 「Several accounts on one node」
+  says every owner's programs read every other's files there, the session among them; the person chose that node
+  for their account, and their own session is no login lent to them, so the call runs there all the same.
+- **Telegram's test servers** stand in for Telegram's own where a run is handed `TG_TEST_DC`, the data centre's
+  number and address as JSON, so the program can be tried with test accounts; the service never hands it.
 
 ## Signing a person in
 
@@ -53,12 +64,19 @@ configuration it stands on are `docs/boundary-api.md`.
   (bmo-chat's `docs/contract.md`): the secret `telegram-sign-in` in the person's own secret space, with the fields
   `phone`, their number with its country code, `code`, the login code, and `password`, the account's two-step
   password where it has one. The console asks them on the person's messenger account and keeps them there; the
-  service reads the secret for each call from `users/<account>/telegram-sign-in` under the folder
-  `BMO_TELEGRAM_PEOPLE_SECRETS` names, and hands it to the run, never writing, logging or answering a value.
+  service reads the secret for each call from `users/<account>/telegram-sign-in` under the secret store's folder
+  `BMO_TELEGRAM_PEOPLE_SECRETS` names, and hands it to the run, never writing, logging or answering a value. A
+  person who keeps none is handed none; a secret that stands but does not read stops the call saying so. The
+  console writes the secret a field at a time, so the code is typed alone once it comes (the web unit's
+  `docs/web.md`, 「Settings」, the messengers section).
 - **The first call with no session on the node asks Telegram for a code.** The run asks Telegram to send a login
   code to the phone number, keeps what the code is to be checked against in its folder, notes the code the secret
   holds then as spent, and the call is refused `platform` with the policy's `code_sent`: the person types the
   code Telegram sent into the code field of their messenger account, the one step a person does.
+- **A code is asked for once a day at most.** Telegram lets a number try to sign in only a few times a day before
+  it answers with a flood wait until the next, so calls made while the code is not typed yet answer `code_sent`
+  again without asking Telegram, and a new code is asked for only a day after the last, or once Telegram calls the
+  one typed expired, or the phone number changes.
 - **The next call signs in with the code,** and the two-step password where Telegram asks for one, keeps the
   session in the node's folder and does what it was called for. A code already tried, the one noted as spent, is
   not tried again; a code Telegram calls wrong is noted as spent and refused `code_wrong`; one Telegram calls
@@ -82,8 +100,13 @@ configuration it stands on are `docs/boundary-api.md`.
   `privateTo` the account's contact, read-only and `human-reader` alone, as any room of the deployment's account
   the bot is not in is. A send into it with a messenger account goes to the chat it records, and only for the
   account that holds it; any other send into it is refused `platform` with the policy's `read_only`.
+- **A group a person started is kept too,** under Telegram's own number for it and in the same file, so the room
+  answers afterwards as a read-only group where neither the bot nor the deployment's account knows it. It is one
+  chat for everyone in it: a send into it carrying a person's messenger account goes from that person's account,
+  and the bot's and the deployment's account's sends go as they go in any group.
 - **Message numbers:** a send into a person's one-to-one or a supergroup answers the number Telegram gave the
   message, which no other account's numbers meet there; a send into a basic group answers none, since there the
-  person's account numbers its messages apart from every other account in the group.
+  person's account numbers its messages apart from every other account in the group, and a reply named there is
+  refused with the policy's `unreachable`.
 - **A contact's room** is the person's one-to-one with it, given a room the first time it is listed where the
   person's account already has a chat with it, else null; a one-to-one started is given its room then.

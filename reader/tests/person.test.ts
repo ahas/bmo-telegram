@@ -68,11 +68,12 @@ describe("signing a person in", () => {
     expect(held.asked).toEqual(["code +100"]);
   });
 
-  test("a code not long answered is asked for again", async () => {
+  test("a code left untyped for a day is asked for again, and not before", async () => {
     const held = account();
 
     await signedIn(held.telegram, held.store, { phone: "+100" }, 0);
-    await signedIn(held.telegram, held.store, { phone: "+100" }, 16 * 60_000);
+    await signedIn(held.telegram, held.store, { phone: "+100" }, 23 * 60 * 60_000);
+    await signedIn(held.telegram, held.store, { phone: "+100" }, 25 * 60 * 60_000);
 
     expect(held.asked).toEqual(["code +100", "code +100"]);
   });

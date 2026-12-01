@@ -367,17 +367,24 @@ fn answer_of(stdout: &str) -> Option<Answer> {
 }
 
 /// The secret a person's account signs in with, as the program takes it: each line's field before its first `=`
-/// and its value verbatim after it; nothing where the person keeps none.
-pub fn sign_in_of(secrets: &std::path::Path, account: i64) -> BTreeMap<String, String> {
+/// and its value verbatim after it, from `users/<account>/` under the secret store's folder; nothing where the
+/// person keeps none, and why where it stands but does not read.
+pub fn sign_in_of(secrets: &std::path::Path, account: i64) -> Result<BTreeMap<String, String>, String> {
   let file = secrets.join("users").join(account.to_string()).join(&POLICY.people.sign_in_secret);
-  let text = std::fs::read_to_string(file).unwrap_or_default();
+  let text = match std::fs::read_to_string(&file) {
+    Ok(text) => text,
+    Err(why) if why.kind() == std::io::ErrorKind::NotFound => String::new(),
+    Err(why) => return Err(format!("the person's {} does not read: {why}", POLICY.people.sign_in_secret)),
+  };
 
-  text
-    .lines()
-    .filter_map(|line| line.split_once('='))
-    .filter(|(field, _)| POLICY.people.sign_in_fields.iter().any(|named| named == field.trim()))
-    .map(|(field, value)| (field.trim().to_owned(), value.to_owned()))
-    .collect()
+  Ok(
+    text
+      .lines()
+      .filter_map(|line| line.split_once('='))
+      .filter(|(field, _)| POLICY.people.sign_in_fields.iter().any(|named| named == field.trim()))
+      .map(|(field, value)| (field.trim().to_owned(), value.to_owned()))
+      .collect(),
+  )
 }
 
 /// The node a person's messenger account names, or the call refused: one that names their own sign-in instead, or
@@ -513,6 +520,7 @@ impl People {
     let lock = self.lock_of(account);
     let _held = lock.lock().await;
     let shell = self.shell_of(node, account).await.map_err(NotDone::Failed)?;
+    let sign_in = sign_in_of(&config.secrets, account).map_err(NotDone::Failed)?;
     let path = self.placed(config, node, account, &shell).await.map_err(NotDone::Failed)?;
     let folder = path.rsplit_once(['\\', '/']).map_or("", |(folder, _)| folder).to_owned();
     let run = if shell == "powershell" {
@@ -526,10 +534,7 @@ impl People {
       ("TG_API_ID".to_owned(), config.api_id.clone()),
       ("TG_API_HASH".to_owned(), config.api_hash.clone()),
       ("TG_ACT".to_owned(), serde_json::to_string(act).unwrap_or_default()),
-      (
-        "TG_SIGN_IN".to_owned(),
-        serde_json::to_string(&sign_in_of(&config.secrets, account)).unwrap_or_default(),
-      ),
+      ("TG_SIGN_IN".to_owned(), serde_json::to_string(&sign_in).unwrap_or_default()),
     ]);
     let ended = self
       .runs

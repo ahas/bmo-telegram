@@ -715,8 +715,11 @@ impl ChatProvider for TelegramProvider {
   }
 
   async fn room(&self, room_id: i64) -> Result<Option<ProviderRoom>, ChatFailure> {
-    // A person's own one-to-one is a room of theirs alone (docs/people.md, 「Numbers」).
-    if let Some(room) = self.person_room(room_id) {
+    // A person's own one-to-one is a room of theirs alone (docs/people.md, 「Numbers」); a group one started is
+    // answered as theirs only where nothing else here knows it.
+    let person_room = self.person_room(room_id);
+
+    if let Some(room) = person_room.clone().filter(|room| room.private_to.is_some()) {
       return Ok(Some(room));
     }
 
@@ -751,6 +754,10 @@ impl ChatProvider for TelegramProvider {
 
     if self.telegram.has_seen(room_id) {
       return Ok(Some(self.account_room(room_id, None).await));
+    }
+
+    if person_room.is_some() {
+      return Ok(person_room);
     }
 
     // A one-to-one with a contact stands before its first message, under the contact's number.
@@ -942,7 +949,7 @@ impl ChatProvider for TelegramProvider {
       return self.person_send(&request, messenger).await;
     }
 
-    if self.person_rooms.of_room(request.room_id).is_some() {
+    if self.person_rooms.of_room(request.room_id).is_some_and(|room| !room.group) {
       return Ok(refused(POLICY.read_only()));
     }
 

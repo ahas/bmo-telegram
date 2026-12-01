@@ -19,14 +19,12 @@ pub fn numbers_for_everyone(chat_id: i64) -> bool {
   chat_id.to_string().starts_with("-100")
 }
 
-// What a call refused or failed for comes to: a refusal is the answer, a failure fails the call.
-fn failed_or<T>(
-  not_done: NotDone,
-  refusal: impl FnOnce(bmo_chat::ChatRefusal) -> T,
-) -> Result<T, ChatFailure> {
+// What a send or a start that did not go comes to: refused `platform` with its reason, whatever stopped it
+// (bmo-chat's docs/contract.md, "The account a call is for").
+fn refusal_of(not_done: NotDone) -> bmo_chat::ChatRefusal {
   match not_done {
-    NotDone::Refused(why) => Ok(refusal(why)),
-    NotDone::Failed(why) => Err(format!("the person's Telegram account did not answer: {why}").into()),
+    NotDone::Refused(why) => why,
+    NotDone::Failed(why) => POLICY.refused(&format!("the person's Telegram account did not answer: {why}")),
   }
 }
 
@@ -48,10 +46,11 @@ impl TelegramProvider {
   /// other account's one-to-one is not theirs.
   pub fn person_target(&self, account: i64, room: i64) -> Target {
     if let Some(held) = self.person_rooms().of_room(room) {
-      return if held.account == account {
+      // A group is one chat for everyone in it; a one-to-one is its account's alone.
+      return if held.group || held.account == account {
         Target::Chat {
           chat: held.chat,
-          numbered: true,
+          numbered: !held.group || numbers_for_everyone(held.chat),
         }
       } else {
         Target::NotTheirs
@@ -69,7 +68,7 @@ impl TelegramProvider {
     }
   }
 
-  /// A person's one-to-one room as the protocol answers it: theirs, read-only, the contact its person.
+  /// A person's own one-to-one or group as the protocol answers it: read-only, a one-to-one's contact its person.
   pub fn person_room(&self, room: i64) -> Option<ProviderRoom> {
     let held = self.person_rooms().of_room(room)?;
 
@@ -78,7 +77,7 @@ impl TelegramProvider {
       owns: true,
       identity: None,
       kind: RoomKind::Group,
-      private_to: Some(held.chat),
+      private_to: (!held.group).then_some(held.chat),
       title: held.title,
       modes: Some(vec![ChatVoice::HumanReader]),
     })
@@ -141,19 +140,17 @@ impl TelegramProvider {
           self.person_room(room).ok_or("the person's room was not kept")?,
         ))
       }
-      Ok(Done::Started(started)) => Ok(ChatStartResult::Started(ProviderRoom {
-        id: started.chat_id,
-        owns: true,
-        identity: None,
-        kind: RoomKind::Group,
-        private_to: None,
-        title: started.title,
-        modes: Some(vec![ChatVoice::HumanReader]),
-      })),
+      Ok(Done::Started(started)) => {
+        self.person_rooms().keep_group(account, started.chat_id, started.title.as_deref());
+
+        Ok(ChatStartResult::Started(
+          self.person_room(started.chat_id).ok_or("the person's group was not kept")?,
+        ))
+      }
       Ok(Done::NoContact(contact_id)) => Ok(ChatStartResult::NoContact { contact_id }),
       Ok(Done::Refused(why)) => Ok(ChatStartResult::Refused(POLICY.refused(&why))),
       Ok(other) => Err(format!("the person's program answered a start with {other:?}").into()),
-      Err(not_done) => failed_or(not_done, ChatStartResult::Refused),
+      Err(not_done) => Ok(ChatStartResult::Refused(refusal_of(not_done))),
     }
   }
 
@@ -202,7 +199,7 @@ impl TelegramProvider {
           first.get_or_insert(went.id);
         }
         Ok(other) => return Err(format!("the person's program answered a send with {other:?}").into()),
-        Err(not_done) => return failed_or(not_done, refused),
+        Err(not_done) => return Ok(refused(refusal_of(not_done))),
       }
     }
 
