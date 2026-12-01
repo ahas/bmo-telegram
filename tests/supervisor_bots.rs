@@ -1,6 +1,6 @@
 //! A bot for each supervisor (docs/telegram.md, 「A bot for each supervisor」): the declaration says speakers where
-//! a supervisor has a bot of its own; a send naming that supervisor goes through its bot, one its bot cannot send and
-//! one naming a supervisor with no bot go in the owner's account and never through the service's own bot, and a
+//! a supervisor has a bot of its own; a send naming that supervisor goes through its bot alone, one its bot cannot
+//! send and one naming a supervisor with no bot are refused and never go through the service's own bot, and a
 //! speaker that names no supervisor is refused.
 
 use std::collections::BTreeMap;
@@ -45,16 +45,15 @@ async fn a_send_naming_a_supervisor_goes_through_its_own_bot_and_never_through_t
   let (status, _) = post_send(&base, words("kakia-chat")).await;
   assert_eq!(status, 201);
 
-  // A supervisor with no bot of its own goes in the owner's account, which stands on no reader here, so it is
-  // refused rather than said by the service's bot.
+  // A supervisor with no bot of its own here is refused, for the receiver to send in the owner's account.
   let (status, answer) = post_send(&base, words("agent-b")).await;
-  assert_ne!(status, 201, "{answer}");
+  assert_eq!((status, answer["code"].clone()), (403, json!("speaker-not-allowed")), "{answer}");
 
   assert_eq!(senders(&bot), ["bot222:own-bot".to_owned()]);
 }
 
 #[tokio::test]
-async fn a_supervisors_bot_turned_down_gives_way_to_the_owners_account_and_never_to_the_services_bot() {
+async fn a_supervisors_bot_turned_down_is_the_answer_and_never_the_services_bot() {
   let bot = BotSends::new();
   bot.answering(|asked| {
     (asked.bot == "bot222:own-bot")

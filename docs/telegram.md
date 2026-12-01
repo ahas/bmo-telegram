@@ -274,13 +274,12 @@ Who is writing in a room now and who is reachable now, told to the receiving sid
   its ends left out, is the token; so a token saved as a secret of its own is named rather than copied. Where it names any, the declaration's `speakers` is true, so the receiver names the
   supervisor a send speaks as.
 - **A send naming a supervisor goes out through that supervisor's bot** in the bot's voice, and its message is kept
-  in the ledger as the service's own bot's are, so its echo is known. Where that bot cannot send the words in the
-  room — it is not in it, or Telegram turns it down — and where the supervisor has no bot of its own, its words go
-  out in the owner's account in the avatar's voice, behind its name tag, and are refused where that voice does not
-  stand: the service's own bot is the default answerer's, and never speaks for another supervisor. An act in the
-  supervisor's own name, a typing mark, a reaction, a pin, an edit or a delete, is that bot's alone: its refusal is
-  the answer, and the service's bot never does it in its place, since a typing mark or a reaction there would show
-  the service's bot, and Telegram lets only the bot that sent a message edit or delete it.
+  in the ledger as the service's own bot's are, so its echo is known. Whatever it sends, words or an act in the
+  supervisor's own name, is that bot's alone: where the bot cannot — the supervisor has none here, it is not in the
+  room, or Telegram turns it down — the refusal is the answer, and nothing goes out in another account. The
+  service's own bot is the default answerer's and never speaks for another supervisor; the receiver sends refused
+  words again in the owner's account, in the avatar's voice behind the supervisor's name tag, and keeps that
+  voice.
 - **A speaker that names no supervisor is refused** `speaker-not-allowed`, as another account's words are, so the
   receiver sends them in the service's own voice with the speaker's name before them. A send in the owner's account
   names no speaker.

@@ -858,32 +858,29 @@ impl ChatProvider for TelegramProvider {
       return bot.send(dm.person, request.reply_to_message_id, &request.send).await;
     }
 
-    // A send naming a supervisor goes through its own bot; any other speaker is refused, so another account's words
-    // go in the service's voice with their name before them (docs/telegram.md, 「A bot for each supervisor」).
+    // A send naming a supervisor goes through its own bot alone; any other speaker is refused, so another account's
+    // words go in the service's voice with their name before them. Where that bot cannot send — none, not in the
+    // room, or turned down — the refusal is the answer and nothing goes out in another account: the receiver sends
+    // the words again in the owner's account and keeps the voice they went out in (docs/telegram.md, 「A bot for each
+    // supervisor」).
     let bot_voice = matches!(request.mode, None | Some(ChatVoice::BotAccount));
-    let mut request = request;
 
-    if let Some(speaker) = request.speaker.take() {
+    if let Some(speaker) = &request.speaker {
       if !bot_voice || speaker.contains(':') {
         return Ok(refused(ChatRefusal::SpeakerNotAllowed {
           label: self.label().to_owned(),
-          speaker,
+          speaker: speaker.clone(),
         }));
       }
 
-      // An act in the supervisor's own name — a typing mark, a reaction, a pin, an edit or a delete — is its bot's
-      // alone, so its refusal stands. Its words its bot cannot send, the bot not in the room, turned down or none
-      // at all, go in the owner's account behind its name tag, never through the service's own bot, which is
-      // another agent's (docs/telegram.md, 「A bot for each supervisor」).
-      if let Some(bot) = self.bots.get(&speaker) {
-        let said = bot.send(request.room_id, request.reply_to_message_id, &request.send).await;
+      let Some(bot) = self.bots.get(speaker) else {
+        return Ok(refused(ChatRefusal::SpeakerNotAllowed {
+          label: self.label().to_owned(),
+          speaker: speaker.clone(),
+        }));
+      };
 
-        if matches!(said, Ok(ChatSendResult::Sent(_))) || its_own_act(&request.send) {
-          return said;
-        }
-      }
-
-      request.mode = Some(ChatVoice::HumanAvatar);
+      return bot.send(request.room_id, request.reply_to_message_id, &request.send).await;
     }
 
     // A person's typing goes only in their own voice: one in the bot's voice for an account is that account's,
