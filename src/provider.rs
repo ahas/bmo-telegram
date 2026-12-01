@@ -463,17 +463,13 @@ impl TelegramProvider {
     }
   }
 
-  /// The prefix the avatar's words carry (docs/telegram.md, 「The avatar」): the send's own where it is not blank,
-  /// else the deployment's, else the policy's.
-  pub fn avatar_prefix<'a>(&'a self, request: &'a ChatSendRequest) -> &'a str {
-    match request.prefix.as_deref().filter(|prefix| !prefix.trim().is_empty()) {
-      // A prefix the send names is learnt, so the line is read back as the agent's whatever its tag says.
-      Some(prefix) => {
-        self.telegram.avatar().learn(prefix);
-        prefix
-      }
-      None => self.telegram.avatar().prefix(),
-    }
+  /// The prefix the avatar's words carry (docs/telegram.md, 「The avatar」): the send's own, none where it is
+  /// missing or blank. A prefix the send names is learnt, so the line is read back as the agent's.
+  pub fn avatar_prefix<'a>(&self, request: &'a ChatSendRequest) -> Option<&'a str> {
+    let prefix = request.prefix.as_deref().filter(|prefix| !prefix.trim().is_empty())?;
+
+    self.telegram.avatar().learn(prefix);
+    Some(prefix)
   }
 
   // A send in the owner's account, in `voice`, through the reader while it has the account connected; never by
@@ -492,7 +488,15 @@ impl TelegramProvider {
     };
     let echoes = self.telegram.echoes();
     let _going = echoes.going(request.room_id);
-    let prefix = (voice == ChatVoice::HumanAvatar).then(|| self.avatar_prefix(request));
+    // Only words carry the prefix: a send in the avatar's voice that puts words out and names none is refused.
+    let prefix = match voice {
+      ChatVoice::HumanAvatar => self.avatar_prefix(request),
+      _ => None,
+    };
+
+    if voice == ChatVoice::HumanAvatar && prefix.is_none() && carries_words(&request.send) {
+      return Ok(refused(POLICY.avatar_unprefixed()));
+    }
     let voice = OwnerVoice {
       speaker: &self.speaker,
       reader,
@@ -503,6 +507,19 @@ impl TelegramProvider {
 
     voice.send(request).await
   }
+}
+
+// Whether a send puts words or a file out, which in the avatar's voice go behind the prefix: every kind but the
+// typing mark and the acts on a message standing.
+fn carries_words(send: &ChatSend) -> bool {
+  !matches!(
+    send,
+    ChatSend::Typing { .. }
+      | ChatSend::Delete { .. }
+      | ChatSend::Reaction { .. }
+      | ChatSend::Pin { .. }
+      | ChatSend::Edit { .. }
+  )
 }
 
 #[async_trait]

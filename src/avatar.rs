@@ -8,8 +8,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use bmo_chat::{ChatVoice, HandedMessage};
 
-use crate::policy::POLICY;
-
 /// The prefix as words are read against it: a platform may trim the space after it, so the mark ends at its last
 /// character that is not a space.
 fn mark(prefix: &str) -> &str {
@@ -35,27 +33,21 @@ pub fn without_prefix<'a>(prefix: &str, words: &'a str) -> &'a str {
   rest.strip_prefix(' ').unwrap_or(rest)
 }
 
-/// The avatar as the provider's reading knows it: the owner's number its lines come from, and the prefix they
-/// carry, the deployment's where it names one and the policy's otherwise.
+/// The avatar as the provider's reading knows it: the owner's number its lines come from, and the prefixes the
+/// sends handed it.
 #[derive(Debug, Clone)]
 pub struct AvatarLines {
   owner_id: i64,
-  prefix: String,
   // Every prefix a send has handed it, each an agent's name tag, as their marks, and the file they are kept in.
   known: Arc<Mutex<BTreeSet<String>>>,
   kept_in: Option<PathBuf>,
 }
 
 impl AvatarLines {
-  /// The avatar of the owner `owner_id`, behind `configured` where it is not blank.
-  pub fn new(owner_id: i64, configured: Option<String>) -> Self {
-    let prefix = configured
-      .filter(|prefix| !prefix.trim().is_empty())
-      .unwrap_or_else(|| POLICY.avatar.prefix.clone());
-
+  /// The avatar of the owner `owner_id`, knowing no prefix yet.
+  pub fn new(owner_id: i64) -> Self {
     Self {
       owner_id,
-      prefix,
       known: Arc::default(),
       kept_in: None,
     }
@@ -94,27 +86,21 @@ impl AvatarLines {
     }
   }
 
-  /// The prefix a line's words begin with: the longest of those learnt, else the default's; none where none does.
+  /// The prefix a line's words begin with: the longest of those learnt; none where none does.
   pub fn prefix_of(&self, words: &str) -> Option<String> {
     let known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
 
     known
       .iter()
-      .chain(std::iter::once(&self.prefix))
       .filter(|prefix| is_avatar_text(prefix, words))
       .max_by_key(|prefix| mark(prefix).len())
       .cloned()
   }
 
-  /// The prefix the avatar's words carry where a send names none.
-  pub fn prefix(&self) -> &str {
-    &self.prefix
-  }
-
   /// A message read back from the owner's account made the agent's own where it is a line the avatar sent: from
   /// the owner's number, in a room with an identity of the provider's own, its words behind the prefix. Such a
-  /// message goes under that identity in the avatar's mode, the prefix taken off its words and off the words
-  /// typed under a file. Whether it was.
+  /// message goes under that identity in the avatar's mode, its words as they stand, so the receiving side reads
+  /// the agent off the tag and takes it off. Whether it was.
   pub fn take_as_agent_s(&self, message: &mut HandedMessage) -> bool {
     let Some(identity) = message.room.identity else {
       return false;
@@ -125,18 +111,12 @@ impl AvatarLines {
       return false;
     }
 
-    let Some(prefix) = self.prefix_of(words) else {
+    if self.prefix_of(words).is_none() {
       return false;
-    };
+    }
 
     message.sender_id = Some(identity);
     message.mode = ChatVoice::HumanAvatar;
-    message.text = without_prefix(&prefix, &message.text).to_owned();
-    message.context.spoken_text = message
-      .context
-      .spoken_text
-      .as_deref()
-      .map(|spoken| without_prefix(&prefix, spoken).to_owned());
 
     true
   }

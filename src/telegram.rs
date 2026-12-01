@@ -134,7 +134,7 @@ impl Telegram {
       seen,
       echoes: Arc::default(),
       lines: Arc::new(Lines::in_memory()),
-      avatar: AvatarLines::new(owner_id, None),
+      avatar: AvatarLines::new(owner_id),
       standing: Mutex::new(Some("the bot account has not been read yet".to_owned())),
       presence: Mutex::default(),
       titles: tokio::sync::Mutex::default(),
@@ -143,7 +143,7 @@ impl Telegram {
 
   /// The bot account whose avatar keeps the prefixes the sends name in `file`, read back after a restart.
   pub fn with_avatar_kept_in(mut self, file: std::path::PathBuf) -> Self {
-    self.avatar = AvatarLines::new(self.owner_id, None).kept_in(file);
+    self.avatar = AvatarLines::new(self.owner_id).kept_in(file);
     self
   }
 

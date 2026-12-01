@@ -3,7 +3,7 @@
 
 use bmo_chat::{ChatCapability, ChatRefusal, MissedPictureReason};
 use bmo_telegram::policy::{
-  Avatar, Gathering, Kinds, Owner, POLICY, Pictures, Platform, Policy, Refusals, Typing, fill,
+  Gathering, Kinds, Owner, POLICY, Pictures, Platform, Policy, Refusals, Typing, fill,
 };
 use strum::VariantArray;
 
@@ -14,7 +14,6 @@ fn every_key_of_the_file_is_read_and_none_is_empty() {
     refusals,
     pictures,
     owner,
-    avatar,
     typing,
     gathering,
     kinds,
@@ -37,6 +36,7 @@ fn every_key_of_the_file_is_read_and_none_is_empty() {
     owner_verb,
     avatar_unmarked,
     avatar_edit,
+    avatar_unprefixed,
     not_own_line,
     line_unknown,
     read_only,
@@ -58,7 +58,6 @@ fn every_key_of_the_file_is_read_and_none_is_empty() {
     too_large,
     megabytes,
   } = owner;
-  let Avatar { prefix } = avatar;
   let Typing { lasts_ms } = typing;
   let Gathering {
     file_not_kept,
@@ -116,6 +115,7 @@ fn every_key_of_the_file_is_read_and_none_is_empty() {
     owner_verb,
     avatar_unmarked,
     avatar_edit,
+    avatar_unprefixed,
     not_own_line,
     line_unknown,
     read_only,
@@ -126,7 +126,6 @@ fn every_key_of_the_file_is_read_and_none_is_empty() {
     left_out,
     empty_file,
     too_large,
-    prefix,
     megabytes,
     file_not_kept,
     voice_name,

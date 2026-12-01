@@ -22,7 +22,6 @@ pub struct Policy {
   pub refusals: Refusals,
   pub pictures: Pictures,
   pub owner: Owner,
-  pub avatar: Avatar,
   pub typing: Typing,
   pub gathering: Gathering,
   pub kinds: Kinds,
@@ -54,6 +53,7 @@ pub struct Refusals {
   pub owner_verb: String,
   pub avatar_unmarked: String,
   pub avatar_edit: String,
+  pub avatar_unprefixed: String,
   pub not_own_line: String,
   pub line_unknown: String,
   pub read_only: String,
@@ -83,14 +83,6 @@ pub struct Owner {
   pub empty_file: String,
   pub too_large: String,
   pub megabytes: String,
-}
-
-/// The agent's words in the owner's account: the prefix they carry where neither the send nor the deployment
-/// names one.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Avatar {
-  pub prefix: String,
 }
 
 /// A person's typing as the owner's account hears it: how long a mark stands unless it is told again.
@@ -200,6 +192,11 @@ impl Policy {
   /// A reaction or a pin, the `verb`, in the avatar's voice, which nothing on it could mark as the agent's.
   pub fn avatar_unmarked(&self, verb: &str) -> ChatRefusal {
     self.platform(fill(&self.refusals.avatar_unmarked, &[("verb", verb)]))
+  }
+
+  /// A send in the avatar's voice that names no prefix to mark its words with.
+  pub fn avatar_unprefixed(&self) -> ChatRefusal {
+    self.platform(self.refusals.avatar_unprefixed.clone())
   }
 
   /// An edit in the avatar's voice, which could put the agent's words into a line the owner typed.

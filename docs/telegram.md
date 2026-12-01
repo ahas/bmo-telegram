@@ -360,6 +360,7 @@ English lines of `policy/telegram.toml`, each the detail of a `platform` refusal
 | a send in the owner's account, in the owner's voice or the avatar's, of a verb other than `text`, `photo`, `album`, `document`, `audio`, `typing`, `delete`, `reaction`, `pin` and `edit` | `platform` | `owner_verb` |
 | a `reaction` or a `pin` in the avatar's voice | `platform` | `avatar_unmarked` |
 | an `edit` in the avatar's voice | `platform` | `avatar_edit` |
+| words or a file in the avatar's voice whose send names no prefix or a blank one | `platform` | `avatar_unprefixed` |
 | an `edit` in the owner's voice of a line that is not his own | `platform` | `not_own_line` |
 | a send in any voice but the owner's own into a room the bot is not in, the avatar's but where the receiving side reads the room (「The rooms」) | `platform` | `read_only` |
 | a `typing` send in the bot's voice, or naming none, that names an account | `platform` | `typing_account` |
@@ -468,9 +469,10 @@ reads it as the owner's, never as the bot's. A send that names no voice, or `bot
 A send in the `human-avatar` voice is the agent speaking in the owner's account, so every word of it is marked as
 the agent's by the avatar prefix, and the owner's own words, in `human-reader`, never are.
 
-- **The prefix** is the send's own `prefix` where it carries one that is not blank, the speaking agent's name
-  tag the receiver hands every send, else the policy's `[avatar] prefix`. A send therefore always has one, and
-  the mode needs nothing beyond the reader to stand.
+- **The prefix** is the send's own `prefix`, the speaking agent's name tag the receiver hands every send, and
+  nothing else: no setting of the deployment's or the policy's stands in for it. A send in the avatar's voice
+  whose prefix is missing or blank is refused with the policy's `avatar_unprefixed`, so the owner's account never
+  says an agent's words unmarked. The mode needs nothing beyond the reader to stand.
 - **Every message the send goes out as carries it.** Each part of a divided text begins with it, the text divided
   short enough that the part and the prefix fit one message; each album's caption begins with it, the prefix
   alone where the send has no caption, so a file sent bare is still marked. Words that already begin with the
@@ -489,15 +491,16 @@ the agent's by the avatar prefix, and the owner's own words, in `human-reader`, 
   side reads a room is asked of it at the send, as the room's answer asks it.
 - **A line the avatar sent is the agent's own wherever it is read back.** A message from the owner's number, in a
   room with an `identity` (a room of the bot's, or one the receiving side reads), whose words begin with the
-  prefix is handed over as the agent's: under the room's
-  `identity`, in the `human-avatar` mode, with the prefix and the one space after it taken off
-  its words and off the words typed under a file. It holds on every road the owner's account's lines come back
-  by: the bot account's reading of a new message or an edit, once the echo note has gone or after a restart, and
-  the reader's live reading and history walk. A line an echo note still answers is not handed over at all.
+  prefix is handed over as the agent's: under the room's `identity`, in the `human-avatar` mode, its words as
+  they stand, the tag on. The receiving side takes the tag off and names the agent by it, comparing it with every
+  agent's name tag (bmo-receiver's `docs/messages.md`, 「The archive」), so no tag stands in the words a reader of
+  the record sees. It holds on every road the owner's account's lines come back by: the bot account's reading of
+  a new message or an edit, once the echo note has gone or after a restart, and the reader's live reading and
+  history walk. A line an echo note still answers is not handed over at all.
 - **The prefixes read back are those the sends named,** each learnt as a send carrying it goes and kept in the
-  provider's data folder, `avatar-prefixes.txt`, one a line, so a tag is recognised after a restart too, beside
-  the policy's own. A line beginning with several is read against the longest, and the whole of it, the agent's
-  name with its emoji, is taken off, so no tag stands in the words a reader of the record sees.
+  provider's data folder, `avatar-prefixes.txt`, one a line, so a tag is recognised after a restart too. A line
+  is read against the words typed under a file where it carries one, else its words, compared as written, emoji
+  included; one beginning with several is read against the longest.
 - **A prefixed line in a room with no `identity` is the owner's own.** No avatar send goes there, so such a line
   is one the owner typed, and it is handed over as his.
 - **An unprefixed line from the owner's number is the owner's own words** wherever it is read.

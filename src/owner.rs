@@ -310,21 +310,21 @@ impl OwnerVoice<'_> {
       }
       ChatSend::Typing { on } => self.typing(room, *on).await,
       ChatSend::Delete { message_id } => self.delete(room, *message_id).await,
-      ChatSend::Reaction { message_id, emoji } => match self.prefix {
-        Some(_) => Ok(refused(POLICY.avatar_unmarked(&wire_name(&request.send.kind())))),
-        None => self.reaction(room, *message_id, emoji).await,
+      ChatSend::Reaction { message_id, emoji } => match self.voice {
+        ChatVoice::HumanAvatar => Ok(refused(POLICY.avatar_unmarked(&wire_name(&request.send.kind())))),
+        _ => self.reaction(room, *message_id, emoji).await,
       },
       ChatSend::Pin {
         message_id,
         on,
         silent,
-      } => match self.prefix {
-        Some(_) => Ok(refused(POLICY.avatar_unmarked(&wire_name(&request.send.kind())))),
-        None => self.pin(room, *message_id, *on, *silent).await,
+      } => match self.voice {
+        ChatVoice::HumanAvatar => Ok(refused(POLICY.avatar_unmarked(&wire_name(&request.send.kind())))),
+        _ => self.pin(room, *message_id, *on, *silent).await,
       },
-      ChatSend::Edit { message_id, text } => match self.prefix {
-        Some(_) => Ok(refused(POLICY.avatar_edit())),
-        None => self.edit(room, *message_id, text).await,
+      ChatSend::Edit { message_id, text } => match self.voice {
+        ChatVoice::HumanAvatar => Ok(refused(POLICY.avatar_edit())),
+        _ => self.edit(room, *message_id, text).await,
       },
       other => Ok(refused(POLICY.owner_verb(&wire_name(&other.kind())))),
     }

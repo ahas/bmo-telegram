@@ -13,7 +13,6 @@ use bmo_chat::{ChatPresence, ChatPresenceState, FileItem, MessageFile, ReceiverR
 use bmo_telegram::avatar::AvatarLines;
 use bmo_telegram::compose::Part;
 use bmo_telegram::lines::{Line, Lines};
-use bmo_telegram::policy::POLICY;
 use bmo_telegram::reader::{AsOwner, OwnerSent, ReaderClient, ReaderFetch, ReaderRoom};
 use bmo_telegram::seam::{Presence, Seam, Standing, seam_router};
 use bmo_telegram::seen::Seen;
@@ -252,6 +251,17 @@ struct Served {
   standing: Arc<Standing>,
 }
 
+// An agent's name tag a send handed the avatar, as the receiver hands every send one.
+const NAME_TAG: &str = "\u{1F916} Agent A ";
+
+// The avatar having learnt the tag `NAME_TAG`.
+fn tagged_avatar() -> AvatarLines {
+  let avatar = AvatarLines::new(OWNER);
+
+  avatar.learn(NAME_TAG);
+  avatar
+}
+
 async fn seam_over(receiver: Arc<KeptReceiver>) -> Served {
   let standing = Arc::new(Standing::default());
   let seam = Seam {
@@ -260,7 +270,7 @@ async fn seam_over(receiver: Arc<KeptReceiver>) -> Served {
     seen: Arc::new(Seen::in_memory()),
     standing: standing.clone(),
     presence: Arc::new(InBotRoom),
-    avatar: AvatarLines::new(OWNER, None),
+    avatar: tagged_avatar(),
   };
   let port = serve(seam_router(Arc::new(seam))).await;
 
@@ -468,7 +478,7 @@ async fn a_line_the_avatar_sent_read_back_through_the_reader_goes_on_as_the_agen
 
   let served = seam_over(receiver).await;
   let seam = Wire::loopback(served.port, TOKEN);
-  let prefix = &POLICY.avatar.prefix;
+  let prefix = NAME_TAG;
   let lines = [
     owner_line(BOT_ROOM, 1, &format!("{prefix}on my way")),
     owner_line(BOT_ROOM, 2, "typed by hand"),
@@ -493,14 +503,16 @@ async fn a_line_the_avatar_sent_read_back_through_the_reader_goes_on_as_the_agen
     })
     .collect();
   let typed = format!("{prefix}typed by hand");
+  // The agent's line is handed over with its tag on, for the receiving side to read the agent off and take off.
+  let tagged = format!("{prefix}on my way");
 
   assert_eq!(
     said,
     [
-      (json!(7_000_000_001_i64), json!("on my way"), json!("on my way"), json!("human-avatar")),
+      (json!(7_000_000_001_i64), json!(tagged), json!(tagged), json!("human-avatar")),
       (json!(OWNER), json!("typed by hand"), json!("typed by hand"), json!("human-reader")),
       (json!(OWNER), json!(typed), json!(typed), json!("human-reader")),
-      (json!(7_000_000_001_i64), json!("on my way"), json!("on my way"), json!("human-avatar")),
+      (json!(7_000_000_001_i64), json!(tagged), json!(tagged), json!("human-avatar")),
     ]
   );
   // A room the receiver reads keeps the agent's identity and names no person; one it does not read keeps none.

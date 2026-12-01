@@ -44,6 +44,8 @@ owner_verb = "The owner's own account sends only text, photos, albums, documents
 # A reaction or a pin, the {verb}, in the avatar's voice: it carries no words, so nothing could mark it as the
 # agent's rather than the owner's own.
 avatar_unmarked = "A {verb} in the avatar's voice would carry no mark of the agent and read as the owner's own, so the owner's account does not make it."
+# A send in the avatar's voice that names no prefix: nothing would mark its words as the agent's.
+avatar_unprefixed = "A send in the avatar's voice needs a prefix, the speaking agent's name tag, and this send names none."
 # An edit in the avatar's voice: the account cannot tell a line the avatar sent from one the owner typed.
 avatar_edit = "An edit in the avatar's voice could put the agent's words into a line the owner typed, so the owner's account does not make it."
 # An act in the owner's account on a number the provider cannot line up with a line of that account: the
@@ -85,11 +87,6 @@ largest_bytes = 52428800
 empty_file = "{name}: the file is empty, so it was not sent."
 too_large = "{name}: {size} is too large; one file can be at most {largest}."
 megabytes = "{megabytes} MB"
-
-# The agent's words in the owner's account, the `human-avatar` voice: the prefix they carry where neither the
-# send nor the deployment names one, so a reader of the room tells them from the owner's own.
-[avatar]
-prefix = "🤖 "
 
 # A person's typing as the owner's account hears it: how long a mark stands unless Telegram tells it again, which
 # Telegram does every few seconds while the person goes on.

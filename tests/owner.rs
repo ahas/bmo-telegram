@@ -236,8 +236,14 @@ fn as_owner(room: i64, words: &str) -> ChatSendRequest {
   text(room, Some(ChatVoice::HumanReader), words)
 }
 
+// An agent's name tag, as the receiver hands every send in the avatar's voice one.
+const NAME_TAG: &str = "\u{1F916} Agent A ";
+
 fn as_avatar(room: i64, words: &str) -> ChatSendRequest {
-  text(room, Some(ChatVoice::HumanAvatar), words)
+  ChatSendRequest {
+    prefix: Some(NAME_TAG.to_owned()),
+    ..text(room, Some(ChatVoice::HumanAvatar), words)
+  }
 }
 
 // A provider's mode by its voice: its standing and its reason.
@@ -502,13 +508,13 @@ async fn the_avatar_is_declared_active_only_while_the_owner_s_account_stands_and
   assert!(down.bot.asked().is_empty(), "the avatar never goes by the bot");
 }
 
-/// The avatar's words go through the owner's account, every part behind the prefix, plain as it stands and
-/// in the markup escaped, with words already behind it not put behind it twice; the send's own prefix comes
-/// first; a file sent bare carries the prefix alone as its caption; the owner's own words carry none.
+/// The avatar's words go through the owner's account, every part behind the send's prefix, plain as it stands and
+/// in the markup escaped, with words already behind it not put behind it twice; a file sent bare carries the
+/// prefix alone as its caption; words with no prefix are refused; the owner's own words carry none.
 #[tokio::test]
 async fn the_avatar_s_every_part_carries_the_prefix_and_the_owner_s_own_words_carry_none() {
   let up = standing(Some(true)).await;
-  let prefix = POLICY.avatar.prefix.as_str();
+  let prefix = NAME_TAG;
   let words = format!("**Bold** <words>\n\n{}", "a ".repeat(2100));
 
   assert!(matches!(
@@ -526,6 +532,7 @@ async fn the_avatar_s_every_part_carries_the_prefix_and_the_owner_s_own_words_ca
   up.provider
     .send(ChatSendRequest {
       mode: Some(ChatVoice::HumanAvatar),
+      prefix: Some(NAME_TAG.to_owned()),
       ..ChatSendRequest::new(
         GROUP,
         ChatSend::Document {
@@ -537,6 +544,19 @@ async fn the_avatar_s_every_part_carries_the_prefix_and_the_owner_s_own_words_ca
     .await
     .unwrap();
   up.provider.send(as_owner(SUPERGROUP, &words)).await.unwrap();
+  // Words in the avatar's voice behind no prefix would read as the owner's own, so none go out.
+  for blank in [None, Some(" ".to_owned())] {
+    assert_eq!(
+      up.provider
+        .send(ChatSendRequest {
+          prefix: blank,
+          ..as_avatar(SUPERGROUP, "unmarked")
+        })
+        .await
+        .unwrap(),
+      ChatSendResult::Refused(POLICY.avatar_unprefixed())
+    );
+  }
   assert!(up.bot.asked().is_empty(), "the bot sent nothing: {:?}", up.bot.methods());
 
   let asked = up.asked.lock().unwrap().clone();
@@ -893,7 +913,9 @@ async fn a_line_the_avatar_sent_read_back_past_its_echo_is_the_agent_s_own_and_a
  {
   let up = standing(Some(true)).await;
   let (receiver, _heard) = KeptReceiver::new();
-  let prefix = &POLICY.avatar.prefix;
+  let prefix = NAME_TAG;
+
+  up.telegram.avatar().learn(prefix);
 
   // No echo note answers either line, as after the note has gone or a restart.
   up.telegram
@@ -919,7 +941,12 @@ async fn a_line_the_avatar_sent_read_back_past_its_echo_is_the_agent_s_own_and_a
 
   assert_eq!(
     said(0),
-    (json!(up.telegram.me()), json!("on my way"), json!("on my way"), json!("human-avatar"))
+    (
+      json!(up.telegram.me()),
+      json!(format!("{prefix}on my way")),
+      json!(format!("{prefix}on my way")),
+      json!("human-avatar")
+    )
   );
   assert_eq!(
     said(1),

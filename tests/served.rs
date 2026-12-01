@@ -957,7 +957,7 @@ async fn a_room_the_bot_is_not_in_that_the_receiver_reads_takes_the_avatar_throu
   let (status, answer) = asked(
     &served.base,
     "/sends",
-    json!({ "roomId": ADDED_PERSON, "kind": "text", "fields": { "text": "on my way" }, "mode": "human-avatar" }),
+    json!({ "roomId": ADDED_PERSON, "kind": "text", "fields": { "text": "on my way" }, "mode": "human-avatar", "prefix": "\u{1F916} Agent A " }),
   )
   .await;
 
@@ -968,7 +968,7 @@ async fn a_room_the_bot_is_not_in_that_the_receiver_reads_takes_the_avatar_throu
 
   assert_eq!(said.len(), 1, "the avatar went through the reader");
   assert_eq!(said[0]["chatId"], ADDED_PERSON);
-  assert_eq!(said[0]["text"], format!("{}on my way", POLICY.avatar.prefix));
+  assert_eq!(said[0]["text"], "\u{1F916} Agent A on my way");
 
   for mode in [Value::Null, json!("bot-account")] {
     let (status, refused) = asked(
