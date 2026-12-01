@@ -34,10 +34,11 @@ dialect its rooms read. Its routes and configuration are `docs/boundary-api.md`;
   send can be pinned to a message, since the account finds the line by the message's number.
 - **A room can be answered as the owner, in the avatar.** The `human-avatar` mode is the owner's account speaking
   the agent's words, each behind the avatar prefix, so a reader of the room tells them from the owner's own
-  (「The avatar」). It stands on the owner's account alone, so it is active exactly while the reader is, and a
-  room of the bot's added in the avatar mode is answered through the owner's account rather than by the bot.
-- **The bot answers as itself** in every room of the bot's that is not answered in the avatar: a send that
-  names no voice, or `bot-account`, goes by the bot.
+  (「The avatar」). It stands on the owner's account alone, so it is active exactly while the reader is. The
+  receiver names it for an agent whose own bot is not in the room, so no agent's words go out through another
+  agent's bot.
+- **The bot answers as itself** in every room of the bot's: a send that names no voice, or `bot-account`, goes
+  by the bot.
 
 ### Capabilities
 
@@ -273,12 +274,13 @@ Who is writing in a room now and who is reachable now, told to the receiving sid
   its ends left out, is the token; so a token saved as a secret of its own is named rather than copied. Where it names any, the declaration's `speakers` is true, so the receiver names the
   supervisor a send speaks as.
 - **A send naming a supervisor goes out through that supervisor's bot** in the bot's voice, and its message is kept
-  in the ledger as the service's own bot's are, so its echo is known. Where that bot cannot send in the room — it is
-  not in it, or Telegram turns it down — the words go out through the service's own bot instead. An act in the
+  in the ledger as the service's own bot's are, so its echo is known. Where that bot cannot send the words in the
+  room — it is not in it, or Telegram turns it down — and where the supervisor has no bot of its own, its words go
+  out in the owner's account in the avatar's voice, behind its name tag, and are refused where that voice does not
+  stand: the service's own bot is the default answerer's, and never speaks for another supervisor. An act in the
   supervisor's own name, a typing mark, a reaction, a pin, an edit or a delete, is that bot's alone: its refusal is
   the answer, and the service's bot never does it in its place, since a typing mark or a reaction there would show
-  the service's bot, and Telegram lets only the bot that sent a message edit or delete it. A supervisor with no bot
-  of its own speaks through the service's own bot.
+  the service's bot, and Telegram lets only the bot that sent a message edit or delete it.
 - **A speaker that names no supervisor is refused** `speaker-not-allowed`, as another account's words are, so the
   receiver sends them in the service's own voice with the speaker's name before them. A send in the owner's account
   names no speaker.
