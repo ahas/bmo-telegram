@@ -36,23 +36,38 @@ impl Answered {
 }
 
 impl Wire {
-  /// A service at `base`. It reads no environment of its own, so no proxy is taken from it.
+  /// A service at `base`. It reads no environment of its own, so no proxy is taken from it. The road
+  /// is the base transport's (bmo-app-sdk's `docs/transport.md`): the unit's socket where one answers
+  /// beside the port of `base` on this machine, the address itself everywhere else; the URL the calls
+  /// carry does not change.
   pub fn new(base: impl Into<String>, token: impl Into<String>) -> Self {
-    let client = reqwest::Client::builder()
-      .no_proxy()
+    let base = base.into();
+    let client = bmo_app_transport::apply(Self::own_builder(), &base)
       .build()
       .expect("a client with no TLS and no proxy always builds");
 
     Self {
-      base: base.into().trim_end_matches('/').to_owned(),
+      base: base.trim_end_matches('/').to_owned(),
       token: token.into(),
       client,
     }
   }
 
-  /// A service listening on the loopback at `port`.
+  /// The client's builder as this wire holds it: no proxy, and the address carrying the call.
+  fn own_builder() -> reqwest::ClientBuilder {
+    reqwest::Client::builder().no_proxy()
+  }
+
+  /// A service listening on the loopback at `port`, asked on that address itself: the unit's own
+  /// health and history verbs travel the address they document, not the socket beside its port.
   pub fn loopback(port: u16, token: impl Into<String>) -> Self {
-    Self::new(format!("http://127.0.0.1:{port}"), token)
+    let client = Self::own_builder().build().expect("a client with no TLS and no proxy always builds");
+
+    Self {
+      base: format!("http://127.0.0.1:{port}"),
+      token: token.into(),
+      client,
+    }
   }
 
   /// `GET` of a route.

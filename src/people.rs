@@ -152,12 +152,16 @@ pub struct NodeService {
 }
 
 impl NodeService {
-  /// The node service at `url`, called with the token `token_file` holds.
+  /// The node service at `url`, called with the token `token_file` holds. The road is the base
+  /// transport's (bmo-app-sdk's `docs/transport.md`): the node service's socket where one answers
+  /// beside the port of `url` on this machine, the address itself for a node service elsewhere.
   pub fn new(url: &str, token_file: PathBuf) -> Self {
     Self {
       url: url.trim_end_matches('/').to_owned(),
       token_file,
-      http: reqwest::Client::new(),
+      http: bmo_app_transport::apply(reqwest::Client::builder(), url)
+        .build()
+        .expect("a client with no TLS always builds"),
     }
   }
 

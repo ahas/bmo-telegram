@@ -328,6 +328,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bmo-app-transport"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "reqwest",
+ "tokio",
+]
+
+[[package]]
 name = "bmo-chat"
 version = "0.0.0"
 dependencies = [
@@ -350,6 +359,7 @@ version = "0.0.0"
 dependencies = [
  "async-trait",
  "axum",
+ "bmo-app-transport",
  "bmo-chat",
  "clap",
  "image",

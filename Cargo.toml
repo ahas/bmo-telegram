@@ -18,6 +18,8 @@ clap = { version = "4.5.40", default-features = false, features = ["std", "deriv
 axum = { version = "0.8.9", features = ["macros", "multipart", "ws"] }
 # The env file the deployment writes under the data root, which the hosted tool reads for the provider's token.
 dotenvy = "0.15.7"
+# The base library the road between units of one machine is taken by: the socket beside a port.
+bmo-app-transport = { path = "../../base/app-sdk/crates/transport" }
 bmo-chat = { path = "../../base/chat/provider" }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp", "tiff", "avif"] }
 mime_guess = "2.0.5"
@@ -54,6 +56,9 @@ autotests = false
 [dependencies]
 async-trait.workspace = true
 axum.workspace = true
+# The road between units of one machine: the socket beside its own port, and the socket beside each
+# unit it calls.
+bmo-app-transport = { workspace = true, features = ["serve"] }
 bmo-chat.workspace = true
 # The service binary's verbs.
 clap.workspace = true

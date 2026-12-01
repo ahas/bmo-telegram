@@ -166,6 +166,7 @@ async fn serve() -> Result<(), String> {
   // The link reads the provider's declaration at each typing mark and presence change, and drops one whose
   // capability the provider does not declare now.
   let link = ChatReceiverLink::new(config.receiver_url.as_str(), config.receiver_token.as_str())
+    .with_road(bmo_app_transport::apply)
     .declared_by(&provider);
   let receiver: Arc<dyn ChatReceiver> = Arc::new(link);
   let seam = Arc::new(Seam {
@@ -192,7 +193,8 @@ async fn serve() -> Result<(), String> {
 
   println!("telegram: serving on 127.0.0.1:{on}");
 
-  let served = axum::serve(listener, app)
+  // Both roads answer this router: the configured address, and the machine's socket beside its port.
+  let served = bmo_app_transport::serving(listener, app)
     .with_graceful_shutdown(stopped())
     .await
     .map_err(|why| why.to_string());

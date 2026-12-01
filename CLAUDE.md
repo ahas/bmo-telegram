@@ -13,9 +13,10 @@ only through the node service's runs.
   make it wrong or incomplete repairs it first, stating what is true now, and the code is then written to
   match. `docs/boundary-api.md` states every route this provider serves, every call it makes on another unit,
   the seam between the service and the person's program and the configuration it reads.
-- **No `bmo-*` dependency but the base libraries** `bmo-chat`, `bmo-chat-client` and `bmo-ui`. Another unit is
-  reached over HTTP, as the boundary states; a helper an old shared crate held is copied into a crate here.
-  The person's program depends on no `@bmo/` package. The testbed's `dependencies` check fails on the first and
+- **No `bmo-*` dependency but the base libraries** `bmo-app-transport`, `bmo-chat`, `bmo-chat-client` and
+  `bmo-ui`. Another unit is reached over HTTP on the road the transport gives it, as the boundary states; a
+  helper an old shared crate held is copied into a crate here. The person's program depends on no `@bmo/`
+  package. The testbed's `dependencies` check fails on the first and
   `tests/repository.rs` on the second (`docs/checks.md`).
 - **The provider declares what it is.** Its modes, capabilities and dialect are its own declaration; nothing
   here names the receiver's internals or another provider, and nothing branches on an agent's name.
