@@ -970,6 +970,21 @@ async fn a_room_the_bot_is_not_in_that_the_receiver_reads_takes_the_avatar_throu
   assert_eq!(said[0]["chatId"], ADDED_PERSON);
   assert_eq!(said[0]["text"], format!("{}on my way", POLICY.avatar.prefix));
 
+  // A supervisor with no bot of its own speaks there in the owner's account too, never through the service's bot.
+  let (status, _) = asked(
+    &served.base,
+    "/sends",
+    json!({ "roomId": ADDED_PERSON, "kind": "text", "fields": { "text": "on it" }, "speaker": "agent-b" }),
+  )
+  .await;
+
+  assert_eq!(status, 201);
+
+  let said = served.asked.lock().unwrap().clone();
+
+  assert_eq!(said.len(), 2, "the supervisor's words went through the reader");
+  assert_eq!(said[1]["text"], format!("{}on it", POLICY.avatar.prefix));
+
   for mode in [Value::Null, json!("bot-account")] {
     let (status, refused) = asked(
       &served.base,
@@ -981,7 +996,7 @@ async fn a_room_the_bot_is_not_in_that_the_receiver_reads_takes_the_avatar_throu
     assert_eq!((status, refused["code"].clone()), (422, json!("platform")), "{mode}");
   }
 
-  assert_eq!(served.asked.lock().unwrap().len(), 1, "the bot's voice never reached the reader");
+  assert_eq!(served.asked.lock().unwrap().len(), 2, "the bot's voice never reached the reader");
 }
 
 /// The repository's own routes beside the protocol's: what stands of each part, the profile pictures the
