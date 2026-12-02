@@ -87,7 +87,7 @@ people's accounts alone (「Typing and presence」).
 - **A room the bot is not in is answered as a room of the provider's own,** so it can be added. A send into it in
   a person's own voice goes through the account the send names (「The account's voice」); one in the avatar's voice
   only where the receiving side reads the room through that account, listing it among the account's rooms with
-  `read` true, as it does for a room added through the account (「The avatar」). A send in any other voice, or naming none, is refused `platform` with the
+  `read` true, as it does for a room added through the account (「The avatar」). A send in any other voice, or naming none, is refused `read-only` with the
   policy's `read_only`, whatever its verb, so the bot never answers in such a room, and so is an avatar send into
   a room the account it names does not read.
 - **A room's `modes`** are the voices the declaration has active in a room of the bot's, `human-avatar` among
@@ -139,7 +139,7 @@ Telegram does.
 
 - **A listing or a start is the account's that the call's messenger account names,** through its resident on its
   node (`docs/people.md`); the first call of an account not yet signed in walks its sign-in. A listing that names
-  none answers no contacts, since the bot accounts have none, and a start that names none is refused `platform`
+  none answers no contacts, since the bot accounts have none, and a start that names none is refused `account-unavailable`
   with the policy's `account_unnamed`: no person's account is acted in that nobody named.
 - **The contacts are the account's,** its Telegram contact list as its resident reads it (`docs/reader.md`,
   「Contacts and starting a conversation」): each under the person's own number, with the name the account shows,
@@ -367,7 +367,7 @@ never offered again.
 ### Refusals
 
 Every refusal is one of bmo-chat's refusal codes under the label `Telegram`. The provider's own reasons are
-English lines of `policy/telegram.toml`, each the detail of a `platform` refusal:
+English lines of `policy/telegram.toml`, each the detail of a refusal by the code that says what is so:
 
 | When | Code | Detail |
 |---|---|---|
@@ -375,14 +375,14 @@ English lines of `policy/telegram.toml`, each the detail of a `platform` refusal
 | an act in a person's account on a number that names no line there (「The account's voice」) | `platform`, marked `gone` | `message_gone`, with the policy's `line_unknown` or the resident's words |
 | a sticker the configured set does not carry | `platform` | `sticker_missing` |
 | a sticker where no set is configured | `platform` | `sticker_unset` |
-| a send asked to be spoken in a mode that is not running, a person's voice or the avatar's that names no messenger account, or whose account cannot be reached, among them, or one the provider does not read by | `platform` | `mode_down`, with the mode's reason, the account's or `mode_missing` |
-| a start that names no messenger account | `platform` | `account_unnamed` |
+| a send asked to be spoken in a mode that is not running, a person's voice or the avatar's that names no messenger account, or whose account cannot be reached, among them, or one the provider does not read by | `account-unavailable` | `mode_down`, with the mode's reason, the account's or `mode_missing` |
+| a start that names no messenger account | `account-unavailable` | `account_unnamed` |
 | a send in a person's account, in the person's voice or the avatar's, of a verb other than `text`, `photo`, `album`, `document`, `audio`, `typing`, `delete`, `reaction`, `pin` and `edit` | `platform` | `owner_verb` |
 | a `reaction` or a `pin` in the avatar's voice | `platform` | `avatar_unmarked` |
-| an `edit` in the avatar's voice | `platform` | `avatar_edit` |
+| an `edit` in the avatar's voice | `unchangeable` | `avatar_edit` |
 | words or a file in the avatar's voice whose send names no prefix or a blank one | `platform` | `avatar_unprefixed` |
-| an `edit` in a person's voice of a line that is not their own | `platform` | `not_own_line` |
-| a send in any voice but a person's own into a room the bot is not in, the avatar's but where the account it names reads the room (「The rooms」), and a send into a person's one-to-one for another account | `platform` | `read_only` |
+| an `edit` in a person's voice of a line that is not their own | `unchangeable` | `not_own_line` |
+| a send in any voice but a person's own into a room the bot is not in, the avatar's but where the account it names reads the room (「The rooms」), and a send into a person's one-to-one for another account | `read-only` | `read_only` |
 | a `typing` send in the bot's voice, or naming none, that names an account | `platform` | `typing_account` |
 | any other refusal Telegram gives | `platform` | Telegram's own description |
 | every picture of a send missed | `no-picture-sent` | each picture with its reason, below |
@@ -465,7 +465,7 @@ the bot's. A send that names no voice, or `bot-account`, goes as the bot's.
     account's for, as one the bot account does not read, every number names a line of the account and resolves
     as it reads: by itself where it is positive, by turning back where it is not.
 - **While the account's resident is not connected** and cannot be started or signed in, or the send names no
-  messenger account, the send is refused `platform` with the policy's `mode_down`, naming the voice the send
+  messenger account, the send is refused `account-unavailable` with the policy's `mode_down`, naming the voice the send
   asked for, and the account's reason. It is never sent by the bot instead, nor in another account.
 - **The number a send answers** is the provider's number for the first message it went out as: the number
   everyone knows the line by where the room numbers for everyone, the account's own in a one-to-one's band room,

@@ -269,7 +269,7 @@ fn a_placeholder_is_filled_and_an_optional_part_leaves_nothing_behind() {
 }
 
 #[test]
-fn each_reason_is_a_platform_refusal_under_the_label() {
+fn each_reason_is_a_refusal_under_the_label_by_the_code_that_says_what_is_so() {
   let gone = POLICY.message_gone("message to delete not found");
 
   assert_eq!(gone.code(), bmo_chat::ErrorCode::Gone);
@@ -293,6 +293,19 @@ fn each_reason_is_a_platform_refusal_under_the_label() {
     POLICY.mode_down("human-avatar", None).to_string(),
     "Telegram: Telegram's human-avatar mode is not running: Telegram does not read by that mode."
   );
+
+  let codes = [
+    (POLICY.mode_down("human-reader", None), "account-unavailable"),
+    (POLICY.person(&POLICY.people.no_node, &[]), "account-unavailable"),
+    (POLICY.read_only(), "read-only"),
+    (POLICY.not_own_line(), "unchangeable"),
+    (POLICY.avatar_edit(), "unchangeable"),
+    (POLICY.refused("CHAT_WRITE_FORBIDDEN"), "platform"),
+  ];
+
+  for (refusal, code) in codes {
+    assert_eq!(serde_json::to_value(refusal.code()).unwrap(), code);
+  }
 }
 
 #[test]

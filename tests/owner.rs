@@ -486,7 +486,7 @@ async fn a_person_s_send_is_refused_while_their_account_is_not_connected_and_nev
 
   assert!(matches!(
     standing(Some(true)).await.provider.send(unnamed).await.unwrap(),
-    ChatSendResult::Refused(bmo_chat::ChatRefusal::Platform { .. })
+    ChatSendResult::Refused(bmo_chat::ChatRefusal::AccountUnavailable { .. })
   ));
 }
 

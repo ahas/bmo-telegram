@@ -37,20 +37,20 @@ it reads and hands over, is `docs/reader.md`; the routes and the configuration i
   a send or an act in their voice or the avatar's, a listing of their rooms, a listing of their contacts, and a
   one-to-one or a group started for them. The receiver names the account on every send in a person's voice, the
   person's own words and an agent's words in the avatar's voice alike, so a send in the voice `human-reader` or
-  `human-avatar` that carries no messenger account is refused `platform` with the policy's `mode_down`: no
+  `human-avatar` that carries no messenger account is refused `account-unavailable` with the policy's `mode_down`: no
   person's words go out in an account nobody named.
 - **A person's Telegram account is read through a node of theirs alone.** The provider declares `accountWays`
   `node`, so a person's messenger account names the node it connects from. A call that hands `own` instead is
-  refused `platform`, saying that Telegram reads a person's account through their node, and nothing is tried.
+  refused `account-unavailable`, saying that Telegram reads a person's account through their node, and nothing is tried.
 - **Only an account read is acted in.** A call for an account the last whole list does not hold, on a node other
   than the one it is listed on, or while its resident on a node it left is still being stopped, starts no resident
-  and signs nothing in: a send or a start is refused `platform`
+  and signs nothing in: a send or a start is refused `account-unavailable`
   saying so, and a listing fails saying so. An account the person has just set is read, and acted in, once the next
   list names it, within a minute.
 - **A node is never stood in for.** Every call runs on the node the messenger account names, never on another
   node of the person's and never in another person's account. A send or a start that cannot run there, for
   whatever reason, the road not configured, the node service refusing or the node out of reach among them, is
-  refused `platform` saying why; a listing of rooms or contacts fails saying why (bmo-chat's `docs/contract.md`,
+  refused `account-unavailable` saying why; a listing of rooms or contacts fails saying why (bmo-chat's `docs/contract.md`,
   「The account a call is for」).
 - **A read of a room, not words said in anyone's name, goes through an account that read the room:** a room's
   members, its recent messages for the supervisor's road (`docs/tools.md`), and a picture or a file fetched again.
@@ -192,7 +192,7 @@ directions ride on runs (`docs/boundary-api.md`, 「The seam over runs」):
   code to the phone number, keeps what the code is to be checked against in its folder, and the session the code
   was asked on beside it, apart from the session the resident reads: a session Telegram has not authorized yet is
   read by nothing but the next sign-in run, so no resident starts on it and nothing drops it while the code is on
-  its way. It notes the code the secret holds then as spent, and the call is refused `platform` with the policy's `code_sent`: the person types the
+  its way. It notes the code the secret holds then as spent, and the call is refused `account-unavailable` with the policy's `code_sent`: the person types the
   code Telegram sent into the code field of their messenger account, the one step a person does.
 - **A code is asked for once a day at most.** Telegram lets a number try to sign in only a few times a day before
   it answers with a flood wait until the next, so calls made while the code is not typed yet answer `code_sent`
@@ -221,6 +221,15 @@ directions ride on runs (`docs/boundary-api.md`, 「The seam over runs」):
   the account, the chat as that account numbers it and the title. Every one-to-one read through a person's account
   stands in its band room, its past carried in by the history walk; a room under the other person's own Telegram
   number is that person's private chat with the bot.
+- **A one-to-one kept under the other person's number** is told to the receiving side as a room moved (bmo-chat's
+  `docs/contract.md`, 「A room given another number」): from the other person's number to the band room, the
+  numbers below zero of its lines reading a billion higher, which is how far below the account's own they stood.
+  Every one-to-one of the record is told as the service starts, one given its room later as it is, and one the
+  receiving side did not take again a minute on; a room it holds nothing under is nothing to it. Passed over are a
+  person who wrote to the bot, whose number is their private chat with it, a person two accounts have a one-to-one
+  with, since which of them was read under that number is not known, an account's own number and the bots'.
+- **An account's own number is its person's chat with the bot** wherever the account's resident names it, in a
+  listing, a contact or a picture (`docs/reader.md`), so it is given no band room; one given it before is let go.
 - **Its past is carried into it from Telegram.** On an account's first reading, every one-to-one among its dialogs
   is walked back to its start by the history walk and handed over as `history` into its band room, which the
   receiving side keeps as a one-to-one of a set account, by the person's keeping choice; the walk's progress is
@@ -232,7 +241,7 @@ directions ride on runs (`docs/boundary-api.md`, 「The seam over runs」):
   it reads it, it can be answered in the avatar: `identity` the account's own number, the sender number the
   account's own words carry there, `human-reader` and `human-avatar`, and no `privateTo`, since the person in it
   speaks with the account's person and not with the agent. A send into it goes to the chat it records, and only
-  for the account that holds it; any other send into it is refused `platform` with the policy's `read_only`.
+  for the account that holds it; any other send into it is refused `read-only` with the policy's `read_only`.
 - **A basic group is read through one account alone.** Telegram numbers a basic group's messages for each account
   apart, so the lines of one cross under the provider's own numbering for that account (`docs/reader.md`,
   「Numbers」), and the first account whose program handed a line of it over is the one it is read through: the

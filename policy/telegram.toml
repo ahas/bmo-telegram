@@ -50,7 +50,7 @@ run_linux = "chmod +x {program} && {program}"
 resident_linux_clear = ["systemctl", "--user", "reset-failed", "bmo-telegram-{account}"]
 resident_linux = ["systemd-run", "--user", "--unit=bmo-telegram-{account}", "--collect", "--quiet", "--property=KillMode=mixed", "--property=TimeoutStopSec=15", "{program}", "resident", "{folder}"]
 resident_powershell = "$s = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }; $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '\"{program}\" resident \"{folder}\"'; CurrentDirectory = '{folder}'; ProcessStartupInformation = $s }; if ($r.ReturnValue -ne 0) { Write-Error \"Win32_Process Create answered $($r.ReturnValue)\"; exit 1 }"
-# The reasons a call for a person's account is refused with, each the detail of a `platform` refusal.
+# The reasons a call for a person's account is refused with, each the detail of an `account-unavailable` refusal.
 own_way = "Telegram reads a person's account through a node of theirs alone; set the messenger account to a node."
 no_node = "The person's messenger account names no node to connect from."
 account_unnamed = "A conversation is started in a person's own account, and the call names no messenger account."
@@ -64,7 +64,7 @@ flood = "Telegram asks the person's account to wait {seconds} seconds before it 
 unreachable = "The person's account holds no message under the number the reply names."
 not_theirs = "This room is another account's own one-to-one, so a person's account does not send into it."
 
-# The provider's own reasons, each the detail of a `platform` refusal.
+# The provider's own reasons, each the detail of a refusal (docs/telegram.md, 「Refusals」 says by which code).
 [refusals]
 # An act on a message Telegram no longer has, marked gone: {why} is Telegram's own description of it.
 message_gone = "Telegram can no longer act on that message: {why}"

@@ -105,6 +105,7 @@ pub struct TelegramProvider {
   standing: Arc<Standing>,
   reading: Mutex<Option<JoinHandle<()>>>,
   listing: Mutex<Option<JoinHandle<()>>>,
+  telling: Mutex<Option<JoinHandle<()>>>,
   // The profile pictures the residents handed over.
   kept: Arc<KeptAvatars>,
   // Each account's chats as its resident last listed them, or why it could not, and when; held while the resident is
@@ -173,12 +174,14 @@ fn typing_for_an_account(request: &ChatSendRequest) -> bool {
     && request.account_id.is_some()
 }
 
-// What a call for a person's account that did not go comes to: refused `platform` with its reason, whatever stopped
-// it (bmo-chat's docs/contract.md, "The account a call is for").
+// What a call for a person's account that did not go comes to: refused with its reason, whatever stopped it, as an
+// account that cannot act now where it did not answer (bmo-chat's docs/contract.md, "The account a call is for").
 pub(crate) fn refusal_of(not_done: NotDone) -> ChatRefusal {
   match not_done {
     NotDone::Refused(why) => why,
-    NotDone::Failed(why) => POLICY.refused(&format!("the person's Telegram account did not answer: {why}")),
+    NotDone::Failed(why) => {
+      POLICY.unavailable(format!("the person's Telegram account did not answer: {why}"))
+    }
   }
 }
 
@@ -211,6 +214,7 @@ impl TelegramProvider {
       standing,
       reading: Mutex::default(),
       listing: Mutex::default(),
+      telling: Mutex::default(),
       kept,
       listed: tokio::sync::Mutex::default(),
     }
@@ -493,8 +497,11 @@ impl TelegramProvider {
   // with the person, its chat with a supervisor's bot as that supervisor's one-to-one with the person where one is
   // held, a one-to-one as its band room, and any other chat as its own number.
   fn listed_room(&self, account: i64, chat: i64, title: Option<&str>) -> Option<i64> {
-    if chat == self.telegram.me() {
-      return self.accounts.me(account);
+    let me = self.accounts.me(account);
+
+    // The account's resident names its chat with the bot by the account's own number (docs/reader.md).
+    if chat == self.telegram.me() || Some(chat) == me {
+      return me;
     }
 
     let supervisor = self.bots.iter().find(|(_, bot)| bot.identity() == Some(chat)).map(|(name, _)| name);
@@ -654,6 +661,13 @@ impl ChatProvider for TelegramProvider {
       })
       .collect();
     let listing = self.accounts.clone().keep_current(receiver.clone());
+    let telling = crate::renumbered::keep_told(
+      self.person_rooms.clone(),
+      self.speaker.seen().clone(),
+      self.accounts.clone(),
+      self.bot_numbers(),
+      receiver.clone(),
+    );
 
     for earlier in
       std::mem::replace(&mut *self.private_reading.lock().unwrap_or_else(PoisonError::into_inner), private)
@@ -669,6 +683,10 @@ impl ChatProvider for TelegramProvider {
       earlier.abort();
     }
 
+    if let Some(earlier) = self.telling.lock().unwrap_or_else(PoisonError::into_inner).replace(telling) {
+      earlier.abort();
+    }
+
     Ok(())
   }
 
@@ -679,6 +697,10 @@ impl ChatProvider for TelegramProvider {
 
     if let Some(listing) = self.listing.lock().unwrap_or_else(PoisonError::into_inner).take() {
       listing.abort();
+    }
+
+    if let Some(telling) = self.telling.lock().unwrap_or_else(PoisonError::into_inner).take() {
+      telling.abort();
     }
 
     self.accounts.stop_all();

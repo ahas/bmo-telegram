@@ -433,7 +433,7 @@ impl OwnerVoice<'_> {
         }
         AsOwner::Refused { name, error } => {
           let detail = match self.refusal(&name, &error) {
-            ChatRefusal::Platform { detail, .. } => detail,
+            ChatRefusal::Platform { detail, .. } | ChatRefusal::AccountUnavailable { detail, .. } => detail,
             other => other.to_string(),
           };
 

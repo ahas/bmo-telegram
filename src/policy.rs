@@ -189,6 +189,22 @@ impl Policy {
     }
   }
 
+  /// A call for a person's account that cannot act now, `why` saying what it wants.
+  pub fn unavailable(&self, why: String) -> ChatRefusal {
+    ChatRefusal::AccountUnavailable {
+      label: self.telegram.label.clone(),
+      detail: why,
+    }
+  }
+
+  // An edit or a deletion of a line the provider does not change in the voice asked.
+  fn unchangeable(&self, why: &str) -> ChatRefusal {
+    ChatRefusal::Unchangeable {
+      label: self.telegram.label.clone(),
+      detail: why.to_owned(),
+    }
+  }
+
   /// An act refused because Telegram no longer has the message, `why` in Telegram's own words.
   pub fn message_gone(&self, why: &str) -> ChatRefusal {
     ChatRefusal::Gone {
@@ -212,7 +228,7 @@ impl Policy {
   pub fn mode_down(&self, mode: &str, why: Option<&str>) -> ChatRefusal {
     let why = why.unwrap_or(&self.refusals.mode_missing);
 
-    self.platform(fill(&self.refusals.mode_down, &[("mode", mode), ("why", why)]))
+    self.unavailable(fill(&self.refusals.mode_down, &[("mode", mode), ("why", why)]))
   }
 
   /// A send in a person's own account of a verb it does not carry.
@@ -232,17 +248,20 @@ impl Policy {
 
   /// An edit in the avatar's voice, which could put the agent's words into a line the owner typed.
   pub fn avatar_edit(&self) -> ChatRefusal {
-    self.platform(self.refusals.avatar_edit.clone())
+    self.unchangeable(&self.refusals.avatar_edit)
   }
 
   /// An edit in a person's voice of a line that is not the account's own.
   pub fn not_own_line(&self) -> ChatRefusal {
-    self.platform(self.refusals.not_own_line.clone())
+    self.unchangeable(&self.refusals.not_own_line)
   }
 
   /// A send in any voice but the owner's own into a room the bot is not in.
   pub fn read_only(&self) -> ChatRefusal {
-    self.platform(self.refusals.read_only.clone())
+    ChatRefusal::ReadOnly {
+      label: self.telegram.label.clone(),
+      detail: self.refusals.read_only.clone(),
+    }
   }
 
   /// A typing send in the bot's voice for an account the provider holds no Telegram account of.
@@ -252,7 +271,7 @@ impl Policy {
 
   /// A call for a person's account refused with one of the people's reasons, its marks filled.
   pub fn person(&self, reason: &str, marks: &[(&str, &str)]) -> ChatRefusal {
-    self.platform(fill(reason, marks))
+    self.unavailable(fill(reason, marks))
   }
 
   /// A send Telegram refused, in Telegram's own description of it.

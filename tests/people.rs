@@ -167,8 +167,8 @@ fn config(sign_in: &str) -> PeopleConfig {
 
 fn detail(refusal: &ChatRefusal) -> String {
   match refusal {
-    ChatRefusal::Platform { detail, .. } => detail.clone(),
-    other => panic!("not a platform refusal: {other:?}"),
+    ChatRefusal::AccountUnavailable { detail, .. } | ChatRefusal::ReadOnly { detail, .. } => detail.clone(),
+    other => panic!("not a refusal of an account or of a room read through one: {other:?}"),
   }
 }
 

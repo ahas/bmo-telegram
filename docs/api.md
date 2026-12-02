@@ -82,7 +82,8 @@ carries none is refused.
 - **A failure is a non-2xx status** whose body is `{"code": ..., "error": ...}`. A refusal is answered by status
   too; no 2xx carries a refusal. The codes are the protocol's: `bad-request`, `unauthorized`, `no-route`,
   `not-found`, `conflict`, `gone`, `failed`, `not-ready`, `unavailable`, `unsupported-capability`,
-  `no-picture-sent`, `speaker-not-allowed`, `speaker-unnumbered` and `platform`.
+  `no-picture-sent`, `speaker-not-allowed`, `speaker-unnumbered`, `read-only`,
+  `account-unavailable`, `unchangeable` and `platform`.
 - **A profile picture** is the one answer that is not JSON: its bytes, typed by `Content-Type`. Where none is
   kept, the answer is 404 `not-found`.
 - **Auth.** Every route takes `Authorization: Bearer <token>` with the service's token and answers 401 without

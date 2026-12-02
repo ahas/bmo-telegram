@@ -25,12 +25,35 @@ pub struct PersonRoom {
   /// Whether it is a group a person started, kept under Telegram's own number for it.
   #[serde(default, skip_serializing_if = "std::ops::Not::not")]
   pub group: bool,
+  /// Whether it is no room of the account's any longer: the chat turned out to be the account's own number, which
+  /// names its person's one-to-one with the bot.
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  pub gone: bool,
 }
 
 #[derive(Default)]
 struct Kept {
+  // The lowest number given yet, a room let go among them, so no number is given twice.
+  lowest: Option<i64>,
   by_room: HashMap<i64, PersonRoom>,
   by_chat: HashMap<(i64, i64), i64>,
+}
+
+impl Kept {
+  // A record as it stands now, over any earlier one of its room.
+  fn take(&mut self, room: PersonRoom) {
+    if !room.group {
+      self.lowest = Some(self.lowest.map_or(room.room, |lowest| lowest.min(room.room)));
+      self.by_chat.insert((room.account, room.chat), room.room);
+    }
+
+    if room.gone {
+      self.by_chat.remove(&(room.account, room.chat));
+      self.by_room.remove(&room.room);
+    } else {
+      self.by_room.insert(room.room, room);
+    }
+  }
 }
 
 /// The rooms of people's one-to-ones, in memory or kept in a file.
@@ -49,11 +72,7 @@ impl PersonRooms {
     if let Ok(text) = std::fs::read_to_string(&file) {
       for line in text.lines() {
         if let Ok(room) = serde_json::from_str::<PersonRoom>(line) {
-          if !room.group {
-            kept.by_chat.insert((room.account, room.chat), room.room);
-          }
-
-          kept.by_room.insert(room.room, room);
+          kept.take(room);
         }
       }
     }
@@ -81,21 +100,40 @@ impl PersonRooms {
       }
     }
 
-    let room = standing.unwrap_or_else(|| {
-      kept.by_room.keys().min().map_or(FIRST_ROOM, |lowest| (*lowest).min(FIRST_ROOM + 1) - 1)
-    });
+    let room =
+      standing.unwrap_or_else(|| kept.lowest.map_or(FIRST_ROOM, |lowest| lowest.min(FIRST_ROOM + 1) - 1));
     let made = PersonRoom {
       room,
       account,
       chat,
       title: title.map(str::to_owned),
       group: false,
+      gone: false,
     };
 
     self.kept_line(&made);
-    kept.by_chat.insert((account, chat), room);
-    kept.by_room.insert(room, made);
+    kept.take(made);
     room
+  }
+
+  /// The room given `account`'s chat with itself let go: its own number names its person's one-to-one with the bot.
+  pub fn let_go(&self, account: i64, chat: i64) {
+    let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(room) = kept.by_chat.get(&(account, chat)).copied() else { return };
+    let Some(held) = kept.by_room.get(&room).cloned() else { return };
+    let gone = PersonRoom { gone: true, ..held };
+
+    self.kept_line(&gone);
+    kept.take(gone);
+  }
+
+  /// Every person's one-to-one given a room.
+  pub fn one_to_ones(&self) -> Vec<PersonRoom> {
+    let kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut rooms: Vec<PersonRoom> = kept.by_room.values().filter(|room| !room.group).cloned().collect();
+
+    rooms.sort_by_key(|room| std::cmp::Reverse(room.room));
+    rooms
   }
 
   /// A group `account` started, kept under Telegram's own number for it, so the provider answers it afterwards.
@@ -106,10 +144,11 @@ impl PersonRooms {
       chat,
       title: title.map(str::to_owned),
       group: true,
+      gone: false,
     };
 
     self.kept_line(&made);
-    self.kept.lock().unwrap_or_else(PoisonError::into_inner).by_room.insert(chat, made);
+    self.kept.lock().unwrap_or_else(PoisonError::into_inner).take(made);
   }
 
   // A record written at the end of the file, where one is kept.

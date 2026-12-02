@@ -196,9 +196,10 @@ struct PresenceHeard {
 
 impl Seam {
   /// The room `account`'s chat stands for: a one-to-one's band room, any other chat's own number; none for the chat
-  /// with one of the provider's bots, which is that bot's to read.
+  /// with one of the provider's bots, which is that bot's to read, and for the account's own number, which names that
+  /// chat with the provider's bot.
   pub fn room_of(&self, account: i64, chat: i64, title: Option<&str>) -> Option<i64> {
-    if self.bots.contains(&chat) {
+    if self.bots.contains(&chat) || self.accounts.me(account) == Some(chat) {
       return None;
     }
 
