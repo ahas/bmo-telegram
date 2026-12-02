@@ -17,7 +17,9 @@ const BELOW: i64 = 1_000_000_000;
 
 /// The moves to tell: each one-to-one of one account alone with somebody who never wrote to the bot, from the other
 /// person's number to the room it has. A person two accounts have a one-to-one with is passed over, since which of them
-/// the room under that number was read through is not known; `bots` are the numbers of the provider's bots.
+/// the room under that number was read through is not known; `bots` are the numbers of the provider's bots. A room given
+/// an account's chat with itself is let go and told the other way about, to the account's own number, which names its
+/// person's chat with the bot; the two number no line alike.
 pub fn moves(rooms: &PersonRooms, seen: &Seen, accounts: &Accounts, bots: &BTreeSet<i64>) -> Vec<RoomMove> {
   let mut by_chat: BTreeMap<i64, Vec<i64>> = BTreeMap::new();
 
@@ -28,6 +30,13 @@ pub fn moves(rooms: &PersonRooms, seen: &Seen, accounts: &Accounts, bots: &BTree
       by_chat.entry(held.chat).or_default().push(held.room);
     }
   }
+
+  let own = rooms.gone().into_iter().map(|held| RoomMove {
+    via: crate::VIA.to_owned(),
+    from_room_id: held.room,
+    to_room_id: held.chat,
+    numbers: vec![],
+  });
 
   by_chat
     .into_iter()
@@ -47,6 +56,7 @@ pub fn moves(rooms: &PersonRooms, seen: &Seen, accounts: &Accounts, bots: &BTree
       }),
       _ => None,
     })
+    .chain(own)
     .collect()
 }
 

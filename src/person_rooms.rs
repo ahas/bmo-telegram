@@ -3,7 +3,7 @@
 //! own here, numbered in a band Telegram numbers no chat in and below the supervisors' bots' one-to-ones, and kept
 //! in the provider's data folder, one record a room, so a restart gives every one-to-one the room it had.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
@@ -37,6 +37,7 @@ struct Kept {
   lowest: Option<i64>,
   by_room: HashMap<i64, PersonRoom>,
   by_chat: HashMap<(i64, i64), i64>,
+  let_go: BTreeMap<i64, PersonRoom>,
 }
 
 impl Kept {
@@ -50,6 +51,7 @@ impl Kept {
     if room.gone {
       self.by_chat.remove(&(room.account, room.chat));
       self.by_room.remove(&room.room);
+      self.let_go.insert(room.room, room);
     } else {
       self.by_room.insert(room.room, room);
     }
@@ -125,6 +127,13 @@ impl PersonRooms {
 
     self.kept_line(&gone);
     kept.take(gone);
+  }
+
+  /// Every room let go, each with the account's own number its chat is under.
+  pub fn gone(&self) -> Vec<PersonRoom> {
+    let kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+
+    kept.let_go.values().cloned().collect()
   }
 
   /// Every person's one-to-one given a room.

@@ -229,7 +229,8 @@ directions ride on runs (`docs/boundary-api.md`, 「The seam over runs」):
   person who wrote to the bot, whose number is their private chat with it, a person two accounts have a one-to-one
   with, since which of them was read under that number is not known, an account's own number and the bots'.
 - **An account's own number is its person's chat with the bot** wherever the account's resident names it, in a
-  listing, a contact or a picture (`docs/reader.md`), so it is given no band room; one given it before is let go.
+  listing, a contact or a picture (`docs/reader.md`), so it is given no band room. One given it before is let go, and
+  told to the receiving side as a room moved to the account's own number, with no line's number shared.
 - **Its past is carried into it from Telegram.** On an account's first reading, every one-to-one among its dialogs
   is walked back to its start by the history walk and handed over as `history` into its band room, which the
   receiving side keeps as a one-to-one of a set account, by the person's keeping choice; the walk's progress is

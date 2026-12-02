@@ -36,19 +36,21 @@ async fn only_a_one_to_one_that_is_one_account_s_and_no_chat_with_the_bot_is_tol
 
   let one = told(&rooms);
 
-  assert_eq!(one.len(), 1);
+  assert_eq!(one.len(), 2);
   assert_eq!((one[0].from_room_id, one[0].to_room_id), (friend, FIRST_ROOM));
   assert_eq!(
     [one[0].renumbered(-998_930_657), one[0].renumbered(-1), one[0].renumbered(9)],
     [1_069_343, 999_999_999, 9]
   );
 
-  // The account's own number names its person's chat with the bot: its room is let go, and no later one takes it.
+  // The account's own number names its person's chat with the bot: its room is let go and told as that chat's, and no
+  // later one takes it.
+  assert_eq!((one[1].from_room_id, one[1].to_room_id, one[1].numbers.len()), (FIRST_ROOM - 4, ME, 0));
   assert_eq!(rooms.held(ACCOUNT, ME), None);
 
   let kept = PersonRooms::kept_in(file);
 
   assert_eq!(kept.held(ACCOUNT, ME), None);
   assert_eq!(kept.room_of(ACCOUNT, 1004, None), FIRST_ROOM - 6);
-  assert_eq!(told(&kept).len(), 2);
+  assert_eq!(told(&kept).len(), 3);
 }
