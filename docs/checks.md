@@ -14,6 +14,9 @@ personal-data check is the testbed's, enabled in the declaration, and runs with 
 - **Manifests.** Only Cargo manifests stand at the root. The one other build tool's manifest in the
   repository is the person's program's, in `reader/`.
 - **Layout.** No tracked path holds a directory named after the directory it stands in.
+- **Another script's letters.** No code file holds one, written as itself or by its escape, but for the lines the
+  ledger `korean-ledger.json` counts: the marks a web address ends before and the address the test reads. The testbed's
+  language check reads it as a change closes.
 - **Hangul.** No tracked file holds a Hangul character: every word this provider writes or matches on is
   English. The README is the exception: it stands at the root in English, Korean, Japanese and Chinese
   (`README.md` and `README.<language>.md`), each opening with a line naming every language in its own script.

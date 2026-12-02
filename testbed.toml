@@ -14,6 +14,8 @@ dir = "tools"
 
 [check]
 quick = ["layout", "dependencies", "cargo-profile", "shared-versions", "personal-data"]
+# The marks of another script a web address ends before, and the address the test reads.
+korean_ledger = "korean-ledger.json"
 base_libraries = ["bmo-app-transport", "bmo-chat", "bmo-chat-client", "bmo-ui"]
 
 # The repository whose root holds the shared versions the manifests and the lock hold to.
