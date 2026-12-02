@@ -530,6 +530,37 @@ async fn the_echo_of_the_owner_s_send_is_not_handed_over_again_by_number_or_by_w
   assert_eq!(handed_ids(&receiver), [950, 7_000, 7_002]);
 }
 
+/// In a basic group the account's numbers are not the room's, so the send answers none; the bot account's reading of
+/// the line tells its number under the send's tag.
+#[tokio::test]
+async fn a_line_sent_into_a_basic_group_is_told_under_the_number_the_bot_reads_it_by() {
+  let up = standing(Some(true)).await;
+  let (receiver, _heard) = KeptReceiver::new();
+  let mut request = as_owner(GROUP, "see you");
+
+  request.tag = Some("41".to_owned());
+
+  let sent = up.provider.send(request).await.unwrap();
+
+  assert!(
+    matches!(
+      &sent,
+      ChatSendResult::Sent(ChatSent {
+        message_id: None,
+        ..
+      })
+    ),
+    "{sent:?}"
+  );
+  up.telegram
+    .message(receiver.clone(), from_owner(GROUP, 7_001, "see you"))
+    .await
+    .unwrap();
+
+  assert_eq!(handed_ids(&receiver), [7_001]);
+  assert_eq!(receiver.held.lock().unwrap()[&(GROUP, 7_001)].context.tag.as_deref(), Some("41"));
+}
+
 /// The avatar stands on the account alone: active while the reader has it connected, and inactive with
 /// the reader's reason, the same as the owner's own voice, where it does not or no reader stands.
 #[tokio::test]
@@ -1028,7 +1059,7 @@ async fn a_message_from_the_owner_waits_for_a_send_in_the_owner_s_voice_still_go
   let waiting = {
     let echoes = echoes.clone();
 
-    tokio::spawn(async move { echoes.echo(OwnerAct::Said, GROUP, 7_001, "see you").await })
+    tokio::spawn(async move { echoes.echo(OwnerAct::Said, GROUP, 7_001, "see you").await.is_some() })
   };
 
   tokio::time::sleep(Duration::from_millis(50)).await;
@@ -1039,7 +1070,7 @@ async fn a_message_from_the_owner_waits_for_a_send_in_the_owner_s_voice_still_go
 
   assert!(waiting.await.unwrap());
   // With no send going, a message from the owner nobody noted is the owner's own at once.
-  assert!(!echoes.echo(OwnerAct::Said, GROUP, 7_002, "see you").await);
+  assert_eq!(echoes.echo(OwnerAct::Said, GROUP, 7_002, "see you").await, None);
 }
 
 #[test]

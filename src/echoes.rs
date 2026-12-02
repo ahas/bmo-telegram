@@ -39,7 +39,16 @@ struct Note {
   // provider's own elsewhere — where it is kept for telling, never for matching.
   id: Option<i64>,
   words: String,
+  // The send's tag, where the send answered no number the receiving side could hold the line by.
+  tag: Option<String>,
   at: Instant,
+}
+
+/// What a message the bot account read is the echo of: the send's tag where the receiving side is to be told the
+/// number the bot account reads it by.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Echo {
+  pub tag: Option<String>,
 }
 
 impl Note {
@@ -121,6 +130,11 @@ impl Echoes {
   /// One thing a send in a person's voice made: what it is, its room, the number a person's account knows it
   /// by where it named one, and the words Telegram holds for it.
   pub fn noted(&self, act: OwnerAct, room: i64, id: Option<i64>, words: &str) {
+    self.noted_for(act, room, id, words, None);
+  }
+
+  /// The same, with the tag of the send it was made by, for its echo to carry.
+  pub fn noted_for(&self, act: OwnerAct, room: i64, id: Option<i64>, words: &str, tag: Option<String>) {
     {
       let mut notes = self.notes.lock().unwrap_or_else(PoisonError::into_inner);
 
@@ -130,6 +144,7 @@ impl Echoes {
         room,
         id,
         words: words.to_owned(),
+        tag,
         at: Instant::now(),
       });
 
@@ -141,10 +156,10 @@ impl Echoes {
     self.settled.notify_waiters();
   }
 
-  /// Whether what the bot account read from the owner, the `act` it shows, is the echo of a send in the owner's
-  /// voice: the note it answers is let go. While such a send into its room is still going, it waits for that
+  /// The send in the owner's voice that what the bot account read from the owner, the `act` it shows, is the echo of,
+  /// where it is one's: the note it answers is let go. While such a send into its room is still going, it waits for that
   /// send to end, gone out or failed.
-  pub async fn echo(&self, act: OwnerAct, room: i64, id: i64, words: &str) -> bool {
+  pub async fn echo(&self, act: OwnerAct, room: i64, id: i64, words: &str) -> Option<Echo> {
     loop {
       let mut settled = std::pin::pin!(self.settled.notified());
 
@@ -156,12 +171,11 @@ impl Echoes {
         notes.forget_stale();
 
         if let Some(at) = notes.made.iter().position(|note| note.answers(act, room, id, words)) {
-          notes.made.remove(at);
-          return true;
+          return notes.made.remove(at).map(|note| Echo { tag: note.tag });
         }
 
         if !notes.going.contains_key(&room) {
-          return false;
+          return None;
         }
       }
 

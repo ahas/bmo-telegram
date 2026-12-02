@@ -17,7 +17,7 @@ use crate::accounts::OwnNumbers;
 use crate::albums::AlbumNames;
 use crate::avatar::AvatarLines;
 use crate::bot_api::BotApi;
-use crate::echoes::{Echoes, OwnerAct};
+use crate::echoes::{Echo, Echoes, OwnerAct};
 use crate::file_ids::FileIds;
 use crate::gather::Gatherer;
 use crate::kinds::Message;
@@ -426,15 +426,34 @@ impl Telegram {
     });
   }
 
-  // Whether a message the bot account read, showing `act`, is an account's own and the echo of a send in that voice.
-  async fn owners_echo(&self, act: OwnerAct, message: &Message) -> bool {
+  // The send in an account's voice that a message the bot account read, showing `act`, is the echo of, where it is
+  // the account's own and one's echo.
+  async fn owners_echo(&self, act: OwnerAct, message: &Message) -> Option<Echo> {
     if !message.from.as_ref().is_some_and(|from| self.own.holds(from.id)) {
-      return false;
+      return None;
     }
 
     let words = message.text.as_deref().or(message.caption.as_deref()).unwrap_or_default();
 
     self.echoes.echo(act, message.chat.id, message.message_id, words).await
+  }
+
+  // The echo of a send that answered no number, handed over under the bot account's number for it with the send's tag,
+  // so the receiving side holds its message under a number its writer's acts reach it by. Nothing is said again: the
+  // receiving side knows the message by the tag.
+  async fn echo_numbered(&self, receiver: Arc<dyn ChatReceiver>, message: &Message, tag: String) {
+    let (chat_id, message_id) = (message.chat.id, message.message_id);
+
+    self.lines.bots(message);
+
+    let mut reading = read(message, self.me(), self.owner_id, self.listened(chat_id));
+    let Some(handed) = reading.message_mut() else { return };
+
+    handed.context.tag = Some(tag);
+
+    if let Err(why) = receiver.hand_over(chat_id, message_id, handed.clone()).await {
+      eprintln!("telegram: the number {message_id} of a line sent in chat {chat_id} was not told: {why}");
+    }
   }
 
   /// One new message: handed over as it reads, its picture with it, its file and assets promised and gathered
@@ -455,7 +474,11 @@ impl Telegram {
     // it already.
     let act = if message.pinned_message.is_some() { OwnerAct::Pinned } else { OwnerAct::Said };
 
-    if self.owners_echo(act, &message).await {
+    if let Some(echo) = self.owners_echo(act, &message).await {
+      if let Some(tag) = echo.tag {
+        self.echo_numbered(receiver, &message, tag).await;
+      }
+
       return Ok(());
     }
 
@@ -541,7 +564,7 @@ impl Telegram {
     self.lines.edited(&message);
 
     // The person's own edit, made in a person's voice: the sender holds it already.
-    if self.owners_echo(OwnerAct::Edited, &message).await || !self.listened(chat_id) {
+    if self.owners_echo(OwnerAct::Edited, &message).await.is_some() || !self.listened(chat_id) {
       return Ok(());
     }
 

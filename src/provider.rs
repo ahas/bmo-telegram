@@ -597,6 +597,7 @@ impl TelegramProvider {
       echoes,
       voice,
       prefix,
+      tag: request.tag.as_deref(),
     };
 
     voice.send(request).await

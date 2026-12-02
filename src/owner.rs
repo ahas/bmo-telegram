@@ -197,6 +197,8 @@ pub struct OwnerVoice<'a> {
   pub echoes: &'a Echoes,
   pub voice: ChatVoice,
   pub prefix: Option<&'a str>,
+  /// The send's own tag, which the echo of what it made carries where the send answers no number.
+  pub tag: Option<&'a str>,
 }
 
 impl OwnerVoice<'_> {
@@ -262,6 +264,14 @@ impl OwnerVoice<'_> {
       Named::Unnamed(why) => Err(refused(POLICY.refused(&why))),
       Named::Refused(refusal) => Err(refused(refusal)),
     })
+  }
+
+  // A message the send went out as, noted for its echo: the first of them with the send's tag where the room's numbers
+  // are another reading's, so the number the bot account reads it by is told.
+  fn note_said(&self, chat_id: i64, id: Option<i64>, words: &str, first: bool) {
+    let tag = self.tag.filter(|_| first && !self.numbers_own).map(str::to_owned);
+
+    self.echoes.noted_for(OwnerAct::Said, chat_id, id, words, tag);
   }
 
   // The markdown in the parts it goes out in, behind the prefix where there is one.
@@ -364,7 +374,7 @@ impl OwnerVoice<'_> {
         // account (docs/reader.md, 「Numbers」): the copy the sender keeps stands under it, and the echo note
         // matches such a room's lines by their words.
         AsOwner::Sent(went) => {
-          self.echoes.noted(OwnerAct::Said, chat_id, went.message_id, &went.words);
+          self.note_said(chat_id, went.message_id, &went.words, first.is_none());
           self.speaker.spoke_in(chat_id);
           first.get_or_insert(went.message_id);
         }
@@ -425,8 +435,8 @@ impl OwnerVoice<'_> {
           went_any = true;
           self.speaker.spoke_in(chat_id);
 
-          for one in &went {
-            self.echoes.noted(OwnerAct::Said, chat_id, one.message_id, &one.words);
+          for (place, one) in went.iter().enumerate() {
+            self.note_said(chat_id, one.message_id, &one.words, at == 0 && place == 0);
           }
 
           first = first.or(went.into_iter().find_map(|one| one.message_id));

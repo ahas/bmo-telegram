@@ -472,16 +472,19 @@ the bot's. A send that names no voice, or `bot-account`, goes as the bot's.
   and the account's number under the provider's numbering in a basic group the account is recorded as reading, so
   the copy the sender keeps stands under a number that cannot meet a line the bot account read. A send into a
   basic group read through another account, or through none yet, answers no number (`docs/people.md`,
-  「Numbers」). An act answers the number it was asked about.
-- **Its echo is not handed over.** The bot account sees in its rooms what a person's account does there, all of it
+  「Numbers」); where the bot account reads that group, the line's echo tells the number the bot account knows it by
+  (below), and the person's edit, deletion, pin or reaction of it names that number. An act answers the number it was asked about.
+- **Its echo is no message.** The bot account sees in its rooms what a person's account does there, all of it
   from the account's own number: a message it sends as a new message, an edit as an edited message, and a pin as
   the service message Telegram writes for it. Each of these a send in a person's account made is noted, in memory
   and for five minutes, by what it is (a message, an edit or a pin), its room, the account's own number, the
   number the send answered it under and the words Telegram holds for it, a pin's service message holding none.
   What the bot account reads from that number that answers a note of its own kind is that send's echo: the note
-  is let go and nothing is handed over, since the sender holds it already. In a supergroup or a channel the
+  is let go and nothing new is handed over, since the sender holds it already. In a supergroup or a channel the
   number answers the note; in any other room the words do, the oldest note first, since there the bot account
-  knows the line by a number of its own, which the receiving side does not hold for it. An unpin, a pin Telegram
+  knows the line by a number of its own. Where the send answered no number, its first message's echo is handed over
+  under that number with the send's `tag`, by which the receiving side knows the message it holds, and stands in the
+  ledger as any line the bot account read, so an act on it finds the account's own line. An unpin, a pin Telegram
   wrote no service message for (the message was pinned already) and an edit to the words the line already said
   show the bot account nothing, and are not noted. Anything from the account that comes while a send in it into
   its room is still going waits for that send to end, gone out or failed, before it is matched.
