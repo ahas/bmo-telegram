@@ -292,8 +292,11 @@ Who is writing in a room now and who is reachable now, told to the receiving sid
 - **A row that is no bot of another supervisor's is left out,** and the reason is said: a secret that does not
   read, or holds no token (a number, `:`, then the token's letters), and a row that names the service's own bot,
   which is the default answerer's account and is never stood up as a supervisor's bot of its own.
-- **A send naming a supervisor goes out through that supervisor's bot** in the bot's voice, and its message is kept
-  in the ledger as the service's own bot's are, so its echo is known. Whatever it sends, words or an act in the
+- **A send naming a supervisor goes out through that supervisor's bot** in the bot's voice, and every message it
+  went out as, each picture of an album among them, is noted as that send's: a people's account reads the bot as
+  another bot and hands its messages over, and each one noted comes back as nothing. A message read from that bot
+  while a send of it into the room is still going waits for the send to end, so a read that comes before the
+  send answers is known all the same. Whatever it sends, words or an act in the
   supervisor's own name, is that bot's alone: where the bot cannot — the supervisor has none here, it is not in the
   room, or Telegram turns it down — the refusal is the answer, and nothing goes out in another account. The
   service's own bot is the default answerer's and never speaks for another supervisor; the receiver sends refused

@@ -16,6 +16,7 @@ import { base64Of, handedMessage, roomFacts } from "./service";
 
 import type { Api, TelegramClient as Client } from "telegram";
 import type { NewMessageEvent } from "telegram/events";
+import type { AlbumNames } from "./albums";
 import type { TestDc } from "./config";
 import type { Peers } from "./media";
 import type { OwnSends } from "./sends";
@@ -25,6 +26,7 @@ export interface ReaderDeps {
   peers: Peers;
   service: Service;
   sends: OwnSends;
+  albums: AlbumNames;
 }
 
 const kinds = POLICY.kinds;
@@ -177,6 +179,12 @@ export async function ingest(deps: ReaderDeps, client: Client, event: NewMessage
     return;
   }
 
+  // A message of an album crosses naming the album, so every picture of it is kept as one send's. The album is
+  // named before anything is awaited, so the first of its messages read is the first Telegram delivered.
+  const album =
+    message.groupedId === undefined || message.groupedId === null
+      ? null
+      : deps.albums.name(chatId, message.groupedId.toString(), providerMessageId(chatId, message.id));
   const room = await deps.service.listened(chatId);
 
   if (!room.listened) {
@@ -234,6 +242,8 @@ export async function ingest(deps: ReaderDeps, client: Client, event: NewMessage
     context,
     room: roomFacts(chatId, deps.peers.botId),
   });
+
+  handed.album = album;
 
   // A photo, or an image sent as an uncompressed file: handed over as words are, with its bytes where they
   // could be had.

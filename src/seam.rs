@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use crate::VIA;
 use crate::accounts::{Accounts, Dispatch, basic_group};
 use crate::avatar::AvatarLines;
+use crate::echoes::{Echoes, OwnerAct};
 use crate::kept_avatars::KeptAvatars;
 use crate::people::{PumpAnswer, Request};
 use crate::person_rooms::PersonRooms;
@@ -91,6 +92,8 @@ pub struct Seam {
   pub person_rooms: Arc<PersonRooms>,
   /// The provider's bots' numbers, its own and every supervisor's: a chat with one is that bot's to read.
   pub bots: BTreeSet<i64>,
+  /// What the supervisors' bots sent, so a person's account's reading of it is known as their sends' echo.
+  pub bot_sends: Arc<Echoes>,
   pub kept: Arc<KeptAvatars>,
 }
 
@@ -195,6 +198,19 @@ struct PresenceHeard {
 }
 
 impl Seam {
+  // Whether a message an account read is the echo of a send of one of the provider's bots: one from a bot's number
+  // that answers what that send went out as, by its number or its words as the echo notes are matched. A message
+  // read while such a send into its room is still going waits for that send to end.
+  async fn bot_sends_echo(&self, chat: i64, message_id: i64, message: &HandedMessage) -> bool {
+    if !message.sender_id.is_some_and(|sender| self.bots.contains(&sender)) {
+      return false;
+    }
+
+    let words = message.context.spoken_text.as_deref().unwrap_or_default();
+
+    self.bot_sends.echo(OwnerAct::Said, chat, message_id, words).await.is_some()
+  }
+
   /// The room `account`'s chat stands for: a one-to-one's band room, any other chat's own number; none for the chat
   /// with one of the provider's bots, which is that bot's to read, and for the account's own number, which names that
   /// chat with the provider's bot.
@@ -259,6 +275,12 @@ impl Seam {
         // A basic group is read through one account alone, the first to hand a line of it over, so two accounts'
         // numbers never meet in it.
         if basic_group(chat) && !self.accounts.claims_basic(room, account) {
+          return done();
+        }
+
+        // A message a supervisor's bot sent is its send's echo, every message of an album alike: the receiving side
+        // holds the send already (docs/telegram.md, 「A bot for each supervisor」).
+        if self.bot_sends_echo(chat, message_id, &message).await {
           return done();
         }
 

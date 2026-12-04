@@ -67,6 +67,8 @@ hands the line on under the account's `accountId` (`docs/boundary-api.md`, 「Th
 - **A message with words only** goes as a live message.
 - **A picture,** or an image sent as an uncompressed file, goes as a live message carrying its bytes, as words
   do; where the bytes could not be had, without them.
+- **A message of an album** names the album by the number the first of its messages read crosses with, so
+  every picture of one album is kept as one send's.
 - **Any other file** — a document, a sound, a video, a sticker — goes at once as a live message saying
   `gathering`, its bytes following as a `gathered` patch, kept with the file's kind or not kept with the
   policy's reason.
