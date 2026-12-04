@@ -19,7 +19,7 @@ use bmo_chat::{
   ChatVoice,
 };
 use bmo_telegram::compose::{caption, text_parts};
-use bmo_telegram::echoes::{Echoes, OwnerAct, numbered_for_everyone};
+use bmo_telegram::echoes::{Echoes, OwnerAct, WAITS_AT_MOST, numbered_for_everyone};
 use bmo_telegram::file_ids::FileIds;
 use bmo_telegram::kept_avatars::KeptAvatars;
 use bmo_telegram::lines::words_hash;
@@ -1071,6 +1071,24 @@ async fn a_message_from_the_owner_waits_for_a_send_in_the_owner_s_voice_still_go
   assert!(waiting.await.unwrap());
   // With no send going, a message from the owner nobody noted is the owner's own at once.
   assert_eq!(echoes.echo(OwnerAct::Said, GROUP, 7_002, "see you").await, None);
+}
+
+/// A send that never answers holds a room's reads only up to the bound: past it the message read is no send's and
+/// goes on, and an echo the send notes once it ends is still known while its note is kept (docs/telegram.md, 「A bot
+/// for each supervisor」).
+#[tokio::test(start_paused = true)]
+async fn a_send_that_never_answers_frees_its_rooms_reads_at_the_bound() {
+  let echoes = Arc::new(Echoes::default());
+  let going = echoes.going(GROUP);
+  let began = tokio::time::Instant::now();
+
+  assert_eq!(echoes.echo(OwnerAct::Said, GROUP, 7_001, "first").await, None);
+  assert_eq!(began.elapsed(), WAITS_AT_MOST, "the read waits out the bound and no longer");
+
+  echoes.noted(OwnerAct::Said, GROUP, Some(31), "second");
+  drop(going);
+
+  assert!(echoes.echo(OwnerAct::Said, GROUP, 7_002, "second").await.is_some());
 }
 
 #[test]

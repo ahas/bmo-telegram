@@ -296,7 +296,10 @@ Who is writing in a room now and who is reachable now, told to the receiving sid
   went out as, each picture of an album among them, is noted as that send's: a people's account reads the bot as
   another bot and hands its messages over, and each one noted comes back as nothing. A message read from that bot
   while a send of it into the room is still going waits for the send to end, so a read that comes before the
-  send answers is known all the same. Whatever it sends, words or an act in the
+  send answers is known all the same. It waits two minutes at the longest: a send that never answers holds the
+  room's reads no longer, and a message read past the bound before its send noted it is handed over as that bot's.
+  A message read once the send has ended is known by its note for as long as the note is kept. Whatever it sends,
+  words or an act in the
   supervisor's own name, is that bot's alone: where the bot cannot — the supervisor has none here, it is not in the
   room, or Telegram turns it down — the refusal is the answer, and nothing goes out in another account. The
   service's own bot is the default answerer's and never speaks for another supervisor; the receiver sends refused
@@ -490,7 +493,8 @@ the bot's. A send that names no voice, or `bot-account`, goes as the bot's.
   ledger as any line the bot account read, so an act on it finds the account's own line. An unpin, a pin Telegram
   wrote no service message for (the message was pinned already) and an edit to the words the line already said
   show the bot account nothing, and are not noted. Anything from the account that comes while a send in it into
-  its room is still going waits for that send to end, gone out or failed, before it is matched.
+  its room is still going waits for that send to end, gone out or failed, before it is matched, two minutes at the
+  longest, as a supervisor's bot's send is waited on (「A bot for each supervisor」).
 
 ### The avatar
 

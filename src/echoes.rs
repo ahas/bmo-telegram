@@ -15,6 +15,10 @@ use tokio::time::Instant;
 /// How long a note waits for its echo.
 pub const KEPT_FOR: Duration = Duration::from_secs(300);
 
+/// The longest a message read waits on a send into its room still going, so a send that never answers holds no
+/// room's reads past it (docs/telegram.md, 「A bot for each supervisor」).
+pub const WAITS_AT_MOST: Duration = Duration::from_secs(120);
+
 // The most notes kept at once; the oldest goes first.
 const MOST: usize = 512;
 
@@ -160,8 +164,10 @@ impl Echoes {
 
   /// The send in the owner's voice that what the bot account read from the owner, the `act` it shows, is the echo of,
   /// where it is one's: the note it answers is let go. While such a send into its room is still going, it waits for that
-  /// send to end, gone out or failed.
+  /// send to end, gone out or failed, for `WAITS_AT_MOST` at the longest; past it the message is no send's.
   pub async fn echo(&self, act: OwnerAct, room: i64, id: i64, words: &str) -> Option<Echo> {
+    let until = Instant::now() + WAITS_AT_MOST;
+
     loop {
       let mut settled = std::pin::pin!(self.settled.notified());
 
@@ -181,7 +187,9 @@ impl Echoes {
         }
       }
 
-      settled.await;
+      if tokio::time::timeout_at(until, settled).await.is_err() {
+        return None;
+      }
     }
   }
 }
