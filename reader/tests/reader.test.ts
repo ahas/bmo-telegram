@@ -7,6 +7,7 @@
 import { describe, expect, test } from "bun:test";
 import bigInt from "big-integer";
 
+import { AlbumNames } from "../src/albums";
 import { mtproto } from "../src/mtproto";
 import { providerMessageId } from "../src/numbering";
 import { handsOver, ingest } from "../src/reader";
@@ -67,7 +68,7 @@ describe("ingest", () => {
   const readerOf = (room: RoomReading, sends = new OwnSends()) => {
     const service = { ...keptService(), listened: async () => room };
 
-    return { service, sends, deps: { peers: { me: OWNER_ID, botId }, service, sends } };
+    return { service, sends, deps: { peers: { me: OWNER_ID, botId }, service, sends, albums: new AlbumNames() } };
   };
 
   test("an outgoing message in a room whose people are the account's goes as its own words, under the provider's number", async () => {
@@ -137,6 +138,36 @@ describe("ingest", () => {
     await read;
 
     expect(service.handed).toEqual([]);
+  });
+
+  test("every picture of another bot's album sent within one second crosses, each naming the album's first", async () => {
+    const { Api } = mtproto();
+    const { service, deps } = readerOf({ listened: true, people: false, tells: false });
+    const supergroup = -1_000_000_000_007;
+    const sender = new Api.User({ id: bigInt(9), firstName: "Other", bot: true } as never);
+    const reading = { downloadMedia: async () => new Uint8Array([1, 2, 3]) } as unknown as TelegramClient;
+    const picture = (id: number, group: number): NewMessageEvent => {
+      const message = new Api.Message({
+        id,
+        message: "",
+        date: 1_700_000_000,
+        groupedId: bigInt(group),
+        media: new Api.MessageMediaPhoto({
+          photo: new Api.Photo({ id: bigInt(id), accessHash: bigInt(1), fileReference: Buffer.from([]), date: 1_700_000_000, sizes: [], dcId: 2 } as never),
+        }),
+      } as never);
+
+      Object.assign(message, { getSender: async () => sender, getChat: async () => sender });
+
+      return { message, chatId: bigInt(supergroup) } as unknown as NewMessageEvent;
+    };
+    const ids = Array.from({ length: 10 }, (_, at) => 1_000 + at);
+
+    await Promise.all([...ids.map((id) => ingest(deps, reading, picture(id, 77))), ingest(deps, reading, picture(2_000, 78))]);
+
+    expect(
+      service.handed.map((one) => (one.kind === "message" ? [one.messageId, one.message.album, one.message.files.length] : null)),
+    ).toEqual([...ids.map((id) => [id, 1_000, 1]), [2_000, 2_000, 1]]);
   });
 
   test("a sticker goes under its placeholder with the sticker in its metadata, its scene following as a sticker", async () => {

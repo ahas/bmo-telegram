@@ -5,6 +5,7 @@
 
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
+import { AlbumNames } from "./albums";
 import { startAvatarSweeper } from "./avatars";
 import { places } from "./config";
 import { contactLister, makeGroup, startChat } from "./contacts";
@@ -155,7 +156,7 @@ export async function openAccount(
   const history: HistoryDeps = { client, peers, service, store };
   let online: Online | null = null;
 
-  startReader({ peers, service, sends }, client);
+  startReader({ peers, service, sends, albums: new AlbumNames() }, client);
   startHistory(history);
   startAvatarSweeper({ client, store, service, avatarDir: where.avatars, me: peers.me, botId: peers.botId });
 

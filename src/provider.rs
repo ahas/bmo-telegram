@@ -94,6 +94,8 @@ pub struct TelegramProvider {
   speaker: Speaker,
   // Each supervisor's own bot, by the supervisor's name (docs/telegram.md, 「A bot for each supervisor」).
   bots: std::collections::BTreeMap<String, Speaker>,
+  // What the supervisors' bots sent, noted so a person's account reading it back knows it as their sends' echo.
+  bot_sends: Arc<crate::echoes::Echoes>,
   // Each supervisor's bot read for its one-to-ones, by the supervisor's name, and the rooms those one-to-ones are
   // given (docs/telegram.md, 「A bot for each supervisor」).
   private_readers: std::collections::BTreeMap<String, Arc<Telegram>>,
@@ -205,6 +207,7 @@ impl TelegramProvider {
     Self {
       speaker: Speaker::new(telegram.api().clone(), sending, seen, telegram.lines().clone()),
       bots: Default::default(),
+      bot_sends: Arc::default(),
       private_readers: Default::default(),
       dm_rooms: Arc::default(),
       accounts,
@@ -281,12 +284,18 @@ impl TelegramProvider {
           self.speaker.sending.clone(),
           self.speaker.seen().clone(),
           self.speaker.lines.clone(),
-        );
+        )
+        .noting_sends(self.bot_sends.clone());
 
         (name.clone(), bot)
       })
       .collect();
     self
+  }
+
+  /// What the supervisors' bots sent, for a person's account's reading of it to be known as their sends' echo.
+  pub fn bot_sends(&self) -> Arc<crate::echoes::Echoes> {
+    self.bot_sends.clone()
   }
 
   /// The numbers of the provider's bots, its own and every supervisor's: a chat with one is that bot's to read.
@@ -1097,6 +1106,8 @@ impl ChatProvider for TelegramProvider {
           speaker: speaker.clone(),
         }));
       };
+
+      let _going = self.bot_sends.going(request.room_id);
 
       return bot.send(request.room_id, request.reply_to_message_id, &request.send).await;
     }

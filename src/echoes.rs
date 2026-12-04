@@ -1,7 +1,9 @@
 //! What a send in a person's voice made (docs/telegram.md, 「The account's voice」): the messages it went out as,
 //! the edit it made and the service message of the pin it made, noted so the bot account's sight of each — the
 //! owner's own doing, seen from the bot's side of the room — is known as that send's echo and not handed over
-//! again. Kept in memory: an echo comes within moments of its send.
+//! again. A supervisor's bot notes the messages its sends went out as the same way, for a people's account's
+//! sight of them (docs/telegram.md, 「A bot for each supervisor」). Kept in memory: an echo comes within moments
+//! of its send.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};

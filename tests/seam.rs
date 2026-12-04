@@ -14,6 +14,7 @@ use bmo_chat::{ChatPresence, ChatPresenceState, FileItem, MessageFile, ReceiverR
 use bmo_telegram::accounts::{Accounts, OwnNumbers};
 use bmo_telegram::avatar::AvatarLines;
 use bmo_telegram::compose::Part;
+use bmo_telegram::echoes::OwnerAct;
 use bmo_telegram::kept_avatars::KeptAvatars;
 use bmo_telegram::lines::{Line, Lines};
 use bmo_telegram::person_rooms::{FIRST_ROOM, PersonRooms};
@@ -32,6 +33,8 @@ const ACCOUNT: i64 = 31;
 const OTHER: i64 = 32;
 // The provider's own bot.
 const BOT: i64 = 7_000_000_001;
+// A supervisor's bot of the provider's.
+const SUPERVISOR_BOT: i64 = 7_000_000_002;
 // A person the account has a one-to-one with.
 const PERSON: i64 = 77;
 
@@ -298,7 +301,8 @@ async fn seam_over(receiver: Arc<KeptReceiver>, rooms: Vec<ReceiverRoom>) -> Ser
     avatar,
     accounts: accounts.clone(),
     person_rooms: person_rooms.clone(),
-    bots: [BOT].into(),
+    bots: [BOT, SUPERVISOR_BOT].into(),
+    bot_sends: Arc::default(),
     kept: Arc::new(KeptAvatars::in_folder(pictures.path().to_path_buf())),
   };
 
@@ -841,4 +845,88 @@ async fn the_bot_s_one_to_one_with_the_account_s_person_wears_the_bot_s_picture(
     }]
   );
   assert_eq!(served.receiver.avatar_changes.lock().unwrap()[0].room_ids, [OWNER]);
+}
+
+// One picture of an album a bot sent in `BOT_ROOM`, as an account reads it: all of an album's in one second, its
+// words the placeholder, naming the album's first message where `album` is given.
+fn album_picture(sender: i64, message_id: i64, album: Option<i64>) -> Value {
+  json!({
+    "kind": "message",
+    "roomId": BOT_ROOM,
+    "messageId": message_id,
+    "message": {
+      "origin": "live",
+      "senderId": sender, "senderName": "Helper", "sentAt": 1_700_000_000_000_i64,
+      "text": "[Photo]", "replyToMessageId": null, "via": "telegram", "album": album,
+      "mode": "human-reader",
+      "context": { "roomTitle": "Room", "carriesFile": true },
+      "room": { "kind": "group", "identity": BOT },
+      "files": [{ "id": format!("photo-{message_id}"), "name": format!("{message_id}.jpg"), "mime": "image/jpeg",
+        "bytes": "AQID", "kind": "photo" }]
+    }
+  })
+}
+
+/// Every picture of an album a supervisor's bot sent, read back through an account, is that send's echo and goes
+/// on to nobody, whether the account reads it while the send is still going or once it has answered; every picture
+/// of an album another bot sent in one second goes on, each naming the album (docs/telegram.md, 「A bot for each
+/// supervisor」).
+#[tokio::test]
+async fn an_album_a_supervisor_s_bot_sent_comes_back_as_nothing_and_another_bot_s_goes_on_whole() {
+  let (receiver, _heard) = KeptReceiver::new();
+  let served = Arc::new(seam_over(receiver, Vec::new()).await);
+  let sends = served.seam.bot_sends.clone();
+  let answered = |first: i64| {
+    for id in first..first + 10 {
+      sends.noted(OwnerAct::Said, BOT_ROOM, Some(id), "");
+    }
+  };
+
+  // The first album is read whole before its send answers: each read waits for the send to end.
+  let going = sends.going(BOT_ROOM);
+  let reads: Vec<_> = (100..110)
+    .map(|id| {
+      let served = served.clone();
+
+      tokio::spawn(
+        async move { served.post("/reader/inbound", &album_picture(SUPERVISOR_BOT, id, None)).await },
+      )
+    })
+    .collect();
+
+  tokio::task::yield_now().await;
+  assert!(reads.iter().all(|read| !read.is_finished()), "the reads wait while the send is going");
+
+  answered(100);
+  drop(going);
+
+  for read in reads {
+    assert_eq!(read.await.unwrap().0, 200);
+  }
+
+  // The second is read once its send has answered.
+  answered(200);
+
+  for id in 200..210 {
+    assert_eq!(served.post("/reader/inbound", &album_picture(SUPERVISOR_BOT, id, None)).await.0, 200);
+  }
+
+  // Another bot's album, every picture in the same second.
+  for id in 300..310 {
+    assert_eq!(served.post("/reader/inbound", &album_picture(9, id, Some(300))).await.0, 200);
+  }
+
+  let handed: Vec<(Value, usize)> = served
+    .receiver
+    .handed
+    .lock()
+    .unwrap()
+    .iter()
+    .map(|(_, body)| (body["album"].clone(), body["files"].as_array().map_or(0, Vec::len)))
+    .collect();
+  let mut held: Vec<(i64, i64)> = served.receiver.held.lock().unwrap().keys().copied().collect();
+
+  held.sort();
+  assert_eq!(handed, vec![(json!(300), 1); 10]);
+  assert_eq!(held, (300..310).map(|id| (BOT_ROOM, id)).collect::<Vec<_>>());
 }

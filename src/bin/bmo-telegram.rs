@@ -178,6 +178,7 @@ async fn serve() -> Result<(), String> {
     accounts: accounts.clone(),
     person_rooms,
     bots: provider.bot_numbers(),
+    bot_sends: provider.bot_sends(),
     kept,
   });
 

@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use crate::bot_api::{Answered, BotApi, kept_alive};
 use crate::compose::text_parts;
+use crate::echoes::{Echoes, OwnerAct};
 use crate::lines::Lines;
 use crate::policy::POLICY;
 use crate::seen::Seen;
@@ -34,6 +35,9 @@ pub struct Speaker {
   seen: Arc<Seen>,
   // Whose numbering each line of a room numbered per account stands under, the bot account's sends among them.
   pub(crate) lines: Arc<Lines>,
+  // Where the messages this speaker's sends go out as are noted, for the account that reads them back to know them
+  // as those sends' echo: a supervisor's bot's, whose messages a person's account reads as another bot's.
+  sends: Option<Arc<Echoes>>,
 }
 
 impl Speaker {
@@ -77,6 +81,31 @@ pub fn message_id(answered: &Answered) -> Option<i64> {
     .and_then(Value::as_i64)
 }
 
+// Each message a send answered, one or the several of an album, noted by its room, its number and the words
+// Telegram holds for it.
+fn noted(sends: &Echoes, result: &Value) {
+  let messages = match result {
+    Value::Array(messages) => messages.iter().collect(),
+    one => vec![one],
+  };
+
+  for message in messages {
+    let (Some(room), Some(id)) = (
+      message.pointer("/chat/id").and_then(Value::as_i64),
+      message.get("message_id").and_then(Value::as_i64),
+    ) else {
+      continue;
+    };
+    let words = message
+      .get("text")
+      .or(message.get("caption"))
+      .and_then(Value::as_str)
+      .unwrap_or_default();
+
+    sends.noted(OwnerAct::Said, room, Some(id), words);
+  }
+}
+
 // What Telegram says of a reply target it has no message for.
 const REPLY_TARGET_GONE: &str = "message to be replied not found";
 
@@ -93,13 +122,28 @@ impl Speaker {
       web: kept_alive(),
       seen,
       lines,
+      sends: None,
     }
   }
 
-  // What Telegram answered a call with, the messages the bot account sent or edited kept in the ledger.
-  fn kept(&self, answered: Answered) -> Answered {
+  /// The same speaker, every message its sends go out as noted in `sends` (docs/telegram.md, 「A bot for each
+  /// supervisor」).
+  pub fn noting_sends(self, sends: Arc<Echoes>) -> Self {
+    Self {
+      sends: Some(sends),
+      ..self
+    }
+  }
+
+  // What Telegram answered a call with, the messages the bot account sent or edited kept in the ledger, and every
+  // message a send went out as noted where this speaker notes its sends.
+  fn kept(&self, method: &str, answered: Answered) -> Answered {
     if let Some(result) = answered.result.as_ref().filter(|_| answered.ok) {
       self.lines.answered(result);
+
+      if let Some(sends) = self.sends.as_ref().filter(|_| method.starts_with("send")) {
+        noted(sends, result);
+      }
     }
 
     answered
@@ -109,7 +153,7 @@ impl Speaker {
   pub(crate) async fn call(&self, method: &str, body: &Value) -> Result<Answered, ChatFailure> {
     let answered = self.api.answered(method, body).await.map_err(|why| format!("{method}: {why}"))?;
 
-    Ok(self.kept(answered))
+    Ok(self.kept(method, answered))
   }
 
   /// One method asked with a form, which is how a file goes up.
@@ -120,7 +164,7 @@ impl Speaker {
   ) -> Result<Answered, ChatFailure> {
     let answered = self.api.answered_form(method, form).await.map_err(|why| format!("{method}: {why}"))?;
 
-    Ok(self.kept(answered))
+    Ok(self.kept(method, answered))
   }
 
   /// A room sent into, kept in the record of rooms seen.
