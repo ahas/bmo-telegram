@@ -200,7 +200,7 @@ struct PresenceHeard {
 impl Seam {
   // Whether a message an account read is the echo of a send of one of the provider's bots: one from a bot's number
   // that answers what that send went out as, by its number or its words as the echo notes are matched. A message
-  // read while such a send into its room is still going waits for that send to end.
+  // read while such a send into its room is still going waits for that send to end, up to the echoes' bound.
   async fn bot_sends_echo(&self, chat: i64, message_id: i64, message: &HandedMessage) -> bool {
     if !message.sender_id.is_some_and(|sender| self.bots.contains(&sender)) {
       return false;
