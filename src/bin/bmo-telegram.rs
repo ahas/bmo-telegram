@@ -70,12 +70,16 @@ enum Command {
 async fn stopped() {
   let interrupted = tokio::signal::ctrl_c();
   let terminated = async {
+    #[cfg(unix)]
     match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
       Ok(mut terminate) => {
         terminate.recv().await;
       }
       Err(_) => std::future::pending::<()>().await,
     }
+    // A system with no terminate signal is stopped by the interrupt alone.
+    #[cfg(not(unix))]
+    std::future::pending::<()>().await;
   };
 
   tokio::select! {
