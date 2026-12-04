@@ -9,10 +9,8 @@ only through the node service's runs.
 
 ## Rules
 
-- **`docs/` is canonical.** Read the document covering a change before changing code. A change that would
-  make it wrong or incomplete repairs it first, stating what is true now, and the code is then written to
-  match. `docs/boundary-api.md` states every route this provider serves, every call it makes on another unit,
-  the seam between the service and the person's program and the configuration it reads.
+- **A document is optional.** Where one is written, it states concise structural facts and goals only, as
+  "feature A works through B"; an existing one that says far more may be cut down to that.
 - **No `bmo-*` dependency but the base libraries** `bmo-app-transport`, `bmo-chat`, `bmo-chat-client` and
   `bmo-ui`. Another unit is reached over HTTP on the road the transport gives it, as the boundary states; a
   helper an old shared crate held is copied into a crate here. The person's program depends on no `@bmo/`
@@ -36,7 +34,6 @@ only through the node service's runs.
   `src/`; a private function a test needs becomes public in its own module.
 - **No directory named after its parent** (no `x/x`), and **only Cargo manifests at the root**: the root
   `Cargo.toml` is the workspace and also the service's package. The person's program's `package.json` is in `reader/`.
-- **Documents state what is true now**: no change history, no quoted source and no file-and-line pins.
 
 ## Checks
 
