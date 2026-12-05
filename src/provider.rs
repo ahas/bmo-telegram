@@ -897,13 +897,17 @@ impl ChatProvider for TelegramProvider {
   }
 
   // The rooms of the account a call names through its messenger account, each chat once (docs/telegram.md, 「The
-  // rooms」); the bot's own rooms where it names none.
+  // rooms」); the bot's own rooms where it names no account at all. One that names an account and no messenger
+  // account of it fails: no other account's rooms answer for it.
   async fn account_rooms_through(
     &self,
     account_id: Option<i64>,
     messenger: Option<&ChatMessengerAccount>,
   ) -> Result<Vec<ProviderRoom>, ChatFailure> {
     let Some(messenger) = messenger else {
+      if account_id.is_some() {
+        return Err(format!("the account's rooms were not read: {}", POLICY.people.account_unnamed).into());
+      }
       return self.account_rooms().await;
     };
     let (account, client) = self
@@ -949,13 +953,19 @@ impl ChatProvider for TelegramProvider {
   }
 
   // A person's contacts, listed through their account's resident where the call hands their messenger account
-  // (docs/people.md); none otherwise, since the bot accounts have none.
+  // (docs/people.md); none where it names no account at all, since the bot accounts have none. One that names an
+  // account and no messenger account of it fails: no other account's contacts answer for it.
   async fn contacts_through(
     &self,
     account_id: Option<i64>,
     messenger: Option<&ChatMessengerAccount>,
   ) -> Result<Vec<ChatContact>, ChatFailure> {
     let Some(messenger) = messenger else {
+      if account_id.is_some() {
+        return Err(
+          format!("the person's contacts were not read: {}", POLICY.people.account_unnamed).into(),
+        );
+      }
       return Ok(Vec::new());
     };
     let (account, client) = self
@@ -1046,6 +1056,9 @@ impl ChatProvider for TelegramProvider {
   // (docs/telegram.md, 「Contacts and starting a conversation」).
   async fn start_chat(&self, request: ChatStartRequest) -> Result<ChatStartResult, ChatFailure> {
     let Some(messenger) = request.messenger_account.clone() else {
+      if request.account_id.is_none() {
+        return Ok(ChatStartResult::Refused(POLICY.account_required(&POLICY.people.start_unnamed)));
+      }
       return Ok(ChatStartResult::Refused(POLICY.person(&POLICY.people.account_unnamed, &[])));
     };
     let (account, client) = match self.account_client(request.account_id, &messenger).await {

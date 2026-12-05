@@ -50,6 +50,7 @@ pub struct People {
   pub own_way: String,
   pub no_node: String,
   pub account_unnamed: String,
+  pub start_unnamed: String,
   pub code_sent: String,
   pub code_wrong: String,
   pub password_needed: String,
@@ -221,6 +222,14 @@ impl Policy {
   /// A sticker asked for where no sticker set is configured.
   pub fn sticker_unset(&self) -> ChatRefusal {
     self.platform(self.refusals.sticker_unset.clone())
+  }
+
+  /// A call for a person that names no account of theirs.
+  pub fn account_required(&self, why: &str) -> ChatRefusal {
+    ChatRefusal::AccountRequired {
+      label: self.telegram.label.clone(),
+      detail: why.to_owned(),
+    }
   }
 
   /// A send asked to be spoken in a mode that is not running, `why` the mode's own reason, or in one the

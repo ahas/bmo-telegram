@@ -53,7 +53,9 @@ resident_powershell = "$s = New-CimInstance -ClassName Win32_ProcessStartup -Cli
 # The reasons a call for a person's account is refused with, each the detail of an `account-unavailable` refusal.
 own_way = "Telegram reads a person's account through a node of theirs alone; set the messenger account to a node."
 no_node = "The person's messenger account names no node to connect from."
-account_unnamed = "A conversation is started in a person's own account, and the call names no messenger account."
+account_unnamed = "The call is for a person's own account and names no messenger account of theirs; the person has set no Telegram account."
+# The detail of the `account-required` refusal of a start that names no account at all.
+start_unnamed = "A conversation is started in a person's own account, and the call names no account."
 code_sent = "Telegram sent a login code to the person's Telegram app; type it into the code field of their Telegram messenger account, and the next call signs the account in."
 code_wrong = "Telegram called the login code wrong; type the code Telegram sent into the code field of the Telegram messenger account."
 password_needed = "The Telegram account asks for its two-step password; type it into the password field of the Telegram messenger account."

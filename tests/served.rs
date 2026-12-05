@@ -694,6 +694,11 @@ async fn a_person_s_contacts_are_listed_with_their_one_to_one() {
     ])
   );
   assert_eq!(asked_get(&served.base, "/contacts").await.1["items"], json!([]));
+  assert_ne!(
+    asked_get(&served.base, &format!("/contacts?accountId={ACCOUNT}")).await.0,
+    200,
+    "an account with no messenger account of it lists no one else's contacts"
+  );
 }
 
 /// A conversation started through a person's account: a one-to-one with a contact is its band room, read-only, and
@@ -748,8 +753,23 @@ async fn a_conversation_is_started_through_the_account_named() {
   let (status, unnamed) = asked(&served.base, "/rooms", json!({ "contactId": CONTACT })).await;
 
   assert_eq!(
-    (status, unnamed["error"].clone()),
-    (422, json!(format!("Telegram: {}", POLICY.people.account_unnamed)))
+    (status, unnamed),
+    (
+      422,
+      json!({ "code": "account-required", "error": format!("Telegram: {}", POLICY.people.start_unnamed) })
+    )
+  );
+
+  let (status, unset) =
+    asked(&served.base, "/rooms", json!({ "contactId": CONTACT, "accountId": ACCOUNT })).await;
+
+  assert_eq!(
+    (status, unset["code"].clone(), unset["error"].clone()),
+    (
+      422,
+      json!("account-unavailable"),
+      json!(format!("Telegram: {}", POLICY.people.account_unnamed))
+    )
   );
 }
 

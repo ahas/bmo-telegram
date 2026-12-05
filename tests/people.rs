@@ -540,8 +540,11 @@ async fn a_person_s_contacts_rooms_and_one_to_ones_are_theirs_alone() {
     [FIRST_ROOM, -4_242, 9_001],
     "the band room, the group, and the bot's one-to-one with the person"
   );
-  // No account named lists the bot's own rooms alone.
-  assert!(provider.contacts_through(Some(ACCOUNT), None).await.unwrap().is_empty());
+  // No account named lists no contacts; an account named without a messenger account of it lists nothing in
+  // another account's place.
+  assert!(provider.contacts_through(None, None).await.unwrap().is_empty());
+  assert!(provider.contacts_through(Some(ACCOUNT), None).await.is_err());
+  assert!(provider.account_rooms_through(Some(ACCOUNT), None).await.is_err());
 
   match provider.send(words(room, ACCOUNT, Some(on_node()))).await.unwrap() {
     ChatSendResult::Sent(sent) => assert_eq!(sent.message_id, Some(40)),
@@ -636,6 +639,15 @@ async fn a_conversation_is_started_in_the_account_named_and_never_in_none() {
 
   match provider.start_chat(start(ChatStart::OneToOne { contact_id: 502 }, None)).await.unwrap() {
     ChatStartResult::Refused(refusal) => assert_eq!(detail(&refusal), POLICY.people.account_unnamed),
+    other => panic!("{other:?}"),
+  }
+
+  let unnamed = ChatStartRequest::new(ChatStart::OneToOne { contact_id: 502 });
+
+  match provider.start_chat(unnamed).await.unwrap() {
+    ChatStartResult::Refused(ChatRefusal::AccountRequired { detail, .. }) => {
+      assert_eq!(detail, POLICY.people.start_unnamed)
+    }
     other => panic!("{other:?}"),
   }
 }
