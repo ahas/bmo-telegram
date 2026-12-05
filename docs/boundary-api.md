@@ -323,6 +323,13 @@ This provider's own:
 | `BMO_TELEGRAM_SECRETS` | the deployment's saved-secret folder, the data root's `env/`, where a secret of a name stands as one file of that name: each supervisor's bot token is read from the file its registration names |
 | `BMO_TELEGRAM_PERSON_PROGRAMS` | the folder the person's program is kept in, one executable for each system; the release's `person/` where unset |
 
+The two tokens the installer makes for this provider, `telegram.route` (`env/telegram-route.token`, the value of
+`BMO_TELEGRAM_TOKEN` and of the receiver's road) and `telegram.node-caller` (`env/telegram-node.token`, the file
+`BMO_TELEGRAM_NODE_TOKEN_FILE` names), are `sk-bmo-` followed by random hex; one made before as bare hex keeps
+working, since every reader compares the whole value. Each is rotated to the new form by `bmo install --rotate
+telegram.route` or `bmo install --rotate telegram.node-caller`, which makes it anew, carries it into the settings
+files holding the old value and restarts the services reading it.
+
 ## Statements about siblings
 
 - **The gate** still says this provider folds a reply's parts by its own code and is to ask `POST

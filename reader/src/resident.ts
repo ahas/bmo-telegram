@@ -31,6 +31,10 @@ export const longestReopenMs = 60_000;
 /** The longest a pump may hold its request waiting for one to come. */
 export const longestPumpWaitMs = 60_000;
 
+/** What the resident's own token opens with, so a secret-shape sweep finds it by its prefix alone; random hex
+ * follows it. */
+export const residentTokenPrefix = "sk-bmo-";
+
 /** What the resident says of the account: whether it is connected, why not, and its own number once known. */
 export interface ResidentState {
   connected: boolean;
@@ -108,7 +112,7 @@ export class Resident {
   private readonly accountRoutes: (request: Request) => Promise<Response | null>;
 
   constructor(private readonly deps: ResidentDeps) {
-    this.token = deps.token ?? randomBytes(32).toString("hex");
+    this.token = deps.token ?? residentTokenPrefix + randomBytes(32).toString("hex");
     this.queue = new RequestQueue(deps.clock);
     this.service = queuedService(this.queue, () => this.registration !== null);
     this.lastPump = deps.clock.now();

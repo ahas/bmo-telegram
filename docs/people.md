@@ -134,7 +134,8 @@ it reads and hands over, is `docs/reader.md`; the routes and the configuration i
     then the next `ensure` starts it again.
 - **It listens on the node's loopback alone,** on a port the system gives it, with a token of its own, both written
   with its process number to `resident.json` in its folder, readable by the user alone. Every route it serves takes
-  that token. Nothing off the node reaches it: the node service cannot call into a node, and a node cannot call
+  that token. The token is `sk-bmo-` followed by random hex, made anew at each start, so it needs no rotation; a
+  resident started before carries a bare one, which its runs read from the same file and which keeps working. Nothing off the node reaches it: the node service cannot call into a node, and a node cannot call
   the service.
 - **It waits for the registration.** Started, it holds nothing of the app registration until a run hands it one;
   the first `ensure` or `pump` that reaches it does, and only then does it open the account.

@@ -133,6 +133,13 @@ describe("the resident", () => {
   });
 });
 
+test("a resident given no token makes one a secret-shape sweep finds by its prefix", () => {
+  const resident = new Resident({ clock: standingClock(1_000), exit: () => undefined, open: async () => await Promise.reject(new Error("unused")) });
+
+  expect(resident.token).toMatch(/^sk-bmo-[0-9a-f]{64}$/);
+  expect(resident.token).toMatch(/^sk-[A-Za-z0-9_-]{20,}$/);
+});
+
 test("the resident's file is readable by the user alone, and one that does not read is none", () => {
   const folder = scratch("resident");
   const file = `${folder}/resident.json`;
