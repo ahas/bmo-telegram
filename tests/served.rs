@@ -328,6 +328,11 @@ struct Served {
 /// The whole service served: the provider reading the stand-in's rooms, handing over to the stand-in receiver,
 /// the person's account read on its node and connected where `connected` says so.
 async fn stood(connected_account: bool) -> Served {
+  stood_under(connected_account, TOKEN).await
+}
+
+/// The whole service served as `stood` serves it, its routes under `token`.
+async fn stood_under(connected_account: bool, token: &str) -> Served {
   let bot = bot_api().await;
   let handed = Arc::new(Kept::default());
   let receiver_base = receiver_served(handed.clone()).await;
@@ -422,7 +427,7 @@ async fn stood(connected_account: bool) -> Served {
 
   assert!(provider.health().ready, "the provider is ready");
 
-  let app = service(provider.clone(), standing, TOKEN);
+  let app = service(provider.clone(), standing, token);
 
   Served {
     base: format!("http://127.0.0.1:{}", serve(app).await),
@@ -951,6 +956,22 @@ async fn the_service_s_own_routes_report_the_parts_serve_the_pictures_and_walk_a
   let (_, answer) = asked_get(&down.base, "/status").await;
 
   assert_eq!(answer["accounts"]["standing"], "inactive");
+}
+
+/// The installer's route token is taken bare, as written before the `sk-bmo-` prefix, and with it, by bmo-chat's
+/// provider routes and the repository's own alike.
+#[tokio::test]
+async fn the_route_token_is_taken_bare_or_with_the_sk_bmo_prefix() {
+  let bare = "ab".repeat(32);
+
+  for token in [bare.clone(), format!("sk-bmo-{bare}")] {
+    let served = stood_under(false, &token).await;
+    let caller = Wire::new(served.base.as_str(), token.as_str());
+
+    for route in ["/declaration", "/status"] {
+      assert_eq!(caller.get(route).await.expect("the service answers").status, 200, "{route} {token}");
+    }
+  }
 }
 
 /// The accounts the receiving side lists are read on their node as the service starts: what the account's resident

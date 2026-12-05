@@ -22,7 +22,8 @@ use bmo_telegram::accounts::{Accounts, Dispatch};
 use bmo_telegram::file_ids::FileIds;
 use bmo_telegram::kept_avatars::KeptAvatars;
 use bmo_telegram::people::{
-  Ensured, NodeRuns, NotDone, People, PeopleConfig, PumpAnswer, Relayed, Request, RunEnd, SignedIn,
+  Ensured, NodeRuns, NodeService, NotDone, People, PeopleConfig, PumpAnswer, Relayed, Request, RunEnd,
+  SignedIn,
 };
 use bmo_telegram::person_rooms::{FIRST_ROOM, PersonRooms};
 use bmo_telegram::policy::POLICY;
@@ -308,6 +309,35 @@ async fn a_road_not_configured_fails_every_act_saying_so() {
 
   assert!(!people.standing());
   assert_eq!(people.ensure(ACCOUNT, "pc").await, Err("BMO_TELEGRAM_NODE_URL not set".to_owned()));
+}
+
+/// The node-caller token, as the installer writes its file before the `sk-bmo-` prefix and with it, is presented to
+/// the node service whole.
+#[tokio::test]
+async fn the_node_caller_token_is_presented_bare_or_with_the_sk_bmo_prefix() {
+  let presented = Arc::new(Mutex::new(Vec::<String>::new()));
+  let heard = presented.clone();
+  let port = support::serve(Router::new().route(
+    "/nodes/{node}/runs",
+    post(move |headers: axum::http::HeaderMap| async move {
+      let authorization = headers.get("authorization").and_then(|value| value.to_str().ok());
+
+      heard.lock().unwrap().push(authorization.unwrap_or_default().to_owned());
+      Json(json!({ "shell": "sh", "exitCode": 0 }))
+    }),
+  ))
+  .await;
+  let folder = tempfile::tempdir().unwrap();
+  let file = folder.path().join("telegram-node.token");
+  let bare = "ab".repeat(32);
+
+  for token in [bare.clone(), format!("sk-bmo-{bare}")] {
+    std::fs::write(&file, format!("{token}\n")).unwrap();
+    let node = NodeService::new(&format!("http://127.0.0.1:{port}"), file.clone());
+
+    node.run(NODE, ACCOUNT, "true", None, BTreeMap::new()).await.expect("the run ends");
+    assert_eq!(presented.lock().unwrap().last().cloned(), Some(format!("Bearer {token}")));
+  }
 }
 
 #[test]
