@@ -40,8 +40,9 @@ it reads and hands over, is `docs/reader.md`; the routes and the configuration i
   `human-avatar` that names no account at all is refused `account-required` by bmo-chat's base, and one that names
   an account and no messenger account of it is refused `account-unavailable` with the policy's `mode_down`: no
   person's words go out in an account nobody named, the owner's included. A start, or a listing of rooms or
-  contacts, that names an account and no messenger account of it is refused or fails the same way; one that names
-  no account at all is the bot's own (`docs/telegram.md`, 「Contacts and starting a conversation」).
+  contacts, that names an account and no messenger account of it is refused or fails the same way. A listing that
+  names no account at all is the bot's own, and a start that names none is refused `account-required`
+  (`docs/telegram.md`, 「Contacts and starting a conversation」).
 - **A person's Telegram account is read through a node of theirs alone.** The provider declares `accountWays`
   `node`, so a person's messenger account names the node it connects from. A call that hands `own` instead is
   refused `account-unavailable`, saying that Telegram reads a person's account through their node, and nothing is tried.
