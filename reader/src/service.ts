@@ -44,7 +44,6 @@ export interface RoomReading {
 }
 
 export interface RoomFacts {
-  kind: "group";
   identity: number | null;
   privateTo: number | null;
 }
@@ -124,7 +123,6 @@ export const via = "telegram";
 /** What the provider knows of a room it hands a message of over. */
 export function roomFacts(chatId: number, botId: number | null): RoomFacts {
   return {
-    kind: "group",
     identity: botId,
     privateTo: chatId > 0 ? chatId : null,
   };

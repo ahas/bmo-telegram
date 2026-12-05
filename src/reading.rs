@@ -3,7 +3,7 @@
 //! is decided here: no allow list, no command, no routing. What is here is what only Telegram's reading can do.
 
 use bmo_chat::{
-  ChatVoice, HandedMessage, InboundChatContext, LinePerson, MessageLine, MessageOrigin, RoomFacts, RoomKind,
+  ChatVoice, HandedMessage, InboundChatContext, LinePerson, MessageLine, MessageOrigin, RoomFacts,
 };
 use serde_json::{Map, Value};
 
@@ -70,9 +70,8 @@ pub fn sender_name(message: &Message) -> String {
 
 /// What the provider knows of the room a message came from: Telegram numbers a one-to-one by its person,
 /// above zero, and a group, a supergroup or a channel below it.
-pub fn room_facts(chat_id: i64, owner_id: i64, me: i64) -> RoomFacts {
+pub fn room_facts(chat_id: i64, me: i64) -> RoomFacts {
   RoomFacts {
-    kind: Some(if chat_id == owner_id { RoomKind::Owner } else { RoomKind::Group }),
     identity: Some(me),
     private_to: (chat_id > 0).then_some(chat_id),
   }
@@ -124,7 +123,7 @@ fn line(message: &Message) -> Option<MessageLine> {
     .map(|member| MessageLine::person_left(&person(member), by(std::slice::from_ref(member)).as_ref()))
 }
 
-fn handed(message: &Message, text: &str, origin: MessageOrigin, owner_id: i64, me: i64) -> HandedMessage {
+fn handed(message: &Message, text: &str, origin: MessageOrigin, me: i64) -> HandedMessage {
   HandedMessage {
     origin,
     sender_id: message.from.as_ref().map(|from| from.id),
@@ -137,7 +136,7 @@ fn handed(message: &Message, text: &str, origin: MessageOrigin, owner_id: i64, m
     album: None,
     mode: ChatVoice::BotAccount,
     context: context(message),
-    room: room_facts(message.chat.id, owner_id, me),
+    room: room_facts(message.chat.id, me),
     files: Vec::new(),
     gathering: false,
     gather_failure: None,
@@ -154,15 +153,10 @@ pub fn carries_file(message: &Message) -> bool {
     || message.voice.is_some()
 }
 
-fn picture_message(message: &Message, picture: Option<Picture>, owner_id: i64, me: i64) -> Reading {
+fn picture_message(message: &Message, picture: Option<Picture>, me: i64) -> Reading {
   let caption = message.caption.clone();
-  let mut handed = handed(
-    message,
-    caption.as_deref().unwrap_or(&POLICY.pictures.mark),
-    MessageOrigin::Live,
-    owner_id,
-    me,
-  );
+  let mut handed =
+    handed(message, caption.as_deref().unwrap_or(&POLICY.pictures.mark), MessageOrigin::Live, me);
 
   handed.context.spoken_text = caption;
   handed.context.carries_file = picture.is_some();
@@ -170,12 +164,12 @@ fn picture_message(message: &Message, picture: Option<Picture>, owner_id: i64, m
   Reading::Picture(handed, picture)
 }
 
-/// What becomes of a new message: `me` is the bot's own number, `owner_id` the owner's, and `listened`
-/// whether the room is one the receiver listens to at all, which is asked only to keep a file from being
-/// fetched for a room nobody listens to.
-pub fn read(message: &Message, me: i64, owner_id: i64, listened: bool) -> Reading {
+/// What becomes of a new message: `me` is the bot's own number and `listened` whether the room is one the
+/// receiver listens to at all, which is asked only to keep a file from being fetched for a room nobody listens
+/// to.
+pub fn read(message: &Message, me: i64, listened: bool) -> Reading {
   if let Some(text) = &message.text {
-    let mut handed = handed(message, text, MessageOrigin::Live, owner_id, me);
+    let mut handed = handed(message, text, MessageOrigin::Live, me);
 
     handed.context.spoken_text = Some(text.clone());
 
@@ -193,7 +187,7 @@ pub fn read(message: &Message, me: i64, owner_id: i64, listened: bool) -> Readin
       file_size: photo.file_size,
     });
 
-    return picture_message(message, largest, owner_id, me);
+    return picture_message(message, largest, me);
   }
 
   if carries_file(message) {
@@ -210,7 +204,6 @@ pub fn read(message: &Message, me: i64, owner_id: i64, listened: bool) -> Readin
             file_unique_id: document.file_unique_id.clone(),
             file_size: document.file_size,
           }),
-          owner_id,
           me,
         );
       }
@@ -220,7 +213,7 @@ pub fn read(message: &Message, me: i64, owner_id: i64, listened: bool) -> Readin
 
     return match describe(message) {
       Some(text) if !mine => {
-        let mut handed = handed(message, &text, MessageOrigin::Live, owner_id, me);
+        let mut handed = handed(message, &text, MessageOrigin::Live, me);
 
         handed.context.spoken_text = message.caption.clone();
         handed.context.carries_file = true;
@@ -234,7 +227,7 @@ pub fn read(message: &Message, me: i64, owner_id: i64, listened: bool) -> Readin
   match describe(message) {
     // A service message the bot itself caused — pinning its own board — is nobody's word.
     Some(text) if message.from.as_ref().is_none_or(|from| from.id != me) => {
-      Reading::Said(handed(message, &text, MessageOrigin::Live, owner_id, me))
+      Reading::Said(handed(message, &text, MessageOrigin::Live, me))
     }
     _ => Reading::Nothing,
   }
@@ -262,9 +255,9 @@ pub fn metadata(raw: &Value) -> Option<Value> {
 }
 
 /// What becomes of an edited message.
-pub fn read_edit(message: &Message, raw: &Value, me: i64, owner_id: i64) -> Edit {
+pub fn read_edit(message: &Message, raw: &Value, me: i64) -> Edit {
   let said = describe(message).map(|text| {
-    let mut handed = handed(message, &text, MessageOrigin::Edit, owner_id, me);
+    let mut handed = handed(message, &text, MessageOrigin::Edit, me);
 
     handed.context.metadata = metadata(raw);
 

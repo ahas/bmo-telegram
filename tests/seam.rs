@@ -327,7 +327,7 @@ fn message(origin: &str, room_id: i64, message_id: i64, sender: i64) -> Value {
       "text": "words", "replyToMessageId": null, "via": "telegram", "album": null,
       "mode": "human-reader",
       "context": { "roomTitle": "Room", "carriesFile": true },
-      "room": { "kind": "group", "identity": BOT, "privateTo": (room_id > 0).then_some(room_id) },
+      "room": { "identity": BOT, "privateTo": (room_id > 0).then_some(room_id) },
       "files": [], "gathering": true
     }
   })
@@ -431,7 +431,7 @@ async fn what_a_resident_hands_over_goes_on_under_its_account_and_its_rooms_are_
   assert_eq!(handed[0].1["accountId"], ACCOUNT);
   // A room the bot is in keeps the bot's number as its identity; one it is not in, unread, carries none.
   assert_eq!(handed[0].1["room"]["identity"], BOT);
-  assert_eq!(handed[1].1["room"], json!({ "kind": "group" }));
+  assert_eq!(handed[1].1["room"], json!({}));
   assert_eq!(handed[2].1["gatherFailure"], "The file could not be kept.");
   assert_eq!(
     served.get("/reader/seen").await.1,
@@ -512,9 +512,9 @@ async fn a_one_to_one_crosses_into_its_band_room_and_the_chat_with_the_bot_is_th
   assert_eq!(handed.len(), 3);
   assert_eq!(
     (handed[0].1["roomId"].clone(), handed[0].1["room"].clone()),
-    (json!(room), json!({ "kind": "group", "privateTo": PERSON }))
+    (json!(room), json!({ "privateTo": PERSON }))
   );
-  assert_eq!(handed[2].1["room"], json!({ "kind": "group", "identity": OWNER }));
+  assert_eq!(handed[2].1["room"], json!({ "identity": OWNER }));
   assert_eq!(served.get("/reader/rooms").await.1["rooms"][0]["chatId"], PERSON);
   assert_eq!(served.get("/reader/seen").await.1["rooms"], json!([PERSON]));
 }
@@ -531,7 +531,7 @@ fn own_line(room_id: i64, message_id: i64, words: &str) -> Value {
       "text": words, "replyToMessageId": null, "via": "telegram", "album": null,
       "mode": "human-reader",
       "context": { "spokenText": words },
-      "room": { "kind": "group", "identity": BOT, "privateTo": (room_id > 0).then_some(room_id) },
+      "room": { "identity": BOT, "privateTo": (room_id > 0).then_some(room_id) },
       "files": []
     }
   })
@@ -577,8 +577,8 @@ async fn a_line_the_avatar_sent_read_back_through_an_account_goes_on_as_the_agen
     json!(tagged),
     "the tag stays on for the receiving side to read the agent off"
   );
-  assert_eq!(handed[2].1["room"], json!({ "kind": "group" }));
-  assert_eq!(handed[3].1["room"], json!({ "kind": "group", "identity": OWNER }));
+  assert_eq!(handed[2].1["room"], json!({}));
+  assert_eq!(handed[3].1["room"], json!({ "identity": OWNER }));
 }
 
 /// A person's words are the account's to hand over in its one-to-ones, and in another room the bot is not in only
@@ -860,7 +860,7 @@ fn album_picture(sender: i64, message_id: i64, album: Option<i64>) -> Value {
       "text": "[Photo]", "replyToMessageId": null, "via": "telegram", "album": album,
       "mode": "human-reader",
       "context": { "roomTitle": "Room", "carriesFile": true },
-      "room": { "kind": "group", "identity": BOT },
+      "room": { "identity": BOT },
       "files": [{ "id": format!("photo-{message_id}"), "name": format!("{message_id}.jpg"), "mime": "image/jpeg",
         "bytes": "AQID", "kind": "photo" }]
     }

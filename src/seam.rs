@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use async_trait::async_trait;
 use bmo_chat::{
   AvatarChange, ChatAvatarKind, ChatReceiver, FileBody, GatheredPatch, HandedMessage, MessageOrigin,
-  PersonPresence, PresenceChange, RoomKind, RoomQuery, TypingMark,
+  PersonPresence, PresenceChange, RoomQuery, TypingMark,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -290,8 +290,6 @@ impl Seam {
         // the receiving side reads it through this account, the account's own number as its identity and no person
         // of a one-to-one; where it does not, no identity and the person of a one-to-one.
         if !self.bot_in(room).await {
-          message.room.kind = Some(RoomKind::Group);
-
           if self.accounts.reads(account, room) {
             message.room.identity = self.accounts.me(account);
             message.room.private_to = None;

@@ -43,8 +43,8 @@ fixed contract and `docs/openapi.json` carries it.
 | `POST /rooms` | a conversation started by the account the call's messenger account names, a one-to-one with a contact or a group of contacts, answered with its room (`docs/telegram.md`, 「Contacts and starting a conversation」); refused `account-required` where the call names no account; refused `unsupported-capability` while `startChat` or `startGroup` is not declared |
 | `GET /contacts` | a page of the contacts of the account the call's messenger account names, asked of its resident, each with the one-to-one the account has with it; none where the call names no account, since the bot accounts have no contacts; an account named without its messenger account fails; refused `unsupported-capability` while `contactList` is not declared |
 | `GET /attached-person` | the number the named account stands under, its own Telegram number, as its resident or its sign-in last told it; null where neither has |
-| `GET /rooms/{roomId}` | what the provider knows of the room: whose it is, the identity its words stand under, its kind, its person and its title |
-| `GET /owner` | the owner's one-to-one with the bot, numbered by the owner |
+| `GET /rooms/{roomId}` | what the provider knows of the room: whose it is, the identity its words stand under, its person and its title |
+| `GET /people/{personId}/private-room` | the person's one-to-one with the bot, numbered by the person, where the bot is in it (`docs/telegram.md`, 「The rooms」); null otherwise |
 | `GET /rooms/{roomId}/members` | the room's members, through an account that read the room and through the bot account (`docs/telegram.md`, 「The members of a room」) |
 | `GET /rooms/{roomId}/messages/{messageId}/files` | the pictures and files a message carried, fetched again under the ids they crossed with, by the bot that handed them over or through an account that read the room |
 | `POST /dialect/readings` | the `telegram-html` dialect reading markdown |
@@ -103,7 +103,7 @@ What the provider hands over:
 - **A file a message carried crosses as a message file,** with its id, the same each time the same file
   crosses, a fetch through `GET /rooms/{roomId}/messages/{messageId}/files` included, and with the kind of file
   it is as far as Telegram says (`docs/telegram.md`, 「Reading a room」).
-- **The room's title** crosses as the context's `roomTitle`, the room facts (`kind`, `identity`, `privateTo`)
+- **The room's title** crosses as the context's `roomTitle`, the room facts (`identity`, `privateTo`)
   with every hand-over, and the message's time in epoch milliseconds. A hand-over read through an account
   carries the facts the room's own answer gives (`docs/telegram.md`, 「The rooms」).
 

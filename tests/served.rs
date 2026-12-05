@@ -577,7 +577,7 @@ async fn every_room_route_answers_for_a_room_the_provider_reads() {
     asked_get(&served.base, &format!("/rooms/{OWNER}")).await,
     (
       200,
-      json!({ "id": OWNER, "owns": true, "identity": BOT, "kind": "owner", "privateTo": OWNER,
+      json!({ "id": OWNER, "owns": true, "identity": BOT, "privateTo": OWNER,
       "title": "Board room", "modes": ["bot-account", "human-reader", "human-avatar"] })
     )
   );
@@ -585,7 +585,7 @@ async fn every_room_route_answers_for_a_room_the_provider_reads() {
     asked_get(&served.base, &format!("/rooms/{ROOM}")).await,
     (
       200,
-      json!({ "id": ROOM, "owns": true, "identity": BOT, "kind": "group", "privateTo": null,
+      json!({ "id": ROOM, "owns": true, "identity": BOT, "privateTo": null,
       "title": "Board room", "modes": ["bot-account", "human-reader", "human-avatar"] })
     )
   );
@@ -593,7 +593,7 @@ async fn every_room_route_answers_for_a_room_the_provider_reads() {
     asked_get(&served.base, &format!("/rooms/{PERSON_BAND}")).await,
     (
       200,
-      json!({ "id": PERSON_BAND, "owns": true, "identity": null, "kind": "group", "privateTo": PERSON,
+      json!({ "id": PERSON_BAND, "owns": true, "identity": null, "privateTo": PERSON,
       "title": "Someone", "modes": ["human-reader"] })
     )
   );
@@ -601,7 +601,7 @@ async fn every_room_route_answers_for_a_room_the_provider_reads() {
     asked_get(&served.base, &format!("/rooms/{ADDED_BAND}")).await,
     (
       200,
-      json!({ "id": ADDED_BAND, "owns": true, "identity": OWNER, "kind": "group", "privateTo": null,
+      json!({ "id": ADDED_BAND, "owns": true, "identity": OWNER, "privateTo": null,
       "title": "Added", "modes": ["human-reader", "human-avatar"] })
     )
   );
@@ -609,7 +609,28 @@ async fn every_room_route_answers_for_a_room_the_provider_reads() {
   let (status, unknown) = asked_get(&served.base, &format!("/rooms/{UNKNOWN_ROOM}")).await;
 
   assert_eq!((status, unknown["code"].clone()), (404, json!("not-found")));
-  assert_eq!(asked_get(&served.base, "/owner").await, (200, json!({ "roomId": OWNER })));
+}
+
+/// A person's private room is their one-to-one with the bot, numbered by the person: the owner's always, another
+/// person's once they have written to the bot privately, and none for a person who has not; a one-to-one with
+/// any person names that person as `privateTo`.
+#[tokio::test]
+async fn a_person_s_private_room_is_their_one_to_one_with_the_bot_once_the_bot_is_in_it() {
+  let served = stood(true).await;
+  let writer = 91;
+  let private_room = |person: i64| format!("/people/{person}/private-room");
+
+  assert_eq!(asked_get(&served.base, &private_room(writer)).await, (200, json!({ "roomId": null })));
+
+  served.seen.wrote_privately(writer);
+
+  assert_eq!(asked_get(&served.base, &private_room(OWNER)).await, (200, json!({ "roomId": OWNER })));
+  assert_eq!(asked_get(&served.base, &private_room(writer)).await, (200, json!({ "roomId": writer })));
+  assert_eq!(asked_get(&served.base, &private_room(ROOM)).await, (200, json!({ "roomId": null })));
+
+  let (status, room) = asked_get(&served.base, &format!("/rooms/{writer}")).await;
+
+  assert_eq!((status, &room["identity"], &room["privateTo"]), (200, &json!(BOT), &json!(writer)));
 }
 
 /// The rooms listed: with no account named, the bot's own rooms alone, so no person's chats are shown to another;
@@ -720,7 +741,7 @@ async fn a_conversation_is_started_through_the_account_named() {
   assert_eq!(status, 201);
   assert_eq!(
     room,
-    json!({ "id": band, "owns": true, "identity": null, "kind": "group", "privateTo": CONTACT, "title": "A contact",
+    json!({ "id": band, "owns": true, "identity": null, "privateTo": CONTACT, "title": "A contact",
       "modes": ["human-reader"] })
   );
   assert!(band <= FIRST_ROOM);
@@ -947,7 +968,7 @@ async fn what_an_account_s_resident_queues_reaches_the_receiver_under_its_accoun
       "text": "words", "replyToMessageId": null, "via": "telegram", "album": null,
       "mode": "human-reader",
       "context": { "roomTitle": "Someone" },
-      "room": { "kind": "group", "identity": BOT, "privateTo": PERSON },
+      "room": { "identity": BOT, "privateTo": PERSON },
       "files": [], "gathering": false
     }
   });

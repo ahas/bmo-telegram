@@ -103,13 +103,17 @@ people's accounts alone (「Typing and presence」).
   `docs/people.md`, 「Numbers」), by which the receiving side names a one-to-one; but a room the bot is not in
   that the receiving side reads carries none, one-to-one or not: it may be answered in the avatar voice, where the
   person in it speaks with the account's person and not with the agent.
+- **A person's private room** is their one-to-one with the bot, numbered by the person, wherever the bot is in it
+  as above; a person who has not written to the bot privately has none the bot can speak into, so none is
+  answered. A supervisor's bot or a person's own account is not this provider's account, and neither's
+  one-to-one is answered.
 - **The list** with no account named holds the bot's rooms, the owner's one-to-one and every room seen that the bot
   is in, each titled as Telegram tells the bot. With an account named it holds every chat of that account
   (`docs/reader.md`, 「The rooms of the account」), each once: a one-to-one under its band room, the account's chat
   with the provider's bot under the account's own number as the bot's room, and a chat the bot is also in as the
   bot's, under the account's title for it. Each is shaped as `GET /rooms/{roomId}` answers it, the `privateTo` and
-  `identity` above, every chat `group` but the owner's one-to-one with the bot. Whether the bot is in each room is asked of Telegram eight rooms at a time, each
-  answer kept as above, so walking the pages of a long list asks Telegram about each room once.
+  `identity` above. Whether the bot is in each room is asked of Telegram eight rooms at a time, each answer kept
+  as above, so walking the pages of a long list asks Telegram about each room once.
 
 ### The members of a room
 

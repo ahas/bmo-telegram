@@ -16,7 +16,7 @@ use bmo_chat::{
   ChatHealth, ChatMediaRequest, ChatMediaResult, ChatMember, ChatMembersResult, ChatMessengerAccount,
   ChatModeStanding, ChatNumberRanges, ChatNumberSpace, ChatNumbering, ChatPicture, ChatProvider, ChatReach,
   ChatReadMode, ChatReceiver, ChatRefusal, ChatSend, ChatSendRequest, ChatSendResult, ChatStartRequest,
-  ChatStartResult, ChatVoice, MessageFile, ProviderRoom, RoomKind,
+  ChatStartResult, ChatVoice, MessageFile, ProviderRoom,
 };
 use serde::Serialize;
 use telegram_dialect::TelegramHtml;
@@ -467,7 +467,6 @@ impl TelegramProvider {
         id: room,
         owns: true,
         identity: self.accounts.me(account),
-        kind: RoomKind::Group,
         private_to: None,
         title,
         modes: Some(vec![ChatVoice::HumanReader, ChatVoice::HumanAvatar]),
@@ -476,7 +475,6 @@ impl TelegramProvider {
         id: room,
         owns: true,
         identity: None,
-        kind: RoomKind::Group,
         private_to: person,
         title,
         modes: Some(vec![ChatVoice::HumanReader]),
@@ -835,7 +833,6 @@ impl ChatProvider for TelegramProvider {
         id: room_id,
         owns: true,
         identity: self.bots.get(&dm.supervisor).and_then(Speaker::identity),
-        kind: RoomKind::Group,
         private_to: Some(dm.person),
         title: None,
         modes: Some(vec![ChatVoice::BotAccount]),
@@ -872,8 +869,15 @@ impl ChatProvider for TelegramProvider {
     Ok(person_room)
   }
 
-  async fn owner_room(&self) -> Result<Option<i64>, ChatFailure> {
-    Ok(Some(self.telegram.owner_id()))
+  // A person's one-to-one with the bot, which Telegram numbers by the person: one the bot can speak into
+  // unprompted only once the person has started it (docs/telegram.md, 「The rooms」). A supervisor's bot or a
+  // person's own account is not this provider's account, so neither's one-to-one is answered.
+  async fn private_room(&self, person: i64) -> Result<Option<i64>, ChatFailure> {
+    if self.telegram.private_room_of(person).is_none() {
+      return Ok(None);
+    }
+
+    Ok(self.telegram.bot_in(person).await.then_some(person))
   }
 
   // The bot's own rooms alone, where no account is named: the owner's one-to-one and every room seen that the bot

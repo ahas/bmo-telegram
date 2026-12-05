@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use bmo_chat::{ChatMember, ChatReceiver, ChatVoice, GatheredPatch, MessageFile, ProviderRoom, RoomKind};
+use bmo_chat::{ChatMember, ChatReceiver, ChatVoice, GatheredPatch, MessageFile, ProviderRoom};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -208,11 +208,6 @@ impl Telegram {
     chat_id == self.owner_id || (-SAFE_INTEGER..=SAFE_INTEGER).contains(&chat_id)
   }
 
-  /// `owner` for the owner's one-to-one with the bot, `group` for any other room.
-  pub fn room_kind(&self, chat_id: i64) -> RoomKind {
-    if chat_id == self.owner_id { RoomKind::Owner } else { RoomKind::Group }
-  }
-
   /// The person of a one-to-one, which Telegram numbers by that person.
   pub fn private_room_of(&self, chat_id: i64) -> Option<i64> {
     (chat_id > 0).then_some(chat_id)
@@ -314,13 +309,12 @@ impl Telegram {
   }
 
   /// A room of the bot's as the protocol shapes it, under `title` and taking `modes`: the number the bot's words
-  /// carry there, its kind and the person of a one-to-one.
+  /// carry there and the person of a one-to-one.
   pub fn room_of(&self, chat_id: i64, title: Option<String>, modes: Vec<ChatVoice>) -> ProviderRoom {
     ProviderRoom {
       id: chat_id,
       owns: true,
       identity: Some(self.me()),
-      kind: self.room_kind(chat_id),
       private_to: self.private_room_of(chat_id),
       title,
       modes: Some(modes),
@@ -446,7 +440,7 @@ impl Telegram {
 
     self.lines.bots(message);
 
-    let mut reading = read(message, self.me(), self.owner_id, self.listened(chat_id));
+    let mut reading = read(message, self.me(), self.listened(chat_id));
     let Some(handed) = reading.message_mut() else { return };
 
     handed.context.tag = Some(tag);
@@ -486,7 +480,7 @@ impl Telegram {
 
     let listened = self.listened(chat_id);
     let assets = listened && Gatherer::has_assets(&raw);
-    let mut reading = read(&message, self.me(), self.owner_id, listened);
+    let mut reading = read(&message, self.me(), listened);
 
     // Named before anything is awaited, in the order the updates came.
     if let (Some(group), Some(handed)) = (message.media_group_id.as_deref(), reading.message_mut()) {
@@ -568,7 +562,7 @@ impl Telegram {
       return Ok(());
     }
 
-    let edit = read_edit(&message, &raw, self.me(), self.owner_id);
+    let edit = read_edit(&message, &raw, self.me());
     let Some(mut handed) = edit.said else {
       return Ok(());
     };

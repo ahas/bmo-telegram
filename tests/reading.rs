@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use bmo_chat::{ChatFileKind, ChatVoice, MessageOrigin, RoomFacts, RoomKind};
+use bmo_chat::{ChatFileKind, ChatVoice, MessageOrigin, RoomFacts};
 use bmo_telegram::albums::{AlbumNames, KEPT};
 use bmo_telegram::file_ids::FileIds;
 use bmo_telegram::files::audio_type;
@@ -16,11 +16,9 @@ use bmo_telegram::telegram::{TOKEN_MISSING, Telegram};
 use serde_json::{Value, json};
 
 const ME: i64 = 7_000_000_001;
-const OWNER: i64 = 42;
 
-fn room(kind: RoomKind, identity: i64, private_to: Option<i64>) -> RoomFacts {
+fn room(identity: i64, private_to: Option<i64>) -> RoomFacts {
   RoomFacts {
-    kind: Some(kind),
     identity: Some(identity),
     private_to,
   }
@@ -47,7 +45,7 @@ fn words_are_handed_over_with_who_said_them_what_they_answer_and_where_they_were
     "text": "hello"
   }"#;
 
-  let Reading::Said(handed) = read(&message(json), ME, OWNER, true) else {
+  let Reading::Said(handed) = read(&message(json), ME, true) else {
     panic!("words are said");
   };
 
@@ -60,7 +58,7 @@ fn words_are_handed_over_with_who_said_them_what_they_answer_and_where_they_were
   assert_eq!(handed.via, "telegram");
   assert_eq!(handed.album, None);
   assert_eq!(handed.mode, ChatVoice::BotAccount);
-  assert_eq!(handed.room, room(RoomKind::Group, ME, None));
+  assert_eq!(handed.room, room(ME, None));
   assert!(handed.files.is_empty());
   assert!(!handed.gathering);
   assert_eq!(handed.context.room_title.as_deref(), Some("Room"));
@@ -74,7 +72,7 @@ fn words_are_handed_over_with_who_said_them_what_they_answer_and_where_they_were
 fn words_are_handed_over_from_a_room_nobody_listens_to_and_the_receiver_decides() {
   let json = r#"{ "message_id": 1, "date": 1, "chat": { "id": 99999999999999999, "type": "group" }, "text": "words" }"#;
 
-  assert!(matches!(read(&message(json), ME, OWNER, false), Reading::Said(..)));
+  assert!(matches!(read(&message(json), ME, false), Reading::Said(..)));
 }
 
 #[test]
@@ -86,7 +84,7 @@ fn a_photo_asks_for_its_largest_size_and_goes_under_its_caption_or_the_placehold
                { "file_id": "large", "file_unique_id": "l", "width": 900, "height": 900, "file_size": 9000 } ]
   }"#;
 
-  let Reading::Picture(handed, picture) = read(&message(json), ME, OWNER, true) else {
+  let Reading::Picture(handed, picture) = read(&message(json), ME, true) else {
     panic!("a photo is a picture");
   };
 
@@ -103,7 +101,7 @@ fn a_photo_asks_for_its_largest_size_and_goes_under_its_caption_or_the_placehold
   assert!(handed.context.carries_file);
 
   let captioned = json.replace(r#""photo""#, r#""caption": "look at this", "photo""#);
-  let Reading::Picture(handed, _) = read(&message(&captioned), ME, OWNER, true) else {
+  let Reading::Picture(handed, _) = read(&message(&captioned), ME, true) else {
     panic!("a photo is a picture");
   };
 
@@ -116,7 +114,7 @@ fn nothing_but_words_is_taken_from_a_room_nobody_listens_to() {
   let json = r#"{ "message_id": 2, "date": 5, "chat": { "id": 1, "type": "private" },
     "photo": [ { "file_id": "only", "file_unique_id": "o", "width": 1, "height": 1 } ] }"#;
 
-  assert!(matches!(read(&message(json), ME, OWNER, false), Reading::Nothing));
+  assert!(matches!(read(&message(json), ME, false), Reading::Nothing));
 }
 
 #[test]
@@ -130,16 +128,15 @@ fn a_picture_sent_as_a_file_is_a_picture_and_an_svg_is_a_file() {
   };
 
   assert!(matches!(
-    read(&message(&document("image/png", "a.png")), ME, OWNER, true),
+    read(&message(&document("image/png", "a.png")), ME, true),
     Reading::Picture(_, Some(Picture { ref file_id, .. })) if file_id == "doc"
   ));
   assert!(matches!(
-    read(&message(&document("application/octet-stream", "b.JPG")), ME, OWNER, true),
+    read(&message(&document("application/octet-stream", "b.JPG")), ME, true),
     Reading::Picture(..)
   ));
 
-  let Reading::Attachment(handed) = read(&message(&document("image/svg+xml", "c.svg")), ME, OWNER, true)
-  else {
+  let Reading::Attachment(handed) = read(&message(&document("image/svg+xml", "c.svg")), ME, true) else {
     panic!("an svg is a file");
   };
 
@@ -156,7 +153,7 @@ fn a_file_the_bot_sent_itself_is_left_to_the_sender_that_sent_it() {
       "voice": {{ "file_id": "v", "file_unique_id": "v", "duration": 75 }} }}"#
   );
 
-  assert!(matches!(read(&message(&json), ME, OWNER, true), Reading::FileOnly));
+  assert!(matches!(read(&message(&json), ME, true), Reading::FileOnly));
 }
 
 #[test]
@@ -165,7 +162,7 @@ fn a_voice_is_described_with_its_length_and_its_caption() {
     "from": { "id": 9, "is_bot": false, "first_name": "Tester" }, "caption": "listen",
     "voice": { "file_id": "v", "file_unique_id": "v", "duration": 75 } }"#;
 
-  let Reading::Attachment(handed) = read(&message(json), ME, OWNER, true) else {
+  let Reading::Attachment(handed) = read(&message(json), ME, true) else {
     panic!("a voice is an attachment");
   };
 
@@ -213,7 +210,7 @@ fn the_other_kinds_are_kept_as_placeholders_and_the_bots_own_service_messages_ar
     let json = format!(
       r#"{{ "message_id": 6, "date": 5, "chat": {{ "id": -5, "type": "group" }}, "from": {{ "id": 9, "is_bot": false, "first_name": "Tester" }}, {kind} }}"#
     );
-    let Reading::Said(handed) = read(&message(&json), ME, OWNER, true) else {
+    let Reading::Said(handed) = read(&message(&json), ME, true) else {
       panic!("{kind} is said");
     };
 
@@ -224,7 +221,7 @@ fn the_other_kinds_are_kept_as_placeholders_and_the_bots_own_service_messages_ar
     r#"{{ "message_id": 7, "date": 5, "chat": {{ "id": -5, "type": "group" }}, "from": {{ "id": {ME}, "is_bot": true, "first_name": "Helper" }}, "pinned_message": {{ "message_id": 3, "date": 0, "chat": {{ "id": -5, "type": "group" }}, "text": "board" }} }}"#
   );
 
-  assert!(matches!(read(&message(&pinned_by_bot), ME, OWNER, true), Reading::Nothing));
+  assert!(matches!(read(&message(&pinned_by_bot), ME, true), Reading::Nothing));
 }
 
 #[test]
@@ -233,7 +230,7 @@ fn joining_and_leaving_are_lines_naming_who_brought_or_took_a_person_only_where_
     let json = format!(
       r#"{{ "message_id": 6, "date": 5, "chat": {{ "id": -5, "type": "group" }}, "from": {{ "id": {from}, "is_bot": false, "first_name": "Host" }}, {kind} }}"#
     );
-    let Reading::Said(handed) = read(&message(&json), ME, OWNER, true) else {
+    let Reading::Said(handed) = read(&message(&json), ME, true) else {
       panic!("{kind} is said");
     };
 
@@ -288,7 +285,7 @@ fn an_edit_carries_the_platforms_own_words_formatting_and_file_in_order() {
     "caption_entities": [ { "type": "bold", "offset": 0, "length": 2 } ],
     "document": { "file_id": "d", "file_unique_id": "d", "file_name": "x.txt" } }"#;
   let raw: Value = serde_json::from_str(json).unwrap();
-  let edit = read_edit(&message(json), &raw, ME, OWNER);
+  let edit = read_edit(&message(json), &raw, ME);
   let handed = edit.said.unwrap();
 
   assert_eq!(handed.origin, MessageOrigin::Edit);
