@@ -233,10 +233,12 @@ fn every_key_of_the_file_is_read_and_none_is_empty() {
   for (place, placed) in [(place_powershell, placed_powershell), (place_linux, placed_linux)] {
     assert!(place.contains("{account}") && place.contains(placed.as_str()), "{place}");
   }
-  // Every capability bmo-chat names.
+  // Every capability bmo-chat names but finding people by name, which this provider does not do.
+  let named =
+    |capability: &ChatCapability| serde_json::to_value(capability).unwrap().as_str().unwrap().to_owned();
   assert_eq!(
-    can.iter().copied().collect::<std::collections::BTreeSet<_>>(),
-    ChatCapability::VARIANTS.iter().copied().collect(),
+    can.iter().map(named).collect::<std::collections::BTreeSet<_>>(),
+    ChatCapability::VARIANTS.iter().map(named).filter(|name| name != "findPeople").collect(),
   );
   assert_eq!(*lasts_ms, 6_000);
   assert_eq!(gone_descriptions.len(), 3);

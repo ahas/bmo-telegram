@@ -11,7 +11,7 @@ label = "Telegram"
 # starting a conversation, and hearing who is typing and who is online are the person's account's, and stop
 # being true where that mode is not active, but for the contacts and starting a conversation, which a person's
 # own account does too while the road to people's nodes stands (docs/people.md); a room's members the bot account
-# tells on its own.
+# tells on its own. Finding people by name beyond the contacts it does not do.
 can = ["text", "photo", "album", "document", "audio", "voice", "sticker", "reaction", "pin", "typing", "edit", "delete", "replyTo", "fetchMedia", "avatars", "history", "roomList", "contactList", "memberList", "startChat", "startGroup", "peopleTyping", "presence"]
 # The modes an answer cannot be pinned to a message of: what the person's account read, the bot did not see.
 # How Telegram describes a message not there to act on — deleted, never sent, or past the time it could be
