@@ -58,6 +58,7 @@ export class ReaderStore {
       "CREATE TABLE IF NOT EXISTS avatars (kind TEXT NOT NULL, subject_id INTEGER NOT NULL, photo_id TEXT, path TEXT, updated_at INTEGER NOT NULL, PRIMARY KEY (kind, subject_id))",
     );
     this.db.run("CREATE TABLE IF NOT EXISTS common_updates (id INTEGER PRIMARY KEY CHECK (id = 1), pts INTEGER NOT NULL, qts INTEGER NOT NULL, date INTEGER NOT NULL)");
+    this.db.run("CREATE TABLE IF NOT EXISTS albums (chat_id INTEGER NOT NULL, grp TEXT NOT NULL, first INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (chat_id, grp))");
     this.db.run("CREATE TABLE IF NOT EXISTS channel_updates (chat_id INTEGER PRIMARY KEY, pts INTEGER NOT NULL, top_id INTEGER NOT NULL DEFAULT 0)");
   }
 
@@ -90,9 +91,19 @@ export class ReaderStore {
       .run(topId, chatId);
   }
 
-  forgetChannel(chatId: number): void {
-    this.db.query("DELETE FROM channel_updates WHERE chat_id = ?").run(chatId);
+  /** The number an album of a chat is named by, where it was set down. */
+  albumFirst(chatId: number, group: string): number | null {
+    const row = this.db.query("SELECT first FROM albums WHERE chat_id = ? AND grp = ?").get(chatId, group) as { first: number } | null;
+
+    return row?.first ?? null;
   }
+
+  /** An album's name set down; those set down more than a day ago are let go. */
+  setAlbumFirst(chatId: number, group: string, first: number, at: number = Date.now()): void {
+    this.db.query("DELETE FROM albums WHERE at < ?").run(at - 86_400_000);
+    this.db.query("INSERT INTO albums (chat_id, grp, first, at) VALUES (?, ?, ?, ?) ON CONFLICT (chat_id, grp) DO NOTHING").run(chatId, group, first, at);
+  }
+
 
   historyProgress(chatId: number): HistoryProgress | null {
     const row = this.db.query("SELECT reached_id, done_at FROM history WHERE chat_id = ?").get(chatId) as
