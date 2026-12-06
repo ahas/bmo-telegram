@@ -6,17 +6,21 @@
 // mode. The chat with the provider's own bot is the bot's to read and is never handed over here. A basic group's
 // lines cross under the provider's own numbers (「Numbers」).
 
+import bigInt from "big-integer";
+
+import { CatchUp, telegramSource } from "./catchup";
 import { fileIdOf, messageFileKind, messageHasPhoto, pictureOf, readerFileOf, seconds } from "./media";
 import { deletionsOf, reactionsOf, SeenMessages } from "./aftermath";
 import { providerMessageId } from "./numbering";
 import { mtproto, mtprotoEvents, mtprotoSessions } from "./mtproto";
 import { fill, POLICY } from "./policy";
-import { startHearing } from "./presence";
+import { startHearing, systemClock } from "./presence";
 import { base64Of, handedMessage, roomFacts } from "./service";
 
 import type { Api, TelegramClient as Client } from "telegram";
 import type { NewMessageEvent } from "telegram/events";
 import type { AlbumNames } from "./albums";
+import type { Entities, UpdateStore } from "./catchup";
 import type { TestDc } from "./config";
 import type { Peers } from "./media";
 import type { OwnSends } from "./sends";
@@ -309,49 +313,77 @@ export async function connectAccount(account: { apiId: number; apiHash: string; 
   return client;
 }
 
-/** Every new message the connected account reads handed on, and what happens to messages afterwards. */
-export function startReader(deps: ReaderDeps, client: Client): void {
-  const { Api } = mtproto();
+/** Every new message the connected account reads handed on, and what happens to messages afterwards, each update
+ * taken in its sequence's order and what the account missed caught up (docs/reader.md, 「Catching up」). What it
+ * returns stops the catching up. */
+export function startReader(deps: ReaderDeps, client: Client, store: UpdateStore): { stop(): void } {
   // What the resident saw of each message, so a deletion or a reaction the account names by its own number finds
   // the message in a room that numbers it apart (docs/reader.md, 「What it hands over」).
   const seen = new SeenMessages();
   // Who is writing and who is reachable (docs/reader.md, 「Typing and presence」).
   const hearing = startHearing({ client, service: deps.service, peers: deps.peers });
+  const hand = updateHand(deps, client, seen, hearing);
+  const catchUp = new CatchUp({
+    source: telegramSource(client),
+    store,
+    clock: systemClock,
+    hand,
+    listened: async (chatId) => (await deps.service.listened(chatId)).listened,
+  });
 
-  client.addEventHandler(async (event: NewMessageEvent) => {
-    const message = event.message;
-
-    if (event.chatId !== undefined) {
-      seen.remember(message.id, Number(event.chatId.toString()), {
-        senderId: message.out === true ? deps.peers.me : Number(message.senderId?.toString() ?? 0),
-        sentAt: message.date * 1000,
-      });
-    }
-
-    try {
-      await ingest(deps, client, event);
-    } catch (error) {
-      console.error("resident: a message was not handed over:", error);
-    }
-  }, new (mtprotoEvents().NewMessage)({}));
-
-  client.addEventHandler(async (update: Api.TypeUpdate) => {
-    try {
-      if (update instanceof Api.UpdateDeleteMessages || update instanceof Api.UpdateDeleteChannelMessages) {
-        for (const deletion of deletionsOf(update, seen)) {
-          if (deletion.roomId !== deps.peers.botId) await deps.service.deleted(deletion);
-        }
-      } else if (update instanceof Api.UpdateMessageReactions) {
-        const reactions = reactionsOf(update, seen);
-
-        if (reactions !== null && reactions.roomId !== deps.peers.botId) {
-          await deps.service.reactions(reactions);
-        }
-      } else {
-        await hearing.update(update);
-      }
-    } catch (error) {
-      console.error("resident: what happened to a message was not handed over:", error);
-    }
+  client.addEventHandler((update: Api.TypeUpdate) => {
+    catchUp.take(update, (update as { _entities?: Entities })._entities ?? new Map());
   }, new (mtprotoEvents().Raw)({}));
+  catchUp.start();
+
+  return { stop: () => catchUp.stop() };
+}
+
+/** One update handed on, pushed or caught up alike: a new message, made into the event the client would make of
+ * it with the users and chats `entities` names, to the live reading, and anything else to what follows messages.
+ * It throws where what the update carries was not handed over. */
+export function updateHand(
+  deps: ReaderDeps,
+  client: Client,
+  seen: SeenMessages,
+  hearing: { update(update: { className: string }): Promise<void> },
+): (update: Api.TypeUpdate, entities: Entities) => Promise<void> {
+  const { Api } = mtproto();
+  const newMessages = new (mtprotoEvents().NewMessage)({});
+
+  return async (update, entities) => {
+    const event = newMessages.build(update, undefined, bigInt(deps.peers.me)) as NewMessageEvent | undefined;
+
+    if (event !== undefined) {
+      Object.assign(update, { _entities: entities });
+      event._setClient(client);
+
+      const message = event.message;
+
+      if (event.chatId !== undefined) {
+        seen.remember(message.id, Number(event.chatId.toString()), {
+          senderId: message.out === true ? deps.peers.me : Number(message.senderId?.toString() ?? 0),
+          sentAt: message.date * 1000,
+        });
+      }
+
+      await ingest(deps, client, event);
+
+      return;
+    }
+
+    if (update instanceof Api.UpdateDeleteMessages || update instanceof Api.UpdateDeleteChannelMessages) {
+      for (const deletion of deletionsOf(update, seen)) {
+        if (deletion.roomId !== deps.peers.botId) await deps.service.deleted(deletion);
+      }
+    } else if (update instanceof Api.UpdateMessageReactions) {
+      const reactions = reactionsOf(update, seen);
+
+      if (reactions !== null && reactions.roomId !== deps.peers.botId) {
+        await deps.service.reactions(reactions);
+      }
+    } else {
+      await hearing.update(update);
+    }
+  };
 }

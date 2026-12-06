@@ -156,7 +156,7 @@ export async function openAccount(
   const history: HistoryDeps = { client, peers, service, store };
   let online: Online | null = null;
 
-  startReader({ peers, service, sends, albums: new AlbumNames() }, client);
+  const reading = startReader({ peers, service, sends, albums: new AlbumNames() }, client, store);
   startHistory(history);
   startAvatarSweeper({ client, store, service, avatarDir: where.avatars, me: peers.me, botId: peers.botId });
 
@@ -176,6 +176,7 @@ export async function openAccount(
       history: handHistory(history),
     },
     close: async () => {
+      reading.stop();
       await online?.stop();
       keepSession();
       await client.disconnect().catch(() => undefined);

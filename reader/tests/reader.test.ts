@@ -10,7 +10,9 @@ import bigInt from "big-integer";
 import { AlbumNames } from "../src/albums";
 import { mtproto } from "../src/mtproto";
 import { providerMessageId } from "../src/numbering";
-import { handsOver, ingest } from "../src/reader";
+import { entitiesOf, messageUpdate } from "../src/catchup";
+import { SeenMessages } from "../src/aftermath";
+import { handsOver, ingest, updateHand } from "../src/reader";
 import { OwnSends } from "../src/sends";
 import { keptService, OWNER_ID } from "./support";
 
@@ -257,5 +259,30 @@ describe("OwnSends", () => {
 
     await expect(sends.sending(1, async () => await Promise.reject(new Error("refused")), () => [])).rejects.toThrow("refused");
     expect(await sends.isOwn(1, 1)).toBe(false);
+  });
+});
+
+describe("updateHand", () => {
+  test("a message out of a channel's difference is handed over as the live reading hands it, its sender read from the difference", async () => {
+    const { Api } = mtproto();
+    const service = keptService();
+    const deps = { peers: { me: OWNER_ID, botId }, service, sends: new OwnSends(), albums: new AlbumNames() };
+    const hearing = { update: async () => {} };
+    const hand = updateHand(deps, {} as TelegramClient, new SeenMessages(), hearing);
+    const bot = new Api.User({ id: bigInt(9), firstName: "Other", bot: true, accessHash: bigInt(1) } as never);
+    const channel = new Api.Channel({ id: bigInt(7), title: "Room", accessHash: bigInt(2), photo: new Api.ChatPhotoEmpty(), date: 0 } as never);
+    const message = new Api.Message({
+      id: 31,
+      peerId: new Api.PeerChannel({ channelId: bigInt(7) }),
+      fromId: new Api.PeerUser({ userId: bigInt(9) }),
+      message: "caught up",
+      date: 1_700_000_000,
+    } as never);
+
+    await hand(messageUpdate(message), entitiesOf([bot], [channel]));
+
+    expect(
+      service.handed.map((one) => (one.kind === "message" ? [one.roomId, one.messageId, one.message.senderName, one.message.text, one.message.origin] : null)),
+    ).toEqual([[-1007, 31, "Other", "caught up", "live"]]);
   });
 });

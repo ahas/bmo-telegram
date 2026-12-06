@@ -1,6 +1,7 @@
 // The resident's own store, a SQLite file in the program's folder: how far the history walk of each room has
-// come, whether the account's one-to-ones were gathered for their first walk, and which profile picture is held
-// for each room and person. Nothing else reads it; the pictures go to the service, which serves them.
+// come, whether the account's one-to-ones were gathered for their first walk, which profile picture is held for
+// each room and person, and how far the account's updates were handed over, so what came while the resident was
+// away is caught up. Nothing else reads it; the pictures go to the service, which serves them.
 
 import { Database } from "bun:sqlite";
 
@@ -15,6 +16,19 @@ export interface AvatarRecord {
   photoId: string | null;
   path: string | null;
   updatedAt: number;
+}
+
+// How far the account's own update sequence was handed over: its pts, its qts and the date Telegram last gave.
+export interface CommonUpdates {
+  pts: number;
+  qts: number;
+  date: number;
+}
+
+// How far one channel's or supergroup's update sequence was handed over, and the highest message number handed.
+export interface ChannelUpdates {
+  pts: number;
+  topId: number;
 }
 
 // How far one room's history walk came: the lowest number reached, and when the top was.
@@ -43,6 +57,41 @@ export class ReaderStore {
     this.db.run(
       "CREATE TABLE IF NOT EXISTS avatars (kind TEXT NOT NULL, subject_id INTEGER NOT NULL, photo_id TEXT, path TEXT, updated_at INTEGER NOT NULL, PRIMARY KEY (kind, subject_id))",
     );
+    this.db.run("CREATE TABLE IF NOT EXISTS common_updates (id INTEGER PRIMARY KEY CHECK (id = 1), pts INTEGER NOT NULL, qts INTEGER NOT NULL, date INTEGER NOT NULL)");
+    this.db.run("CREATE TABLE IF NOT EXISTS channel_updates (chat_id INTEGER PRIMARY KEY, pts INTEGER NOT NULL, top_id INTEGER NOT NULL DEFAULT 0)");
+  }
+
+  /** How far the account's own update sequence was handed over; null before it was first set down. */
+  commonUpdates(): CommonUpdates | null {
+    return this.db.query("SELECT pts, qts, date FROM common_updates WHERE id = 1").get() as CommonUpdates | null;
+  }
+
+  setCommonUpdates(state: CommonUpdates): void {
+    this.db
+      .query("INSERT INTO common_updates (id, pts, qts, date) VALUES (1, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET pts = excluded.pts, qts = excluded.qts, date = excluded.date")
+      .run(state.pts, state.qts, state.date);
+  }
+
+  /** How far one channel's update sequence was handed over; null where it was never set down. */
+  channelUpdates(chatId: number): ChannelUpdates | null {
+    const row = this.db.query("SELECT pts, top_id FROM channel_updates WHERE chat_id = ?").get(chatId) as { pts: number; top_id: number } | null;
+
+    return row === null ? null : { pts: row.pts, topId: row.top_id };
+  }
+
+  setChannelPts(chatId: number, pts: number): void {
+    this.db.query("INSERT INTO channel_updates (chat_id, pts) VALUES (?, ?) ON CONFLICT (chat_id) DO UPDATE SET pts = excluded.pts").run(chatId, pts);
+  }
+
+  /** The highest message number handed over in a channel: never lower than it already stood. */
+  setChannelTop(chatId: number, topId: number): void {
+    this.db
+      .query("UPDATE channel_updates SET top_id = MAX(top_id, ?) WHERE chat_id = ?")
+      .run(topId, chatId);
+  }
+
+  forgetChannel(chatId: number): void {
+    this.db.query("DELETE FROM channel_updates WHERE chat_id = ?").run(chatId);
   }
 
   historyProgress(chatId: number): HistoryProgress | null {

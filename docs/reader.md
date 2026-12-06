@@ -132,6 +132,37 @@ hands the line on under the account's `accountId` (`docs/boundary-api.md`, 「Th
   so in its state and stands down.
 - **Its state** says whether the account is connected, why not where it is not, and the account's own number; it
   goes to the service with every pump.
+- **What came while it was not connected** is caught up once it is (「Catching up」).
+
+## Catching up
+
+The MTProto client hands over only what Telegram pushes while the connection stands and recovers nothing it
+missed, so the resident keeps the account's update sequences itself and asks Telegram for what it missed.
+
+- **The sequences are kept in `reader.db`:** the account's own (its pts, qts and date), which carries its
+  one-to-ones and basic groups, and each channel's or supergroup's pts with the highest message number handed over
+  in it. The account's own is set down from Telegram's state on its first start, and a channel never kept starts
+  where its dialog stands.
+- **Every pushed update goes through its sequence in order.** One the sequence already had is passed over; one
+  that follows on is handed on; one beyond a gap waits half a second for the updates that fill it, and the
+  sequence is caught up where they do not come.
+- **Catching up asks Telegram for the difference** (`updates.getDifference`, or `updates.getChannelDifference` a
+  hundred messages at a time) and hands every message and update of it on exactly as a pushed one, through the
+  live reading: pictures with their bytes, albums named by their first message, files gathered.
+- **It is caught up** when the account opens, a second after the connection comes back, when Telegram says a
+  sequence ran too long, at a gap, and every fifteen minutes. Each channel whose dialog moved past its kept pts is
+  caught up then too, so what came while the resident was not running is handed over when it starts.
+- **A channel the service does not listen to** is not asked for; its sequence goes on from the newest place heard.
+  One the account can no longer read is let go.
+- **A channel difference run too long** is read instead as the channel's messages above the highest one handed
+  over, and the sequence goes on from where the dialog stands. The account's own sequence run too long goes on
+  from where Telegram says, and the log says so.
+- **The kept place never passes a hand-over the service has not answered.** A hand-over that failed brings the
+  sequence back below it, and the sequence is caught up again a minute later; one failing five times running is
+  passed over and logged. What crosses twice this way crosses under the same number and is kept once.
+- **The account's own sends** come back to it as a gap in its sequence, since their updates answer the send and
+  are not pushed; the difference hands them to the live reading, which passes over the messages the resident's
+  own sends went out as.
 
 ## The rooms of the account
 
