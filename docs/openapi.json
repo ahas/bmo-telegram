@@ -325,7 +325,7 @@
         "type": "object"
       },
       "ChatCapability": {
-        "description": "What a provider can do: the twelve verbs, and eleven answers that are not verbs.",
+        "description": "What a provider can do: the twelve verbs, and thirteen answers that are not verbs.",
         "oneOf": [
           {
             "enum": [
@@ -390,6 +390,11 @@
             "type": "string"
           },
           {
+            "const": "findPeople",
+            "description": "The provider can find people on its platform by name, beyond the contacts of its account.",
+            "type": "string"
+          },
+          {
             "const": "peopleTyping",
             "description": "The provider tells when a person is writing in a room.",
             "type": "string"
@@ -397,6 +402,11 @@
           {
             "const": "presence",
             "description": "The provider tells whether a person is reachable.",
+            "type": "string"
+          },
+          {
+            "const": "readCounts",
+            "description": "The provider tells how many people have read a message.",
             "type": "string"
           }
         ]
@@ -2545,6 +2555,118 @@
         ],
         "x-codes": [
           "unauthorized"
+        ]
+      }
+    },
+    "/people": {
+      "get": {
+        "operationId": "findPeople",
+        "parameters": [
+          {
+            "description": "The account the search is for.",
+            "in": "query",
+            "name": "accountId",
+            "required": false,
+            "schema": {
+              "description": "The account the search is for.",
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "The handle of that account, where it is the person's own sign-in and names one.",
+            "in": "query",
+            "name": "messengerHandle",
+            "required": false,
+            "schema": {
+              "description": "The handle of that account, where it is the person's own sign-in and names one.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "The way of the person's messenger account the search goes through, where the person set one.",
+            "in": "query",
+            "name": "messengerMode",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ChatAccountWay"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The way of the person's messenger account the search goes through, where the person set one."
+            }
+          },
+          {
+            "description": "The node that account is signed in on, where it is read through a node.",
+            "in": "query",
+            "name": "messengerNode",
+            "required": false,
+            "schema": {
+              "description": "The node that account is signed in on, where it is read through a node.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "The name searched for, as a person would type it; not blank.",
+            "in": "query",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The name searched for, as a person would type it; not blank.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatContactPage"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnsupportedCapability"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          },
+          "503": {
+            "$ref": "#/components/responses/NotReady"
+          }
+        },
+        "summary": "The people the platform offers under `name`, found for the account `accountId` names or for the provider's own, answered whole as one page, each a contact a one-to-one start takes; an empty page found nobody. A blank name is a bad request, and the route is refused `unsupported-capability` where the provider does not declare `findPeople`.",
+        "tags": [
+          "contacts"
+        ],
+        "x-codes": [
+          "bad-request",
+          "unauthorized",
+          "unsupported-capability",
+          "not-ready",
+          "failed"
         ]
       }
     },
