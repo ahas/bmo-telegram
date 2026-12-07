@@ -83,6 +83,19 @@ fn supervisor(name: &str, accounts: Vec<Value>) -> Value {
   json!({ "name": name, "accounts": accounts })
 }
 
+// A supervisor's row that an account owns, with the accounts it holds.
+fn owned_supervisor(name: &str, owner: i64, accounts: Vec<Value>) -> Value {
+  json!({ "name": name, "ownerAccount": owner, "accounts": accounts })
+}
+
+// A saved secret laid in a person's own space of the store, with what it holds.
+fn own_secret(store: &Path, account: i64, name: &str, held: &str) {
+  let space = store.join("env").join("users").join(account.to_string());
+
+  std::fs::create_dir_all(&space).expect("the person's space is made");
+  std::fs::write(space.join(name), held).expect("the secret is laid");
+}
+
 // The account a supervisor holds on a service, numbered and named by its secret.
 fn account(service: &str, number: &str, secret: &str) -> Value {
   json!({ "service": service, "number": number, "secret": secret })
@@ -194,4 +207,63 @@ async fn a_call_agency_refuses_is_said_with_what_it_answered() {
   let (_, left_out) = unread.supervisor_bots(OWN_TOKEN).await;
 
   assert!(left_out[0].contains("agency's token does not read"), "{left_out:?}");
+}
+
+/// A member's bot token is kept in the member's own space, which the registration names as
+/// `users/<account>/<name>`: it is read there for a supervisor that account owns, and never for one another
+/// account, or none, owns.
+#[tokio::test]
+async fn a_members_bot_is_read_from_the_members_own_space() {
+  let store = store();
+  own_secret(store.path(), 7, "bot.agent-m.telegram", "333:agent-m\n");
+  own_secret(store.path(), 8, "bot.agent-x.telegram", "334:agent-x\n");
+
+  let agency = agency_at(
+    store.path(),
+    vec![
+      owned_supervisor("agent-m", 7, vec![account("telegram", "333", "users/7/bot.agent-m.telegram")]),
+      owned_supervisor("agent-thief", 7, vec![account("telegram", "334", "users/8/bot.agent-x.telegram")]),
+      supervisor("agent-ownerless", vec![account("telegram", "334", "users/8/bot.agent-x.telegram")]),
+    ],
+  )
+  .await;
+  let (bots, left_out) = agency.supervisor_bots(OWN_TOKEN).await;
+
+  assert_eq!(bots.len(), 1, "{bots:?}");
+  assert_eq!(bots["agent-m"], "333:agent-m");
+  assert_eq!(left_out.len(), 2, "{left_out:?}");
+  assert!(left_out.iter().all(|why| why.contains("does not own the supervisor")), "{left_out:?}");
+}
+
+/// Only a plain name and `users/<account>/<plain name>` name a place in the store; every other shape is refused
+/// before anything is read.
+#[test]
+fn a_secret_address_names_the_platforms_space_or_its_owners_alone() {
+  use bmo_telegram::agency::secret_path;
+  use std::path::PathBuf;
+
+  assert_eq!(secret_path(" plain ", None), Ok(PathBuf::from("plain")));
+  assert_eq!(
+    secret_path("users/7/bot.a.telegram", Some(7)),
+    Ok(PathBuf::from("users/7/bot.a.telegram"))
+  );
+
+  for refused in [
+    "",
+    "..",
+    "../outside",
+    "users/7/..",
+    "users/7/a/b",
+    "users/x7/a",
+    "users/-7/a",
+    "users//a",
+    "units/3/a",
+    "/users/7/a",
+    "users\\7\\a",
+  ] {
+    assert!(secret_path(refused, Some(7)).is_err(), "{refused:?} is refused");
+  }
+
+  assert!(secret_path("users/7/a", Some(8)).is_err());
+  assert!(secret_path("users/7/a", None).is_err());
 }

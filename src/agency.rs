@@ -52,12 +52,41 @@ fn account_of(supervisor: &Value) -> Option<Value> {
     .cloned()
 }
 
-// A saved secret's file within the store: a name that stands for one file there, none that reaches past the
-// folder or names the folder itself.
-fn secret_name(secret: &str) -> Option<&str> {
+// A plain secret name: one that stands for one file of a folder, none that reaches past the folder or names the
+// folder itself.
+fn plain_name(named: &str) -> Option<&str> {
+  (!named.is_empty() && named != "." && named != ".." && !named.contains(['/', '\\'])).then_some(named)
+}
+
+/// Where a registration's secret stands within the store, as a path under its folder: a plain name stands in the
+/// platform's space, the folder itself, and `users/<account>/<name>` in that person's own space, read only for a
+/// supervisor that account owns. Why not where the secret names any other place, or another person's space.
+pub fn secret_path(secret: &str, owner: Option<i64>) -> Result<PathBuf, String> {
   let named = secret.trim();
 
-  (!named.is_empty() && named != "." && named != ".." && !named.contains(['/', '\\'])).then_some(named)
+  if let Some(name) = plain_name(named) {
+    return Ok(PathBuf::from(name));
+  }
+
+  let parts: Vec<&str> = named.split('/').collect();
+  let ["users", account, name] = parts.as_slice() else {
+    return Err(format!("{named} is not the name of a saved secret"));
+  };
+  let (Some(account), Some(name)) = (
+    account
+      .parse::<i64>()
+      .ok()
+      .filter(|_| account.bytes().all(|byte| byte.is_ascii_digit())),
+    plain_name(name),
+  ) else {
+    return Err(format!("{named} is not the name of a saved secret"));
+  };
+
+  if owner != Some(account) {
+    return Err(format!("{named} stands in the space of an account that does not own the supervisor"));
+  }
+
+  Ok(["users", &account.to_string(), name].iter().collect())
 }
 
 // Why a registration naming the service's own bot gives that supervisor nothing: the bot is the default
@@ -124,7 +153,8 @@ impl Agency {
         continue;
       }
 
-      let token = match self.token_of(secret) {
+      let owner = supervisor.get("ownerAccount").and_then(Value::as_i64);
+      let token = match self.token_of(secret, owner) {
         Ok(token) => token,
         Err(why) => {
           left_out.push(format!("the supervisor {name}'s bot token was not read: {why}"));
@@ -163,10 +193,10 @@ impl Agency {
     Ok(answered.body.get("items").and_then(Value::as_array).cloned().unwrap_or_default())
   }
 
-  // A supervisor's bot token, read off the saved secret its registration names.
-  fn token_of(&self, secret: &str) -> Result<String, String> {
-    let named = secret_name(secret).ok_or_else(|| format!("{secret} is not the name of a saved secret"))?;
-    let held = std::fs::read_to_string(self.secrets.join(named))
+  // A supervisor's bot token, read off the saved secret its registration names, in the space `secret_path` gives
+  // for the supervisor's owning account.
+  fn token_of(&self, secret: &str, owner: Option<i64>) -> Result<String, String> {
+    let held = std::fs::read_to_string(self.secrets.join(secret_path(secret, owner)?))
       .map_err(|why| format!("the secret {secret} does not read: {why}"))?;
 
     bot_token(&held).ok_or_else(|| format!("the secret {secret} holds no bot token"))

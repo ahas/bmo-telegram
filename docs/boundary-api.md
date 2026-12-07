@@ -138,7 +138,7 @@ supervisor.
 
 | Route | What it carries |
 |---|---|
-| `GET /supervisors` | every supervisor, of which the service reads `name` and, among that supervisor's `accounts`, the entry whose `service` is `telegram`: its `number`, which sets aside a row naming the service's own bot, and its `secret`, the name of the file `BMO_TELEGRAM_SECRETS` holds the bot's token in |
+| `GET /supervisors` | every supervisor, of which the service reads `name`, `ownerAccount` and, among that supervisor's `accounts`, the entry whose `service` is `telegram`: its `number`, which sets aside a row naming the service's own bot, and its `secret`, the address under `BMO_TELEGRAM_SECRETS` of the file holding the bot's token: a plain name in the platform's space, or `users/<account>/<name>` in the space of the account that owns the supervisor |
 
 An agency that is not named, does not answer within ten seconds, or answers a failure leaves every supervisor
 without a bot of its own for that start, which the service says on its log; no supervisor's words are refused for
@@ -320,7 +320,7 @@ This provider's own:
 | `BMO_TELEGRAM_PEOPLE_SECRETS` | the secret store's folder, the data root's `env/`, under which every person's own secret space stands as `users/<account>/`, where a person's `telegram-sign-in` is read for each sign-in run (`docs/people.md`, 「Signing a person in」) |
 | `BMO_TELEGRAM_AGENCY_URL` | agency's base address, which holds each supervisor's bot account (`docs/telegram.md`, 「A bot for each supervisor」); the road stands down while it, `BMO_TELEGRAM_AGENCY_TOKEN_FILE` or `BMO_TELEGRAM_SECRETS` is unset, so no supervisor has a bot of its own |
 | `BMO_TELEGRAM_AGENCY_TOKEN_FILE` | the file holding the token agency's control routes take, read for the one call the service starts on |
-| `BMO_TELEGRAM_SECRETS` | the deployment's saved-secret folder, the data root's `env/`, where a secret of a name stands as one file of that name: each supervisor's bot token is read from the file its registration names |
+| `BMO_TELEGRAM_SECRETS` | the deployment's saved-secret folder, the data root's `env/`, where a secret of a name stands as one file of that name and a person's own as `users/<account>/<name>`: each supervisor's bot token is read from the file its registration names |
 | `BMO_TELEGRAM_PERSON_PROGRAMS` | the folder the person's program is kept in, one executable for each system; the release's `person/` where unset |
 
 The two tokens the installer makes for this provider, `telegram.route` (`env/telegram-route.token`, the value of

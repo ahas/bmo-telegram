@@ -288,17 +288,20 @@ Who is writing in a room now and who is reachable now, told to the receiving sid
   of that supervisor's accounts on chat services says (agency's `docs/supervisors.md`, 「Its accounts on chat
   services」). Agency answers every supervisor it reaches with the accounts it holds there, each an account's
   `service`, its `number` on that service and the `secret` its sign-in is kept in; the entry whose `service` is
-  this provider's key is that supervisor's bot. The secret is a name, never a value: it stands as a file of that
-  name in the folder `BMO_TELEGRAM_SECRETS` names, and the file's content, blank space at its ends left out, is
-  the bot's token. Where any supervisor has a bot, the declaration's `speakers` is true, so the receiver names the
+  this provider's key is that supervisor's bot. The secret is an address, never a value, under the folder
+  `BMO_TELEGRAM_SECRETS` names: a plain name is a file of the platform's space, and `users/<account>/<name>` a file
+  of that person's own space, where the console keeps a member's bot token; such a secret is read only for a
+  supervisor whose `ownerAccount` is that account. The file's content, blank space at its ends left out, is the
+  bot's token. Where any supervisor has a bot, the declaration's `speakers` is true, so the receiver names the
   supervisor a send speaks as.
 - **The registration is read once, as the service starts.** A supervisor's bot added, changed or removed on the
   console or through agency's verbs waits for the next start, as a deployment's environment does. Where agency is
   named but does not answer, every supervisor is without a bot of its own for that start and the service says so;
   where the road to agency is not configured at all, nothing is asked and nothing is said.
-- **A row that is no bot of another supervisor's is left out,** and the reason is said: a secret that does not
-  read, or holds no token (a number, `:`, then the token's letters), and a row that names the service's own bot,
-  which is the default answerer's account and is never stood up as a supervisor's bot of its own.
+- **A row that is no bot of another supervisor's is left out,** and the reason is said: a secret naming another
+  place or another account's space, a secret that does not read, or holds no token (a number, `:`, then the
+  token's letters), and a row that names the service's own bot, which is the default answerer's account and is
+  never stood up as a supervisor's bot of its own.
 - **A send naming a supervisor goes out through that supervisor's bot** in the bot's voice, and every message it
   went out as, each picture of an album among them, is noted as that send's: a people's account reads the bot as
   another bot and hands its messages over, and each one noted comes back as nothing. A message read from that bot
