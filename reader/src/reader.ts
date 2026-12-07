@@ -14,7 +14,8 @@ import { deletionsOf, reactionsOf, SeenMessages } from "./aftermath";
 import { providerMessageId } from "./numbering";
 import { mtproto, mtprotoEvents, mtprotoSessions } from "./mtproto";
 import { fill, POLICY } from "./policy";
-import { startHearing, systemClock } from "./presence";
+import { RoomTells, startHearing, systemClock } from "./presence";
+import { accountListed, ReadCounts, readUpTo } from "./reads";
 import { base64Of, handedMessage, roomFacts } from "./service";
 
 import type { Api, TelegramClient as Client } from "telegram";
@@ -320,9 +321,17 @@ export function startReader(deps: ReaderDeps, client: Client, store: UpdateStore
   // What the resident saw of each message, so a deletion or a reaction the account names by its own number finds
   // the message in a room that numbers it apart (docs/reader.md, 「What it hands over」).
   const seen = new SeenMessages();
+  // Whose rooms' people are the account's to tell of: their typing, their presence and their reading.
+  const tells = new RoomTells(async (chatId) => (await deps.service.listened(chatId)).tells, systemClock);
   // Who is writing and who is reachable (docs/reader.md, 「Typing and presence」).
-  const hearing = startHearing({ client, service: deps.service, peers: deps.peers });
-  const hand = updateHand(deps, client, seen, hearing);
+  const hearing = startHearing({ client, service: deps.service, peers: deps.peers, tells });
+  // How many have read the account's own messages (docs/reader.md, 「Read counts」).
+  const reads = new ReadCounts({
+    tells: (chatId) => tells.of(chatId),
+    listed: accountListed(client, deps.peers.me),
+    tell: (heard) => deps.service.reads(heard),
+  });
+  const hand = updateHand(deps, client, seen, hearing, reads);
   const catchUp = new CatchUp({
     source: telegramSource(client),
     store,
@@ -340,13 +349,15 @@ export function startReader(deps: ReaderDeps, client: Client, store: UpdateStore
 }
 
 /** One update handed on, pushed or caught up alike: a new message, made into the event the client would make of
- * it with the users and chats `entities` names, to the live reading, and anything else to what follows messages.
- * It throws where what the update carries was not handed over. */
+ * it with the users and chats `entities` names, to the live reading, the account's own kept for its read count, a
+ * chat read up to the account's message to the counts, and anything else to what follows messages. It throws where
+ * what the update carries was not handed over. */
 export function updateHand(
   deps: ReaderDeps,
   client: Client,
   seen: SeenMessages,
   hearing: { update(update: { className: string }): Promise<void> },
+  reads: Pick<ReadCounts, "sent" | "read">,
 ): (update: Api.TypeUpdate, entities: Entities) => Promise<void> {
   const { Api } = mtproto();
   const newMessages = new (mtprotoEvents().NewMessage)({});
@@ -361,10 +372,18 @@ export function updateHand(
       const message = event.message;
 
       if (event.chatId !== undefined) {
-        seen.remember(message.id, Number(event.chatId.toString()), {
+        const chatId = Number(event.chatId.toString());
+        const stamp = {
           senderId: message.out === true ? deps.peers.me : Number(message.senderId?.toString() ?? 0),
           sentAt: message.date * 1000,
-        });
+        };
+
+        seen.remember(message.id, chatId, stamp);
+
+        // The chat with the provider's bot is the bot's, and the account's own chat holds no reader.
+        if (message.out === true && chatId !== deps.peers.botId && chatId !== deps.peers.me) {
+          reads.sent(chatId, message.id, stamp);
+        }
       }
 
       await ingest(deps, client, event);
@@ -383,7 +402,11 @@ export function updateHand(
         await deps.service.reactions(reactions);
       }
     } else {
-      await hearing.update(update);
+      const read = readUpTo(update);
+
+      // Counted apart from the update's sequence, so a wait Telegram sets on asking for readers holds no update back.
+      if (read === null) await hearing.update(update);
+      else void reads.read(read.chatId, read.maxId);
     }
   };
 }

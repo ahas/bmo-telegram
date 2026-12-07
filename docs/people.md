@@ -84,7 +84,8 @@ it reads and hands over, is `docs/reader.md`; the routes and the configuration i
   stopped first, its executable then laid, and the resident started again.
 - **Two ways it runs.** A run of the program through the node service's run route does one act and ends with its
   answer (「The acts」). The same executable run as the **resident** holds the account for as long as it is read:
-  its live reading, history walk, typing and presence, profile pictures and every call in the account's own voice
+  its live reading, history walk, typing, presence and read counts, profile pictures and every call in the account's
+  own voice
   (`docs/reader.md`).
 - **One process holds a session.** A lock in the folder names the process holding the session, the resident or a
   run signing the account in, and when that process started. The lock is a folder of generations, each a file
@@ -154,9 +155,9 @@ directions ride on runs (`docs/boundary-api.md`, 「The seam over runs」):
   file transfer; an answer too large for the run's output is read back from its file by a download.
 - **What the resident asks of the service** waits in its queue: the hand-overs and their gathering patches, the
   questions of whether a room is listened to and of the history walk's rooms, the reactions and deletions, the
-  typing marks and presence, the record of what was seen, and the pictures it keeps current. A `pump` run takes
-  the requests queued, waiting up to twenty seconds for one to come, and hands the resident the answers to the
-  requests the last pump took.
+  typing marks, presence and read counts, the record of what was seen, and the pictures it keeps current. A
+  `pump` run takes the requests queued, waiting up to twenty seconds for one to come, and hands the resident the
+  answers to the requests the last pump took.
 - **The service pumps each account in a loop of its own,** dispatching every request taken to its own handlers for
   that account, then handing the answers back with the next pump. A pump that fails is tried again after a pause
   that doubles from two seconds up to a minute, and the failure is said on the log once, until a pump goes again.

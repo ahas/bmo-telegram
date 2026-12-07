@@ -759,9 +759,10 @@ impl ChatProvider for TelegramProvider {
 
     if !reading {
       can.remove(&ChatCapability::FetchMedia);
-      // The bot account hears nobody's typing or status: only the people's accounts do.
+      // The bot account hears nobody's typing, status or reading: only the people's accounts do.
       can.remove(&ChatCapability::PeopleTyping);
       can.remove(&ChatCapability::Presence);
+      can.remove(&ChatCapability::ReadCounts);
     }
 
     if !reading || self.standing.history().is_some() {

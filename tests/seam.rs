@@ -10,7 +10,10 @@ use axum::Router;
 use axum::http::StatusCode;
 use axum::response::Json;
 use axum::routing::{get, post};
-use bmo_chat::{ChatPresence, ChatPresenceState, FileItem, MessageFile, ReceiverRoom, TypingMark};
+use bmo_chat::{
+  ChatPresence, ChatPresenceState, FileItem, MessageFile, MessageReads, MessageStamp, ReadChange,
+  ReceiverRoom, TypingMark,
+};
 use bmo_telegram::accounts::{Accounts, OwnNumbers};
 use bmo_telegram::avatar::AvatarLines;
 use bmo_telegram::compose::Part;
@@ -701,6 +704,63 @@ async fn a_reaction_and_a_deletion_a_resident_sees_go_on_to_the_receiver() {
   let deletion = receiver.deletions.lock().unwrap()[0].clone();
 
   assert_eq!((deletion.room_id, deletion.message_ids), (FIRST_ROOM, vec![7, 8]));
+}
+
+/// How many read the account's own messages, as a resident counts them, goes on as the protocol's read change: a
+/// one-to-one's messages by number in its band room, a basic group's by stamp (docs/boundary-api.md, 「The requests
+/// the resident queues」).
+#[tokio::test]
+async fn read_counts_a_resident_hears_go_on_to_the_receiver() {
+  let (receiver, _heard) = KeptReceiver::new();
+  let served = seam_over(receiver.clone(), Vec::new()).await;
+  let stamp = json!({ "senderId": ACCOUNT, "sentAt": 1_700_000_000_000_i64 });
+
+  assert_eq!(
+    served
+      .post(
+        "/reader/reads",
+        &json!({ "roomId": PERSON, "reads": [{ "messageId": 7, "readers": 1 }] })
+      )
+      .await
+      .0,
+    200
+  );
+  assert_eq!(
+    served
+      .post(
+        "/reader/reads",
+        &json!({ "roomId": -5_000_000_001_i64, "reads": [{ "stamp": stamp, "readers": 2 }] })
+      )
+      .await
+      .0,
+    200
+  );
+  assert_eq!(
+    receiver.read_changes.lock().unwrap().clone(),
+    [
+      ReadChange {
+        via: "telegram".to_owned(),
+        room_id: FIRST_ROOM,
+        reads: vec![MessageReads {
+          message_id: 7,
+          stamp: None,
+          readers: 1
+        }],
+      },
+      ReadChange {
+        via: "telegram".to_owned(),
+        room_id: -5_000_000_001,
+        reads: vec![MessageReads {
+          message_id: 0,
+          stamp: Some(MessageStamp {
+            sender_id: ACCOUNT,
+            sent_at: 1_700_000_000_000
+          }),
+          readers: 2
+        }],
+      },
+    ]
+  );
 }
 
 /// Who is writing and who is reachable, as a resident hears them, go on as the protocol's typing mark, under the

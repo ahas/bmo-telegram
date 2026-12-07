@@ -328,9 +328,9 @@ export interface Hearing {
 }
 
 /** Typing and presence heard on the connected account, the whole list told after `wholeDelayMs` and every
- * `wholeIntervalMs`. */
-export function startHearing(deps: { client: TelegramClient; service: Service; peers: Peers }): Hearing {
-  const tells = new RoomTells(async (chatId) => (await deps.service.listened(chatId)).tells, systemClock);
+ * `wholeIntervalMs`, a room's typing where `tells` says its people are the account's to tell of. */
+export function startHearing(deps: { client: TelegramClient; service: Service; peers: Peers; tells: RoomTells }): Hearing {
+  const tells = deps.tells;
   const teller = new PresenceTeller((heard) => deps.service.presence(heard), systemClock);
   const sources = accountSources(deps.client, deps.service, tells, deps.peers);
   const whole = async (): Promise<void> => {

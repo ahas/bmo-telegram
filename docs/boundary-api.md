@@ -93,6 +93,7 @@ with the receiver's token, as the protocol states it. It holds no client of its 
 | `POST /avatar-changes` | the rooms and people whose kept profile picture changed |
 | `POST /typing-marks` | a person writing in a room now, or no longer, with the policy's six-second life (`docs/telegram.md`, 「Typing and presence」); the link drops it unsent while `peopleTyping` is not declared |
 | `POST /presence-changes` | whether people are reachable now, one person as their status changes or every person told of as a whole list; the link drops it unsent while `presence` is not declared |
+| `POST /read-changes` | how many people other than the sender read messages of one room now, each by number or stamp (`docs/telegram.md`, 「Read counts」); the link drops it unsent while `readCounts` is not declared |
 
 What the provider hands over:
 
@@ -238,6 +239,7 @@ the service turns a one-to-one into its band room.
 | `POST /reader/deleted` | `roomId`, `messageIds` and `stamps` (each `senderId` and `sentAt`) | `{}` once the service has handed it on as a deletion; the receiver's failure in the error shape |
 | `POST /reader/typing` | `roomId`, `personId`, `on` (boolean) | `{}` once the service has handed it on as a typing mark under the policy's life; the receiver's failure in the error shape |
 | `POST /reader/presence` | `people` (each `personId`, `state` and `lastSeenAt`, a number or null) and `whole` | `{}` once the service has handed it on as a presence change; the receiver's failure in the error shape |
+| `POST /reader/reads` | `roomId` and `reads`, each `messageId` or `stamp` (`senderId`, `sentAt`) and `readers` | `{}` once the service has handed it on as a read change, or passed it over (no reads, the chat with a bot of the provider's); the receiver's failure in the error shape |
 | `GET /reader/seen` | | `rooms` and `people`: every room the provider has handed a message of over or sent into that the account is in, as the account numbers it, the bot's one-to-one with the account's person under the account's own number, and every sender seen in them |
 | `POST /reader/avatars` | `pictures` (each `kind`, `room` or `person`, `id`, `takenAt` and `bytes`, a JPEG) and `gone` (each `kind` and `id`), a room as `/reader/seen` named it | `{}` once the service keeps them and word of the changed pictures has gone to the receiver, or stood down |
 

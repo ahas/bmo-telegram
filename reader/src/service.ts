@@ -4,6 +4,7 @@
 
 import type { ReactionsSeen, RoomDeletion } from "./aftermath";
 import type { PresenceHeard, TypingHeard } from "./presence";
+import type { ReadsHeard } from "./reads";
 
 // A message as it crosses the chat protocol (bmo-chat's `docs/contract.md`, 「Messages」). Its time is an
 // integer of epoch milliseconds.
@@ -115,6 +116,8 @@ export interface Service {
   typing(heard: TypingHeard): Promise<void>;
   // People's presence, carried on as a presence change.
   presence(heard: PresenceHeard): Promise<void>;
+  // How many people have read the account's own messages of one chat, carried on as a read change.
+  reads(heard: ReadsHeard): Promise<void>;
 }
 
 /** The provider's key, written onto every message it hands over. */

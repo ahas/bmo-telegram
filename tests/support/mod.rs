@@ -152,6 +152,7 @@ pub struct KeptReceiver {
   pub deletions: Mutex<Vec<bmo_chat::Deletion>>,
   pub typing_marks: Mutex<Vec<bmo_chat::TypingMark>>,
   pub presence_changes: Mutex<Vec<bmo_chat::PresenceChange>>,
+  pub read_changes: Mutex<Vec<bmo_chat::ReadChange>>,
   pub hand_over_failure: Mutex<Option<String>>,
   pub room_failure: Mutex<Option<String>>,
   pub rooms_failure: Mutex<Option<String>>,
@@ -176,6 +177,7 @@ impl KeptReceiver {
         deletions: Mutex::default(),
         typing_marks: Mutex::default(),
         presence_changes: Mutex::default(),
+        read_changes: Mutex::default(),
         hand_over_failure: Mutex::default(),
         room_failure: Mutex::default(),
         rooms_failure: Mutex::default(),
@@ -285,6 +287,12 @@ impl ChatReceiver for KeptReceiver {
 
   async fn presence_changed(&self, change: bmo_chat::PresenceChange) -> Result<(), ChatFailure> {
     self.presence_changes.lock().unwrap().push(change);
+
+    Ok(())
+  }
+
+  async fn reads_changed(&self, change: bmo_chat::ReadChange) -> Result<(), ChatFailure> {
+    self.read_changes.lock().unwrap().push(change);
 
     Ok(())
   }

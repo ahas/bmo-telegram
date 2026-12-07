@@ -50,15 +50,15 @@ on the node it names, and every account the receiving side lists is read on its 
 ### Capabilities
 
 All twelve send verbs, and `replyTo`, `fetchMedia`, `avatars`, `history`, `roomList`, `contactList`,
-`memberList`, `startChat`, `startGroup`, `peopleTyping` and `presence`. `memberList` and `roomList` are declared
-always, since the bot account tells a room's members and lists its own rooms on its own (「The members of a
-room」, 「The rooms」). `contactList`, `startChat` and `startGroup` are a person's account's, and are declared while
-the road to people's nodes stands configured (`docs/people.md`), so the first call of a person not yet signed in
-walks their sign-in. `fetchMedia`, `history`, `avatars`, `peopleTyping` and `presence` are heard through the
-people's accounts: each is declared while `human-reader` is active, and `history` and `avatars` only while their
-part stands (`GET /status`). The contacts, the rooms of an account and the conversations started are the account's
-the call is for (「Contacts and starting a conversation」); who is writing and who is reachable are heard by the
-people's accounts alone (「Typing and presence」).
+`memberList`, `startChat`, `startGroup`, `peopleTyping`, `presence` and `readCounts`. `memberList` and `roomList`
+are declared always, since the bot account tells a room's members and lists its own rooms on its own (「The members
+of a room」, 「The rooms」). `contactList`, `startChat` and `startGroup` are a person's account's, and are declared
+while the road to people's nodes stands configured (`docs/people.md`), so the first call of a person not yet signed
+in walks their sign-in. `fetchMedia`, `history`, `avatars`, `peopleTyping`, `presence` and `readCounts` are heard
+through the people's accounts: each is declared while `human-reader` is active, and `history` and `avatars` only
+while their part stands (`GET /status`). The contacts, the rooms of an account and the conversations started are
+the account's the call is for (「Contacts and starting a conversation」); who is writing, who is reachable and how
+many read a message are heard by the people's accounts alone (「Typing and presence」, 「Read counts」).
 
 ### The rooms
 
@@ -281,6 +281,21 @@ Who is writing in a room now and who is reachable now, told to the receiving sid
 - **A whole list** of everyone told of is told once the account has connected and again every ten minutes, so a
   receiving side that restarted, or a room added since, stands on the present; between them each change is told
   as Telegram tells it.
+
+## Read counts
+
+How many people other than the sender have read a message, told to the receiving side as bmo-chat's
+`docs/contract.md` states it (「Read counts」).
+
+- **People's accounts tell it; the bot account tells nothing.** The Bot API tells a bot nothing of reading, so
+  `readCounts` is declared exactly while `human-reader` is active, and the residents count (`docs/reader.md`,
+  「Read counts」).
+- **Only the account's own messages get a count.** Telegram tells an account how far its own messages were read
+  and nothing of anyone else's, so every other message is left with no count, never nought.
+- **A one-to-one's message read is read by one.** A group's is read by as many as Telegram lists as its readers,
+  at least one, where Telegram lists them, a small group's recent messages; by one where it does not.
+- **Only rooms the receiving side listens to are told of,** each by the account that reads it, the same rooms as
+  typing (「Typing and presence」); a one-to-one's in its band room, by number, and a basic group's by stamp.
 
 ## A bot for each supervisor
 

@@ -64,6 +64,7 @@ export function keptService(options: { rooms?: HistoryRoom[] | string; seen?: { 
     deleted: async () => {},
     typing: async () => {},
     presence: async () => {},
+    reads: async () => {},
   };
 }
 

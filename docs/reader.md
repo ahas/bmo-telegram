@@ -52,6 +52,8 @@ as their sender, wherever they are read.
   walked back and handed over as history (「The history walk」).
 - **Who is writing and who is reachable.** People's typing and their status, which the Bot API never shows a
   bot, are heard on the account and handed to the service (「Typing and presence」).
+- **How many read the account's own messages.** How far Telegram says the account's messages of a chat were read,
+  which the Bot API never tells a bot, is counted per message and handed to the service (「Read counts」).
 - **One chat's recent messages.** A dialog is read by its number for the supervisor's road, newest first,
   without a room standing for it and without touching the history walk or the record.
 - **A room's members.** Everyone the account lists in a chat, which the Bot API never lists a bot
@@ -270,6 +272,31 @@ resident hears them.
   anyone else is passed over.
 - **Online lapses by itself.** A status online until a moment is handed over online, and, unless another
   status comes first, offline at that moment with that moment as last seen.
+
+## Read counts
+
+What the service tells the receiving side of them is `docs/telegram.md`, 「Read counts」; this is how the resident
+counts them.
+
+- **Only the account's own messages are counted.** Telegram tells an account how far its outgoing messages of a
+  chat were read, a private chat's and a basic group's by one update and a supergroup's or a channel's by another,
+  and nothing of anyone else's messages, which are left with no count.
+- **The account's own messages are kept in memory** as the resident sees them go out, whatever device sent them,
+  but in the chat with the provider's bot: the last hundred of a chat, for the last five hundred chats sent into or
+  read. A message sent before the resident ran is never counted; one caught up after its chat was read past it is
+  counted as it comes.
+- **A chat read up to a number counts each kept message up to it.** In a one-to-one each is read by one, told once
+  and let go. In a group the newest five read are asked of Telegram for their readers, the account left out, and
+  each counted as many, at least one since somebody read it; any older one is read by one. Each time the group is
+  read further those five are asked again, so a count grows as more people read; a group Telegram will not list
+  readers for (a large group or a channel) is not asked again, and a message it lists none for (too old) keeps the
+  count told before, or one.
+- **Only a changed count is told,** in the chat's numbering as reactions are (「What it hands over」): by number,
+  or by stamp in a basic group. A chat whose people are not the account's to tell of, as for typing (「Typing and
+  presence」), tells nothing, and its messages read are let go.
+- **The counting runs apart from the update sequence,** one count at a time to a chat, a read heard meanwhile
+  counted right after, so a wait Telegram sets on asking for readers holds no update back. A count the service did
+  not take is told again on the chat's next read.
 
 ## One chat's recent messages
 

@@ -520,6 +520,7 @@ async fn the_declaration_names_the_provider_its_modes_and_its_dialect() {
       "startGroup",
       "peopleTyping",
       "presence",
+      "readCounts",
     ])
   );
 }

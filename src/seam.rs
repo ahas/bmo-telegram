@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use async_trait::async_trait;
 use bmo_chat::{
   AvatarChange, ChatAvatarKind, ChatReceiver, FileBody, GatheredPatch, HandedMessage, MessageOrigin,
-  PersonPresence, PresenceChange, RoomQuery, TypingMark,
+  MessageReads, PersonPresence, PresenceChange, ReadChange, RoomQuery, TypingMark,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -191,6 +191,23 @@ struct TypingHeard {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReadsHeard {
+  room_id: i64,
+  reads: Vec<MessageReadsHeard>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MessageReadsHeard {
+  #[serde(default)]
+  message_id: i64,
+  #[serde(default)]
+  stamp: Option<bmo_chat::MessageStamp>,
+  readers: u32,
+}
+
+#[derive(Deserialize)]
 struct PresenceHeard {
   people: Vec<PersonPresence>,
   #[serde(default)]
@@ -252,6 +269,7 @@ impl Seam {
       ("POST", "/reader/deleted") => self.deleted(account, body).await,
       ("POST", "/reader/typing") => self.typing(account, body).await,
       ("POST", "/reader/presence") => self.presence(body).await,
+      ("POST", "/reader/reads") => self.reads(account, body).await,
       _ => failed(404, "not-found", format!("no route {method} {route}")),
     }
   }
@@ -577,6 +595,39 @@ impl Seam {
     match self.receiver.presence_changed(change).await {
       Ok(()) => done(),
       Err(why) => not_handed(format!("the presence was not handed over: {why}")),
+    }
+  }
+
+  async fn reads(&self, account: i64, body: &Value) -> (u16, Value) {
+    let heard: ReadsHeard = match body_of(body) {
+      Ok(heard) => heard,
+      Err(answer) => return answer,
+    };
+    let Some(room) = self.room_of(account, heard.room_id, None) else {
+      return done();
+    };
+
+    if heard.reads.is_empty() {
+      return done();
+    }
+
+    let change = ReadChange {
+      via: VIA.to_owned(),
+      room_id: room,
+      reads: heard
+        .reads
+        .into_iter()
+        .map(|one| MessageReads {
+          message_id: one.message_id,
+          stamp: one.stamp,
+          readers: one.readers,
+        })
+        .collect(),
+    };
+
+    match self.receiver.reads_changed(change).await {
+      Ok(()) => done(),
+      Err(why) => not_handed(format!("the read counts were not handed over: {why}")),
     }
   }
 }

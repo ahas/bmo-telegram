@@ -151,5 +151,8 @@ export function queuedService(queue: RequestQueue, registered: () => boolean): S
     presence: async (heard) => {
       await post("/reader/presence", heard);
     },
+    reads: async (heard) => {
+      await post("/reader/reads", heard);
+    },
   };
 }

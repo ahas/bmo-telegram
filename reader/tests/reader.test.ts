@@ -268,7 +268,7 @@ describe("updateHand", () => {
     const service = keptService();
     const deps = { peers: { me: OWNER_ID, botId }, service, sends: new OwnSends(), albums: new AlbumNames() };
     const hearing = { update: async () => {} };
-    const hand = updateHand(deps, {} as TelegramClient, new SeenMessages(), hearing);
+    const hand = updateHand(deps, {} as TelegramClient, new SeenMessages(), hearing, { sent: () => {}, read: async () => {} });
     const bot = new Api.User({ id: bigInt(9), firstName: "Other", bot: true, accessHash: bigInt(1) } as never);
     const channel = new Api.Channel({ id: bigInt(7), title: "Room", accessHash: bigInt(2), photo: new Api.ChatPhotoEmpty(), date: 0 } as never);
     const message = new Api.Message({
@@ -284,5 +284,37 @@ describe("updateHand", () => {
     expect(
       service.handed.map((one) => (one.kind === "message" ? [one.roomId, one.messageId, one.message.senderName, one.message.text, one.message.origin] : null)),
     ).toEqual([[-1007, 31, "Other", "caught up", "live"]]);
+  });
+
+  test("the account's own message is kept for its count, and its chat read up to it goes to the counts alone", async () => {
+    const { Api } = mtproto();
+    const heard: string[] = [];
+    const counted: unknown[] = [];
+    const deps = { peers: { me: OWNER_ID, botId }, service: keptService(), sends: new OwnSends(), albums: new AlbumNames() };
+    const reads = {
+      sent: (chatId: number, id: number, stamp: unknown) => void counted.push(["sent", chatId, id, stamp]),
+      read: async (chatId: number, maxId: number) => void counted.push(["read", chatId, maxId]),
+    };
+    const hand = updateHand(deps, {} as TelegramClient, new SeenMessages(), { update: async (update) => void heard.push(update.className) }, reads);
+    const owner = new Api.User({ id: bigInt(OWNER_ID), firstName: "Owner", self: true, accessHash: bigInt(1) } as never);
+    const channel = new Api.Channel({ id: bigInt(7), title: "Room", accessHash: bigInt(2), photo: new Api.ChatPhotoEmpty(), date: 0 } as never);
+    const message = new Api.Message({
+      id: 32,
+      out: true,
+      peerId: new Api.PeerChannel({ channelId: bigInt(7) }),
+      fromId: new Api.PeerUser({ userId: bigInt(OWNER_ID) }),
+      message: "mine",
+      date: 1_700_000_000,
+    } as never);
+
+    await hand(messageUpdate(message), entitiesOf([owner], [channel]));
+    await hand(new Api.UpdateReadChannelOutbox({ channelId: bigInt(7), maxId: 32 }), new Map());
+    await hand(new Api.UpdateUserStatus({ userId: bigInt(55), status: new Api.UserStatusEmpty() }), new Map());
+
+    expect(counted).toEqual([
+      ["sent", -1007, 32, { senderId: OWNER_ID, sentAt: 1_700_000_000_000 }],
+      ["read", -1007, 32],
+    ]);
+    expect(heard).toEqual(["UpdateUserStatus"]);
   });
 });
