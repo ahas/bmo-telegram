@@ -23,5 +23,6 @@ schema beside it.
   list, the history walk and the record of what was seen are left as they stand.
 - **Where the provider and the receiver are reached:** the tool reads `BMO_TELEGRAM_TOKEN`, `BMO_TELEGRAM_PORT`,
   `BMO_TELEGRAM_RECEIVER_URL` and `BMO_TELEGRAM_RECEIVER_TOKEN` from `env/telegram.env` under the data root the
-  session record names, and calls the service on the loopback and the receiver at the root of its address. It
-  holds no token of its own and reads no other unit's files.
+  session record names, and calls the service on the loopback and the receiver at the root of its address; the
+  port is 3220 where the file names none. A session that names no data root, an env file that does not read, or
+  a port that is no number is refused saying which. It holds no token of its own and reads no other unit's files.

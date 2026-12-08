@@ -160,7 +160,7 @@ fn config(sign_in: &str) -> PeopleConfig {
     programs,
     api_id: "11".to_owned(),
     api_hash: "hash".to_owned(),
-    bot_id: 5,
+    bot_id: Some(5),
     online: true,
     test_dc: None,
   }

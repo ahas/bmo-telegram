@@ -303,8 +303,11 @@ impl Gatherer {
     }
 
     let mime = file.mime_type.clone().unwrap_or_else(|| "application/octet-stream".to_owned());
-    let sent_at = raw.get("date").and_then(Value::as_i64).unwrap_or_default();
     let bytes = if oversized(file.file_size) {
+      let sent_at = raw
+        .get("date")
+        .and_then(Value::as_i64)
+        .ok_or("the message carries no date to find its file by on an account")?;
       let fetched = self.through_reader(chat_id, message_id, sent_at).await?;
       let path = self
         .write(&fetched)
@@ -363,7 +366,12 @@ impl Gatherer {
         quality: pictures.kept_quality,
       },
     );
-    let mime = raster_type(&kept).unwrap_or("image/jpeg").to_owned();
+    let Some(mime) = raster_type(&kept).map(str::to_owned) else {
+      eprintln!(
+        "telegram: the picture of chat {chat_id} message {message_id} is of no type a picture is read as"
+      );
+      return None;
+    };
     let id = file_id_of(picture.file_unique_id.as_deref(), "picture");
 
     self.file_ids.keep(chat_id, message_id, &id);

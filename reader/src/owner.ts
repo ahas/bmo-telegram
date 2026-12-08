@@ -12,6 +12,7 @@ import { accountMessageId } from "./numbering";
 import { resolveEntity } from "./history";
 import { peerOf } from "./media";
 import { mtproto, mtprotoUploads } from "./mtproto";
+import { POLICY } from "./policy";
 
 import type { TelegramClient } from "telegram";
 import type { Peers } from "./media";
@@ -50,10 +51,16 @@ function typeFromName(name: string): string {
   return NAME_TYPES[extension] ?? "";
 }
 
+// A file's type as it carries one, or as its name says where it carries none.
+function typeOf(mime: string, name: string): string {
+  const type = mime.trim().toLowerCase();
+
+  return type === "" ? typeFromName(name) : type;
+}
+
 /** What Telegram makes of a file: the kind follows the file's own type rather than the room it goes to. */
 export function attachmentKind(mime: string, name: string): AttachmentKind {
-  const type = mime.trim().toLowerCase();
-  const guessed = type === "" ? typeFromName(name) : type;
+  const guessed = typeOf(mime, name);
 
   if (guessed === ANIMATION_TYPE) {
     return "animation";
@@ -74,18 +81,22 @@ export function attachmentKind(mime: string, name: string): AttachmentKind {
   return "document";
 }
 
-// The name the file travels under. A photo is only shown as one when its name says what it is, so a JPEG
-// that arrived as "clipboard" is given the ending it already had by type.
+// The name the file travels under, the policy's name for a file with none of its own where it has none. A photo
+// is only shown as one when its name says what it is, so a JPEG that arrived as "clipboard" is given the ending
+// it already had by type; a photo whose type has no photo ending is refused rather than named for another type.
 export function attachmentName(kind: AttachmentKind, name: string, mime: string): string {
-  const trimmed = name.trim() === "" ? "attachment" : name.trim();
+  const trimmed = name.trim() === "" ? POLICY.kinds.unnamed_file : name.trim();
 
-  if (kind !== "photo") {
+  if (kind !== "photo" || /\.(jpe?g|png)$/i.test(trimmed)) {
     return trimmed;
   }
 
-  const wanted = PHOTO_EXTENSIONS[mime.trim().toLowerCase()] ?? ".jpg";
+  const type = typeOf(mime, name);
+  const wanted = PHOTO_EXTENSIONS[type];
 
-  return /\.(jpe?g|png)$/i.test(trimmed) ? trimmed : `${trimmed}${wanted}`;
+  if (wanted === undefined) throw new Error(`a photo of type "${type}" has no photo ending to be named with`);
+
+  return `${trimmed}${wanted}`;
 }
 
 // What the account is told about the file: whether to keep it whole as a document, whether the room may

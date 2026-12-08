@@ -11,7 +11,7 @@ fn whole() -> Config {
   Config {
     bot_token: "a-bot-token".to_owned(),
     api: "https://api.telegram.org".to_owned(),
-    port: 3220,
+    port: Ok(3220),
     token: "a-service-token".to_owned(),
     receiver_url: "http://localhost:3210".to_owned(),
     receiver_token: "a-receiver-token".to_owned(),
@@ -44,4 +44,12 @@ fn an_online_switch_that_says_neither_true_nor_false_refuses_to_start() {
   assert_eq!(unread.missing(), ["BMO_TELEGRAM_ACCOUNTS_ONLINE must be true or false"]);
   assert_eq!(bmo_telegram::people::accounts_online(None), Ok(true));
   assert_eq!(bmo_telegram::people::accounts_online(Some("false")), Ok(false));
+}
+
+#[test]
+fn a_port_that_names_no_number_refuses_to_start() {
+  let mut unread = whole();
+  unread.port = Err("BMO_TELEGRAM_PORT must be a port number".to_owned());
+
+  assert_eq!(unread.missing(), ["BMO_TELEGRAM_PORT must be a port number"]);
 }

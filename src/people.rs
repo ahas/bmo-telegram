@@ -38,8 +38,8 @@ pub struct PeopleConfig {
   /// The deployment's application id and hash for MTProto.
   pub api_id: String,
   pub api_hash: String,
-  /// The provider's bot's number, the chat that is the bot's.
-  pub bot_id: i64,
+  /// The provider's bot's number, the chat that is the bot's; none where `BMO_BOT_TOKEN` names no bot.
+  pub bot_id: Option<i64>,
   /// Whether every resident keeps its account online.
   pub online: bool,
   /// Telegram's test data centre as JSON, where one is configured.
@@ -64,6 +64,11 @@ pub fn accounts_online(value: Option<&str>) -> Result<bool, String> {
   }
 }
 
+// The bot's number a bot token begins with, the part before its colon; none where it begins with none.
+fn bot_number(token: &str) -> Option<i64> {
+  token.split_once(':').and_then(|(number, _)| number.parse().ok())
+}
+
 impl PeopleConfig {
   /// The road's configuration as the environment gives it, the programs in `release`'s `person/` where no folder is
   /// named; or the variables it lacks, by name.
@@ -75,7 +80,7 @@ impl PeopleConfig {
       "BMO_TG_API_ID",
       "BMO_TG_API_HASH",
     ];
-    let missing: Vec<String> = named
+    let mut missing: Vec<String> = named
       .iter()
       .filter(|name| given(name).is_none())
       .map(|name| (*name).to_owned())
@@ -83,24 +88,29 @@ impl PeopleConfig {
     let programs = given("BMO_TELEGRAM_PERSON_PROGRAMS")
       .map(PathBuf::from)
       .or_else(|| release.map(|release| release.join("person")));
-    let bot_id = given("BMO_BOT_TOKEN")
-      .and_then(|token| token.split_once(':').and_then(|(number, _)| number.parse().ok()))
-      .unwrap_or_default();
+    let online = accounts_online(given("BMO_TELEGRAM_ACCOUNTS_ONLINE").as_deref());
 
-    match programs {
-      Some(programs) if missing.is_empty() => Ok(Self {
+    if programs.is_none() {
+      missing.push("BMO_TELEGRAM_PERSON_PROGRAMS".to_owned());
+    }
+
+    if let Err(why) = &online {
+      missing.push(why.clone());
+    }
+
+    match (programs, online) {
+      (Some(programs), Ok(online)) if missing.is_empty() => Ok(Self {
         node_url: given(named[0]).unwrap_or_default(),
         node_token_file: PathBuf::from(given(named[1]).unwrap_or_default()),
         secrets: PathBuf::from(given(named[2]).unwrap_or_default()),
         programs,
         api_id: given(named[3]).unwrap_or_default(),
         api_hash: given(named[4]).unwrap_or_default(),
-        bot_id,
-        online: accounts_online(given("BMO_TELEGRAM_ACCOUNTS_ONLINE").as_deref()).unwrap_or(true),
+        bot_id: given("BMO_BOT_TOKEN").as_deref().and_then(bot_number),
+        online,
         test_dc: given("BMO_TELEGRAM_TEST_DC"),
       }),
-      Some(_) => Err(missing),
-      None => Err([missing, vec!["BMO_TELEGRAM_PERSON_PROGRAMS".to_owned()]].concat()),
+      _ => Err(missing),
     }
   }
 }
@@ -630,7 +640,10 @@ impl People {
     }
 
     if matches!(act, Act::Ensure | Act::Pump { .. }) {
-      env.insert("TG_BOT_ID".to_owned(), config.bot_id.to_string());
+      if let Some(bot_id) = config.bot_id {
+        env.insert("TG_BOT_ID".to_owned(), bot_id.to_string());
+      }
+
       env.insert("TG_ONLINE".to_owned(), config.online.to_string());
     }
 

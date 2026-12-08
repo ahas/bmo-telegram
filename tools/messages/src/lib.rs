@@ -21,7 +21,8 @@ pub const ENV_FILE: &str = "env/telegram.env";
 pub const TOKEN_VARIABLE: &str = "BMO_TELEGRAM_TOKEN";
 pub const PORT_VARIABLE: &str = "BMO_TELEGRAM_PORT";
 
-/// The provider's loopback port where the env file names none.
+/// The provider's loopback port where the env file names none, the service's own where its environment names none
+/// (docs/boundary-api.md, 「Configuration」).
 pub const DEFAULT_PORT: u16 = 3220;
 
 /// How many messages a read answers where it asks for no number, and the most it answers at all.
@@ -79,14 +80,15 @@ impl<'a> Session<'a> {
     self.record.get("variables").and_then(Value::as_object)
   }
 
-  /// The data root the record names, whose env file holds the provider's token and port.
-  pub fn data_root(&self) -> PathBuf {
+  /// The data root the record names, whose env file holds the provider's token and port; none where it names
+  /// none.
+  pub fn data_root(&self) -> Option<PathBuf> {
     self
       .variables()
       .and_then(|variables| variables.get(DATA_ROOT_VARIABLE))
       .and_then(Value::as_str)
+      .filter(|root| !root.trim().is_empty())
       .map(PathBuf::from)
-      .unwrap_or_default()
   }
 
   /// One variable of the turn the call is made in: the run a resident program's place names, none for a
@@ -153,21 +155,21 @@ pub struct Service {
 }
 
 impl Service {
-  /// The provider the data root's env file describes.
+  /// The provider the data root's env file describes, or why it describes none.
   pub fn of(data_root: &Path) -> Result<Self, String> {
     let file = data_root.join(ENV_FILE);
-    let values = env_settings(&file);
-    let named = |name: &str| {
-      std::env::var(name)
-        .ok()
-        .or_else(|| values.get(name).cloned())
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty())
-    };
+    let values = env_settings(&file)?;
+    let named =
+      |name: &str| values.get(name).map(|value| value.trim().to_owned()).filter(|value| !value.is_empty());
     let Some(token) = named(TOKEN_VARIABLE) else {
       return Err(format!("the provider's token is not named in {TOKEN_VARIABLE} in {}", file.display()));
     };
-    let port = named(PORT_VARIABLE).and_then(|port| port.parse().ok()).unwrap_or(DEFAULT_PORT);
+    let port = match named(PORT_VARIABLE) {
+      None => DEFAULT_PORT,
+      Some(port) => port
+        .parse()
+        .map_err(|_| format!("{PORT_VARIABLE} in {} names no port number", file.display()))?,
+    };
     let (Some(receiver_url), Some(receiver_token)) =
       (named(RECEIVER_URL_VARIABLE), named(RECEIVER_TOKEN_VARIABLE))
     else {
@@ -186,11 +188,11 @@ impl Service {
   }
 }
 
-// Every variable an env file under the data root names; none where there is no such file.
-fn env_settings(file: &Path) -> HashMap<String, String> {
+// Every variable an env file under the data root names, or why the file does not read.
+fn env_settings(file: &Path) -> Result<HashMap<String, String>, String> {
   dotenvy::from_path_iter(file)
-    .map(|pairs| pairs.filter_map(Result::ok).collect())
-    .unwrap_or_default()
+    .and_then(Iterator::collect)
+    .map_err(|why| format!("the provider's env file {} does not read: {why}", file.display()))
 }
 
 /// One call answered: a refusal the model reads, or the lines read.
@@ -208,7 +210,10 @@ pub async fn call(session: &Session<'_>, arguments: Value) -> Value {
     return refusal("chat is required");
   }
 
-  let service = match Service::of(&session.data_root()) {
+  let Some(data_root) = session.data_root() else {
+    return refusal(&format!("the session names no data root in {DATA_ROOT_VARIABLE}"));
+  };
+  let service = match Service::of(&data_root) {
     Ok(service) => service,
     Err(why) => return refusal(&why),
   };

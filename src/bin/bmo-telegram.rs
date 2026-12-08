@@ -199,11 +199,9 @@ async fn serve() -> Result<(), String> {
 
   provider.start(receiver).await.map_err(|why| why.to_string())?;
 
-  let listener = tokio::net::TcpListener::bind(("127.0.0.1", config.port))
-    .await
-    .map_err(|why| why.to_string())?;
+  let on = config.port.clone()?;
+  let listener = tokio::net::TcpListener::bind(("127.0.0.1", on)).await.map_err(|why| why.to_string())?;
   let app = service(provider.clone(), standing, &config.token);
-  let on = config.port;
 
   println!("telegram: serving on 127.0.0.1:{on}");
 
@@ -226,7 +224,7 @@ async fn health() -> Result<(), String> {
     return Err("BMO_TELEGRAM_TOKEN is not set".to_owned());
   }
 
-  let answer = Wire::loopback(config.port, config.token).get("/health").await;
+  let answer = Wire::loopback(config.port?, config.token).get("/health").await;
 
   match answer {
     Ok(answer) if answer.body.get("ready").and_then(|ready| ready.as_bool()) == Some(true) => Ok(()),
@@ -249,7 +247,7 @@ async fn history(account: i64, room: i64, max: Option<u64>, days: Option<f64>) -
   }
 
   let body = serde_json::json!({ "accountId": account, "roomId": room, "max": max, "days": days });
-  let answer = Wire::loopback(config.port, config.token).post("/history", &body).await?;
+  let answer = Wire::loopback(config.port?, config.token).post("/history", &body).await?;
 
   if answer.ok() {
     println!("account {account}'s resident began on room {room}; its log says how it ends");

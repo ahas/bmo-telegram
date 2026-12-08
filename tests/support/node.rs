@@ -189,7 +189,7 @@ pub fn config(programs: PathBuf, secrets: PathBuf) -> PeopleConfig {
     programs,
     api_id: "12345".to_owned(),
     api_hash: "an-app-hash".to_owned(),
-    bot_id: 7_000_000_001,
+    bot_id: Some(7_000_000_001),
     online: true,
     test_dc: None,
   }

@@ -226,7 +226,8 @@ async fn every_kind_of_picture_a_page_serves_goes_up_a_png_with_no_transparency_
 }
 
 #[tokio::test]
-async fn a_name_no_room_can_be_sent_is_refused_before_anything_goes_and_one_refused_every_way_falls_back() {
+async fn a_name_no_room_can_be_sent_is_refused_before_anything_goes_and_one_refused_every_way_is_refused_alone()
+ {
   let web = Web::new().await;
   let bot = BotSends::new();
   let speaker = speaker(bot.clone(), Sending::default()).await;
@@ -245,14 +246,11 @@ async fn a_name_no_room_can_be_sent_is_refused_before_anything_goes_and_one_refu
 
   let red = web.at("/pics/red.jpg");
 
-  bot.answering(|asked| {
-    (asked.method != "sendMessage").then(|| refusal(400, "Bad Request: PHOTO_INVALID_DIMENSIONS"))
-  });
+  bot.answering(|_| Some(refusal(400, "Bad Request: PHOTO_INVALID_DIMENSIONS")));
 
   let refused = send(&speaker, None, photo(&red, Some("photo"))).await;
 
-  assert_eq!(bot.methods(), ["sendPhoto", "sendPhoto", "sendMessage"]);
-  assert_eq!(bot.bodies()[2]["text"], format!("photo\n{red}"));
+  assert_eq!(bot.methods(), ["sendPhoto", "sendPhoto"], "nothing is said in the picture's place");
   assert_eq!(
     refused,
     Ok(none_went(vec![missed(

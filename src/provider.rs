@@ -1238,9 +1238,11 @@ impl ChatProvider for TelegramProvider {
         POLICY.mode_down(&wire_name(&ChatVoice::HumanReader), Some(&why)),
       ));
     };
-    let fetched = match client.picture(chat, message_id, sent_at).await {
-      ReaderFetch::Unavailable(_) => client.file(chat, message_id, sent_at.unwrap_or_default()).await,
-      other => other,
+    // A message that carries no picture may carry a file, which the account finds only by the second it was sent
+    // in; with no second named, the picture's answer stands.
+    let fetched = match (client.picture(chat, message_id, sent_at).await, sent_at) {
+      (ReaderFetch::Unavailable(_), Some(sent_at)) => client.file(chat, message_id, sent_at).await,
+      (other, _) => other,
     };
 
     Ok(match fetched {

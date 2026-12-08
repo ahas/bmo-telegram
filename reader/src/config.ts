@@ -54,12 +54,15 @@ export function appOf(env: Environment): { apiId: number; apiHash: string } {
 
 /** The whole registration as a run's environment hands it to the resident. */
 export function registrationFromEnvironment(env: Environment): Registration {
-  const botId = Number.parseInt(given(env, "TG_BOT_ID") ?? "", 10);
-  const online = given(env, "TG_ONLINE") ?? "true";
+  const botNamed = given(env, "TG_BOT_ID");
+  const botId = botNamed === null ? null : Number(botNamed);
+  const online = given(env, "TG_ONLINE");
 
+  if (botId !== null && !Number.isSafeInteger(botId)) throw new Error("TG_BOT_ID is not a number");
+  if (online === null) throw new Error("TG_ONLINE is not set");
   if (online !== "true" && online !== "false") throw new Error("TG_ONLINE must be true or false");
 
-  return { ...appOf(env), botId: Number.isNaN(botId) ? null : botId, online: online === "true", testDc: testDcOf(env) };
+  return { ...appOf(env), botId, online: online === "true", testDc: testDcOf(env) };
 }
 
 /** A registration as a route's body carries it, or null where it is not one. */
@@ -70,6 +73,7 @@ export function registrationOf(value: unknown): Registration | null {
   const testDc = body.testDc as Partial<TestDc> | null | undefined;
 
   if (typeof body.apiId !== "number" || typeof body.apiHash !== "string" || body.apiHash === "") return null;
+  if (typeof body.online !== "boolean") return null;
   if (body.botId !== null && body.botId !== undefined && typeof body.botId !== "number") return null;
   if (testDc !== null && testDc !== undefined && (typeof testDc.id !== "number" || typeof testDc.address !== "string")) return null;
 
@@ -77,7 +81,7 @@ export function registrationOf(value: unknown): Registration | null {
     apiId: body.apiId,
     apiHash: body.apiHash,
     botId: typeof body.botId === "number" ? body.botId : null,
-    online: body.online !== false,
+    online: body.online,
     testDc: testDc === null || testDc === undefined ? null : { id: testDc.id as number, address: testDc.address as string },
   };
 }

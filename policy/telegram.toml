@@ -192,7 +192,8 @@ gif = "[GIF{duration}]"
 voice = "[Voice{duration}]{caption}"
 audio = "[Audio{name}{duration}]{caption}"
 document = "[File{name}]{caption}"
-# The name a file with none of its own stands under in its placeholder.
+# The name a file with none of its own stands under: in its placeholder, and as the name a person's account
+# uploads it under.
 unnamed_file = "attachment"
 story = "[Story]"
 paid_media = "[Paid media]{caption}"

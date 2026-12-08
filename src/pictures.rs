@@ -342,7 +342,7 @@ impl Speaker {
   }
 
   /// A picture sent to its room with its caption: the message it went out as, or the picture refused with why
-  /// it did not go, its caption and web address said in its place.
+  /// it did not go, nothing said in its place.
   pub async fn photo(
     &self,
     chat_id: i64,
@@ -365,14 +365,10 @@ impl Speaker {
           missed: Vec::new(),
         }))
       }
-      Err(fault) => {
-        self.fall_back(chat_id, markdown, &[&picture]).await?;
-
-        Ok(none_went(vec![MissedPicture {
-          address: address.to_owned(),
-          reason: POLICY.picture_failed(fault.as_deref()),
-        }]))
-      }
+      Err(fault) => Ok(none_went(vec![MissedPicture {
+        address: address.to_owned(),
+        reason: POLICY.picture_failed(fault.as_deref()),
+      }])),
     }
   }
 
@@ -449,8 +445,8 @@ impl Speaker {
 
   /// Several pictures as one album — or as consecutive albums past Telegram's limit — with the caption on the
   /// first picture; one picture goes as a photo. A picture is never sent alone out of an album: what cannot go
-  /// in one is missed with why, and an album none of which goes is said as its caption and web addresses in
-  /// text, the way a single picture falls back. The message the first album went out as.
+  /// in one is missed with why, and an album none of which goes is missed whole, nothing said in its place. The
+  /// message the first album went out as.
   pub async fn album(
     &self,
     chat_id: i64,
@@ -479,7 +475,6 @@ impl Speaker {
           went_any = true;
         }
         Err(fault) => {
-          self.fall_back(chat_id, markdown, &[one]).await?;
           missed.push(MissedPicture {
             address: one.address.clone(),
             reason: POLICY.picture_failed(fault.as_deref()),
@@ -505,9 +500,6 @@ impl Speaker {
             went_any = true;
           }
           Err(fault) => {
-            let shown: Vec<&Picture> = group.iter().collect();
-
-            self.fall_back(chat_id, markdown.filter(|_| index == 0), &shown).await?;
             missed.extend(group.iter().map(|picture| MissedPicture {
               address: picture.address.clone(),
               reason: POLICY.picture_failed(fault.as_deref()),
@@ -656,29 +648,5 @@ impl Speaker {
     let answered = self.call_form("sendMediaGroup", form).await.map_err(|why| why.to_string())?;
 
     Ok((album_messages(&answered)?, went))
-  }
-
-  // What a failed send falls back to saying: the caption with the web addresses, which are still the pictures
-  // to whoever reads them, as one text. A path on this machine and a picture handed over are nothing to a
-  // room, so where no web address is left nothing is said.
-  async fn fall_back(
-    &self,
-    chat_id: i64,
-    markdown: Option<&str>,
-    pictures: &[&Picture],
-  ) -> Result<(), bmo_chat::ChatFailure> {
-    let shown: Vec<&str> = pictures
-      .iter()
-      .filter(|picture| picture.by_address())
-      .map(|picture| picture.address.as_str())
-      .collect();
-
-    if shown.is_empty() {
-      return Ok(());
-    }
-
-    let text = markdown.into_iter().chain(shown).collect::<Vec<_>>().join("\n");
-
-    self.text(chat_id, &text, None, false, false).await.map(drop)
   }
 }

@@ -179,8 +179,8 @@ loopback.
 | `TG_ACT` | every act | the act, as JSON: `id`, the service's own id for the run (letters, digits and hyphens), `act`, and what the act takes (below); or `id` and `file`, the act's path under the folder, `acts/<id>.json`, where its JSON is longer than 24 KiB and went up as a file first, which the program reads and removes |
 | `TG_API_ID`, `TG_API_HASH` | `sign-in`, `ensure`, `pump` | the deployment's app registration |
 | `TG_SIGN_IN` | `sign-in` | the person's sign-in secret as JSON, each field present among `phone`, `code` and `password` |
-| `TG_BOT_ID` | `ensure`, `pump` | the provider's bot's number, the chat that is the bot's |
-| `TG_ONLINE` | `ensure`, `pump` | `true` or `false`: whether the account is kept online (`BMO_TELEGRAM_ACCOUNTS_ONLINE`) |
+| `TG_BOT_ID` | `ensure`, `pump` | the provider's bot's number, the chat that is the bot's; not handed where `BMO_BOT_TOKEN` names no bot, and a value that is no number stops the resident |
+| `TG_ONLINE` | `ensure`, `pump` | `true` or `false`: whether the account is kept online (`BMO_TELEGRAM_ACCOUNTS_ONLINE`); a run without it, or with another value, stops saying so |
 | `TG_TEST_DC` | `sign-in`, `ensure`, `pump`, where configured | Telegram's test data centre, `id` and `address`, as JSON |
 
 - **Its answer** is one JSON object, written to `answers/<id>.json` in the folder and printed as the run's last line
@@ -323,7 +323,7 @@ This provider's own:
 
 | Variable | Meaning |
 |---|---|
-| `BMO_TELEGRAM_PORT` | the loopback port the service listens on; 3220 where unset |
+| `BMO_TELEGRAM_PORT` | the loopback port the service listens on; 3220 where unset, and a value that is no port number refuses to start |
 | `BMO_TELEGRAM_TOKEN` | the bearer every route of the service takes; required |
 | `BMO_TELEGRAM_RECEIVER_URL` | the receiver's base address; required |
 | `BMO_TELEGRAM_RECEIVER_TOKEN` | the token the receiver's routes take; required |

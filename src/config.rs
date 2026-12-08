@@ -18,9 +18,9 @@ pub fn given(name: &str) -> Option<String> {
     .filter(|value| !value.is_empty())
 }
 
-/// A loopback port a variable names, or the one the provider uses where it names none or an unusable one.
-fn port(name: &str, otherwise: u16) -> u16 {
-  given(name).map_or_else(|| otherwise, |value| value.parse().unwrap_or(otherwise))
+/// The loopback port a variable names, `unset` where it names none; why not where it names no port.
+fn port(name: &str, unset: u16) -> Result<u16, String> {
+  given(name).map_or(Ok(unset), |value| value.parse().map_err(|_| format!("{name} must be a port number")))
 }
 
 /// What the service stands on.
@@ -29,8 +29,8 @@ pub struct Config {
   pub bot_token: String,
   /// The Bot API's base address.
   pub api: String,
-  /// The loopback port the service listens on.
-  pub port: u16,
+  /// The loopback port the service listens on, or why `BMO_TELEGRAM_PORT` does not read.
+  pub port: Result<u16, String>,
   /// The bearer every route of the service takes.
   pub token: String,
   /// The receiver's base address.
@@ -81,8 +81,8 @@ impl Config {
       }
     }
 
-    if let Err(why) = &self.accounts_online {
-      missing.push(why.clone());
+    for fault in [self.port.as_ref().err(), self.accounts_online.as_ref().err()].into_iter().flatten() {
+      missing.push(fault.clone());
     }
 
     missing
