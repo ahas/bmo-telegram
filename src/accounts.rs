@@ -653,6 +653,16 @@ impl Accounts {
     self.ready(account, node).await
   }
 
+  /// The list asked of the receiving side again at once, because the receiving side told us at the moment a
+  /// person set or removed a messenger account or moved its node that the accounts changed. This is the trigger:
+  /// no clock asks the list and no wait for a call to name an account the last list does not read. Where the
+  /// people's program does not stand yet there is nothing to read, so the word is taken and nothing is asked.
+  pub async fn notify_changed(self: &Arc<Self>) {
+    if let Some(receiver) = self.receiver.get() {
+      self.refresh(receiver.as_ref()).await;
+    }
+  }
+
   /// The list asked of the receiving side, every page of it; only a list that answered whole changes anything:
   /// an account newly listed on a node is started there, one no longer listed or now on another node is stopped on
   /// the node it ran on.

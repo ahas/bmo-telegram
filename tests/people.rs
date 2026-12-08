@@ -930,6 +930,35 @@ async fn a_call_for_an_account_not_yet_listed_asks_the_list_again_at_once() {
   accounts.stop_all();
 }
 
+/// A person moves an account already in the list to another node in the console: the receiving side tells the
+/// service at that moment and the service re-reads the list and applies it at once, so the account is read on its
+/// new node with no call naming it and no wait for a miss (docs/people.md, 「The accounts read」). The send reads the
+/// account's node from the list, so the very next send is acted in by the new node.
+#[tokio::test(start_paused = true)]
+async fn a_moved_account_is_read_on_its_new_node_at_once_when_the_receiving_side_tells_the_service() {
+  let node = StandInNode::with(Some(Router::new())).await;
+  let accounts = accounts(node.clone(), &[]);
+  let (receiver, _heard) = KeptReceiver::new();
+
+  // The service holds the receiving side for the trigger.
+  accounts.hold_receiver(receiver.clone());
+
+  // The account is listed on its first node and read there.
+  *receiver.accounts.lock().unwrap() = vec![listed(ACCOUNT, ChatAccountWay::Node, NODE)];
+  accounts.refresh(receiver.as_ref()).await;
+  assert_eq!(accounts.node_of(ACCOUNT).as_deref(), Some(NODE));
+
+  // The person moves the account to another node in the console; the receiving side tells the service at that moment.
+  *receiver.accounts.lock().unwrap() = vec![listed(ACCOUNT, ChatAccountWay::Node, "node-b")];
+  accounts.notify_changed().await;
+
+  // The list is re-read at once by the word, with no call naming the account and no wait for a miss: the account is
+  // read on its new node, which is the node the next send reads it on.
+  assert_eq!(accounts.node_of(ACCOUNT).as_deref(), Some("node-b"));
+
+  accounts.stop_all();
+}
+
 /// What a resident said of its account stands only while the account is read on that node.
 #[tokio::test(start_paused = true)]
 async fn what_a_resident_said_stands_only_while_its_account_is_read_there() {

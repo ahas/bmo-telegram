@@ -1066,6 +1066,15 @@ impl ChatProvider for TelegramProvider {
     Ok(account_id.and_then(|account| self.accounts.me(account)))
   }
 
+  /// The receiving side told us at the moment a person set or removed a messenger account or moved its node that
+  /// the accounts changed, so the list is asked of it again at once and the change is applied now (docs/people.md,
+  /// 「The accounts read」). This is the trigger: no clock asks the list and no wait for a call to name an account
+  /// the last list does not read.
+  async fn accounts_changed(&self) -> Result<(), ChatFailure> {
+    self.accounts.notify_changed().await;
+    Ok(())
+  }
+
   // A room's members (docs/telegram.md, 「The members of a room」): everyone an account that read the room lists,
   // then whoever the bot account can tell is still there. Where none gave any, the room's members are not held,
   // for the reason of each that tried.
