@@ -20,7 +20,7 @@ use bmo_telegram::telegram::Telegram;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::{KeptReceiver, OWNER, TOKEN, serve};
+use super::{KeptReceiver, TOKEN, serve};
 
 pub const ROOM: i64 = -100;
 pub const BOT: i64 = 777;
@@ -299,7 +299,6 @@ pub async fn provider_served_with_bots(
   let telegram = Arc::new(Telegram::new(
     TOKEN,
     &api,
-    OWNER,
     None,
     seen.clone(),
     Arc::new(FileIds::in_memory()),

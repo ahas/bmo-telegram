@@ -63,7 +63,7 @@ Beside the protocol, under the same token and the protocol's conventions and err
 |---|---|
 | `GET /status` | what stands of each part, each a `standing` (`active` or `inactive`) and a `reason` (an English sentence, or null): `bot`, `accounts` (active while every account listed is connected; the reason names each that is not, by its account number, and why), `history` (inactive while no whole list of accounts has been read, or the last list failed, saying why), `avatars` (inactive while word of changed pictures does not go) |
 | `POST /history` | `accountId`, `roomId`, and `max` (a number of messages, or absent) or `days` (a number above zero): one room's history walked by hand through that account's resident, or with `days` its recent past filled (`docs/reader.md`, 「The history walk」); `started` true once the resident has begun, which goes on there and says on its log how it ended; 404 `not-found` where the account is not read or the room is not the account's, 409 `conflict` where a walk by hand already goes on the account, 503 `not-ready` while its resident is not connected, and the resident's refusal of the room with its reason |
-| `GET /messages` | query `chat` (a number, or a name or a handle), `max` (1 to 200, 50 where absent), `since` (epoch milliseconds, or absent): one chat's recent messages, read through a connected account that read the room, newest first; a name is looked for only among the rooms the service records an account as having read, by the title that account gives each, so no account's other chats or contacts are shown, and one that means exactly one room reads it, while one that could mean several answers `candidates`, each `chatId`, `name` and `kind` (`room`), for the owner to pick among; 404 `not-found` with the reason where no account resolves the chat; 503 `not-ready` with the reason while no account that read it is connected |
+| `GET /messages` | query `accountId` (the person the chat is read for), `chat` (a number, or a name or a handle), `max` (1 to 200, 50 where absent), `since` (epoch milliseconds, or absent): one chat's recent messages, read through a connected account that read the room, newest first, where the account service answers that the person holds `viewer` on the room (「Calls made on the account service」); a name is looked for only among the rooms the service records an account as having read and the person may view, by the title that account gives each, so no account's other chats or contacts are shown, and one that means exactly one room reads it, while one that could mean several answers `candidates`, each `chatId`, `name` and `kind` (`room`), for the asker to pick among; 400 `bad-request` without `accountId`; 404 `not-found` with the reason where no account resolves the chat or the person may not view it; 503 `not-ready` with the reason while no account that read it is connected or the account service does not answer |
 
 The service's command `bmo-telegram history --account <account> --room <room> [--max <messages> | --days <days>]`
 asks `POST /history` of the running service over the loopback, with the token and port its environment gives, and
@@ -71,7 +71,7 @@ says what it answered.
 
 The status and history routes are for the provider's own operators; no other unit reads it, and it is not part of the fixed
 API (`docs/api.md`). The read route is the backend of the hosted tool `bmo/telegram_messages`
-(`docs/tools.md`): one chat's recent messages on the owner's word alone, read-only and with nothing sent into
+(`docs/tools.md`): one chat's recent messages for the person whose own turn calls it, read-only and with nothing sent into
 the chat. A chat number is the room's as the service numbers it, a one-to-one's band room among them, and is
 turned into the account's own chat for the account asked. The tool reaches the route over the loopback with the
 token and port from `env/telegram.env` under the data root; the route itself takes the service's token like the
@@ -139,11 +139,26 @@ supervisor.
 
 | Route | What it carries |
 |---|---|
-| `GET /supervisors` | every supervisor, of which the service reads `name`, `ownerAccount` and, among that supervisor's `accounts`, the entry whose `service` is `telegram`: its `number`, which sets aside a row naming the service's own bot, and its `secret`, the address under `BMO_TELEGRAM_SECRETS` of the file holding the bot's token: a plain name in the platform's space, or `users/<account>/<name>` in the space of the account that owns the supervisor |
+| `GET /supervisors` | every supervisor, of which the service reads `name` and, among that supervisor's `accounts`, the entry whose `service` is `telegram`: its `number`, which sets aside a row naming the service's own bot, and its `secret`, the address under `BMO_TELEGRAM_SECRETS` of the file holding the bot's token: a plain name in the platform's space, or `users/<account>/<name>` in a person's space, read only where the account service answers that the account holds `owner` on `agency/supervisor:<name>` |
 
 An agency that is not named, does not answer within ten seconds, or answers a failure leaves every supervisor
 without a bot of its own for that start, which the service says on its log; no supervisor's words are refused for
 it, since the receiver sends them in the account of the person whose supervisor speaks.
+
+## Calls made on the account service
+
+Who may reach a room, and whose space a supervisor's secret may stand in, is the account service's relation store
+alone (`docs/people.md`, 「Who reads a room」): the service keeps no permission rule and treats no account apart.
+It calls the store at `WEB_ADDRESS` under the token `WEB_TOKEN` or the file `WEB_TOKEN_FILE` holds. Each subject
+is `user:<account>`; a room is `telegram/room:<room>`, numbered as the service numbers it.
+
+| Route | What it carries |
+|---|---|
+| `PUT /relations` | `subject`, `relation` and `object`: each account that read a room written as `owner` of the room, once for each pair the service records; a failure is said on the log and asked again on the next write |
+| `POST /relations/check` | `subject`, `relation` and `object`, answered `allowed`: `viewer` on a room before `GET /messages` reads it for a person; `owner` on `agency/supervisor:<name>` before a supervisor's bot token is read from a person's space |
+
+A store that is not named, does not answer or answers a failure allows nothing: the read answers 503 and the
+supervisor stays without a bot of its own for that start.
 
 ## The seam over runs
 
@@ -299,7 +314,6 @@ always been named:
 | Variable | Meaning |
 |---|---|
 | `BMO_BOT_TOKEN` | the bot account's token; the provider is not configured without it. Its number, the part before the colon, is handed to every resident |
-| `BMO_OWNER_ID` | the owner's Telegram number, which is also the number of the owner's one-to-one with the bot; required |
 | `BMO_TELEGRAM_API` | the Bot API's base address; `https://api.telegram.org` where unset |
 | `BMO_TG_API_ID` | the deployment's application id for MTProto, which every person's account connects through (`docs/telegram.md`, 「The app registration」) |
 | `BMO_TG_API_HASH` | the deployment's application hash for MTProto, as the id |
@@ -323,6 +337,9 @@ This provider's own:
 | `BMO_TELEGRAM_AGENCY_URL` | agency's base address, which holds each supervisor's bot account (`docs/telegram.md`, 「A bot for each supervisor」); the road stands down while it, `BMO_TELEGRAM_AGENCY_TOKEN_FILE` or `BMO_TELEGRAM_SECRETS` is unset, so no supervisor has a bot of its own |
 | `BMO_TELEGRAM_AGENCY_TOKEN_FILE` | the file holding the token agency's control routes take, read for the one call the service starts on |
 | `BMO_TELEGRAM_SECRETS` | the deployment's saved-secret folder, the data root's `env/`, where a secret of a name stands as one file of that name and a person's own as `users/<account>/<name>`: each supervisor's bot token is read from the file its registration names |
+| `WEB_ADDRESS` | the account service's base address, whose relation store decides who reaches what (「Calls made on the account service」); where unset, nothing is allowed |
+| `WEB_TOKEN` | the bearer the account service's routes take |
+| `WEB_TOKEN_FILE` | a file holding that bearer, read for each call where `WEB_TOKEN` is unset |
 | `BMO_TELEGRAM_PERSON_PROGRAMS` | the folder the person's program is kept in, one executable for each system; the release's `person/` where unset |
 
 The two tokens the installer makes for this provider, `telegram.route` (`env/telegram-route.token`, the value of

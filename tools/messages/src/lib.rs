@@ -1,6 +1,7 @@
-//! The hosted tool that reads one chat's recent messages through the running provider (docs/tools.md): the
-//! owner's word alone, the provider's token and loopback port from the env file under the data root, and the
-//! turn's owner mark from the session record. Nothing is sent into the chat and no room is made.
+//! The hosted tool that reads one chat's recent messages through the running provider (docs/tools.md): for the
+//! person whose own words the turn answers, as the receiver tells it for the turn's agent, the provider's token and
+//! loopback port and the receiver's road from the env file under the data root. Which rooms that person may read is
+//! the provider's to ask of the relation store. Nothing is sent into the chat and no room is made.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -27,15 +28,18 @@ pub const DEFAULT_PORT: u16 = 3220;
 pub const DEFAULT_MAX: usize = 50;
 pub const LARGEST_MAX: usize = 200;
 
-/// Why a call made outside the owner's word is refused: no grant in force names reading a chat.
-pub const NOT_OWNER: &str =
-  "Reading a chat is the owner's word alone: this turn is not the owner's, and no grant in force names it.";
+/// Why a call is refused where the turn is not one person's own words.
+pub const NOT_PERSONAL: &str = "A chat is read only for the person whose own words the turn answers: this turn's words are not all one person's.";
 
 /// The data root the session record names.
 pub const DATA_ROOT_VARIABLE: &str = "BMO_DATA_DIR";
 
-/// The turn variable the receiver marks every message of the owner's turn by.
-pub const PRIVILEGED_VARIABLE: &str = "BMO_TURN_PRIVILEGED";
+/// The turn variable naming the agent the turn is, whose acting account the receiver answers.
+pub const AGENT_VARIABLE: &str = "BMO_TURN_AGENT";
+
+/// The variables of the env file naming the receiver and the token its routes take.
+pub const RECEIVER_URL_VARIABLE: &str = "BMO_TELEGRAM_RECEIVER_URL";
+pub const RECEIVER_TOKEN_VARIABLE: &str = "BMO_TELEGRAM_RECEIVER_TOKEN";
 
 /// A tool result saying plain text.
 pub fn text(said: &str) -> Value {
@@ -114,21 +118,38 @@ impl<'a> Session<'a> {
     })
   }
 
-  /// Whether the call is made on the owner's word alone: the receiver marked the turn's every message the
-  /// owner's. No grant names reading a chat.
-  pub fn admitted(&self) -> Result<(), String> {
-    if self.turn_variable(PRIVILEGED_VARIABLE).is_some_and(|flag| flag.trim() == "1") {
-      Ok(())
-    } else {
-      Err(NOT_OWNER.to_owned())
-    }
+  /// The agent the call is made in the turn of: the turn's own variable, else the record's holder.
+  pub fn agent(&self) -> Option<String> {
+    self
+      .turn_variable(AGENT_VARIABLE)
+      .or_else(|| self.record.get("holderName").and_then(Value::as_str).map(str::to_owned))
+      .map(|agent| agent.trim().to_owned())
+      .filter(|agent| !agent.is_empty())
   }
 }
 
-/// The running provider as this process reaches it: its loopback port and the token its routes take.
+/// The account a call is read for, out of the receiver's `GET /acting-account` answer for the turn's agent: the
+/// agent's own account, only where every word of the turn it answers is that person's own.
+pub fn acting_account(answer: &Value) -> Result<i64, String> {
+  if answer.get("personalTurn").and_then(Value::as_bool) != Some(true) {
+    return Err(NOT_PERSONAL.to_owned());
+  }
+
+  match answer.get("account") {
+    Some(Value::Number(number)) => number.as_i64(),
+    Some(Value::String(text)) => text.trim().parse().ok(),
+    _ => None,
+  }
+  .ok_or_else(|| "the receiver answered no account for the turn's agent".to_owned())
+}
+
+/// The running provider as this process reaches it: its loopback port and the token its routes take, and the
+/// receiver it reads whose turn a call is in.
 pub struct Service {
   pub port: u16,
   pub token: String,
+  pub receiver_url: String,
+  pub receiver_token: String,
 }
 
 impl Service {
@@ -147,8 +168,21 @@ impl Service {
       return Err(format!("the provider's token is not named in {TOKEN_VARIABLE} in {}", file.display()));
     };
     let port = named(PORT_VARIABLE).and_then(|port| port.parse().ok()).unwrap_or(DEFAULT_PORT);
+    let (Some(receiver_url), Some(receiver_token)) =
+      (named(RECEIVER_URL_VARIABLE), named(RECEIVER_TOKEN_VARIABLE))
+    else {
+      return Err(format!(
+        "the receiver is not named in {RECEIVER_URL_VARIABLE} and {RECEIVER_TOKEN_VARIABLE} in {}",
+        file.display()
+      ));
+    };
 
-    Ok(Self { port, token })
+    Ok(Self {
+      port,
+      token,
+      receiver_url,
+      receiver_token,
+    })
   }
 }
 
@@ -161,9 +195,9 @@ fn env_settings(file: &Path) -> HashMap<String, String> {
 
 /// One call answered: a refusal the model reads, or the lines read.
 pub async fn call(session: &Session<'_>, arguments: Value) -> Value {
-  if let Err(why) = session.admitted() {
-    return refusal(&why);
-  }
+  let Some(agent) = session.agent() else {
+    return refusal("the session names no agent, so the call has no person to read for");
+  };
 
   let input: Input = match serde_json::from_value(arguments) {
     Ok(input) => input,
@@ -179,14 +213,54 @@ pub async fn call(session: &Session<'_>, arguments: Value) -> Value {
     Err(why) => return refusal(&why),
   };
 
-  match asked(&service, &input).await {
+  let account = match acting(&service, &agent).await {
+    Ok(account) => account,
+    Err(why) => return refusal(&why),
+  };
+
+  match asked(&service, account, &input).await {
     Ok(said) => text(&said),
     Err(why) => refusal(&why),
   }
 }
 
-/// One read of the provider's `/messages` route, answered as the lines a person reads.
-async fn asked(service: &Service, input: &Input) -> Result<String, String> {
+// A client of this machine's loopback, which takes no proxy.
+fn loopback() -> Result<reqwest::Client, String> {
+  reqwest::Client::builder()
+    .no_proxy()
+    .build()
+    .map_err(|why| format!("no client could be built: {why}"))
+}
+
+/// The account the turn of `agent` acts for, as the receiver answers its `GET /acting-account`, at the root of
+/// the address the env file names.
+async fn acting(service: &Service, agent: &str) -> Result<i64, String> {
+  let mut url = reqwest::Url::parse(&service.receiver_url)
+    .and_then(|base| base.join("/acting-account"))
+    .map_err(|why| format!("the receiver's address does not read: {why}"))?;
+
+  url.query_pairs_mut().append_pair("supervisor", agent);
+
+  let answer = loopback()?
+    .get(url)
+    .bearer_auth(&service.receiver_token)
+    .send()
+    .await
+    .map_err(|why| format!("the receiver did not answer whose turn this is: {why}"))?;
+  let status = answer.status().as_u16();
+  let body: Value = answer.json().await.unwrap_or(Value::Null);
+
+  if !(200..300).contains(&status) {
+    let why = body.get("error").and_then(Value::as_str).unwrap_or("no reason given");
+
+    return Err(format!("the receiver did not say whose turn this is ({status}): {why}"));
+  }
+
+  acting_account(&body)
+}
+
+/// One read of the provider's `/messages` route for `account`, answered as the lines a person reads.
+async fn asked(service: &Service, account: i64, input: &Input) -> Result<String, String> {
   let mut url = reqwest::Url::parse(&format!("http://127.0.0.1:{}/messages", service.port))
     .map_err(|why| format!("the provider's address does not read: {why}"))?;
   let max = input.max.unwrap_or(DEFAULT_MAX).clamp(1, LARGEST_MAX);
@@ -194,6 +268,7 @@ async fn asked(service: &Service, input: &Input) -> Result<String, String> {
   {
     let mut query = url.query_pairs_mut();
 
+    query.append_pair("accountId", &account.to_string());
     query.append_pair("chat", input.chat.trim());
     query.append_pair("max", &max.to_string());
 
@@ -202,10 +277,7 @@ async fn asked(service: &Service, input: &Input) -> Result<String, String> {
     }
   }
 
-  let answer = reqwest::Client::builder()
-    .no_proxy()
-    .build()
-    .map_err(|why| format!("the provider could not be called: {why}"))?
+  let answer = loopback()?
     .get(url)
     .bearer_auth(&service.token)
     .send()
@@ -260,7 +332,7 @@ pub fn message_line(message: &Value) -> String {
   format!("{sent_at} {sender}: {text}")
 }
 
-/// The chats and contacts a name could mean, each by its number and name, so the owner picks.
+/// The chats and contacts a name could mean, each by its number and name, so the caller picks.
 fn candidates_text(body: &Value) -> Result<String, String> {
   let candidates = body
     .get("candidates")

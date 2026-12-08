@@ -10,14 +10,18 @@ schema beside it.
   milliseconds, or none). The answer is newest first, each line the moment, the sender's name and number, and
   the words as they are; a picture, file, sound or other non-text line carries its kind's placeholder.
 - **A name that means exactly one chat** is read at once. Where a name could mean several chats or contacts,
-  the provider answers the candidates by number, name and kind, so the owner picks; the next call names the
+  the provider answers the candidates by number, name and kind, so the asker picks; the next call names the
   number.
-- **The owner's word alone.** The tool reads the turn's owner mark from the session record, the run a resident
-  program's place names standing over its variables, and refuses a turn that is not the owner's, saying that
-  no grant in force names reading a chat.
+- **One person's own turn, and their rooms alone.** The tool names the turn's agent, the turn variable
+  `BMO_TURN_AGENT` or else the session record's holder, and asks the receiver's `GET /acting-account` whose turn it
+  is; a turn that is not one person's own (`personalTurn` false) is refused before the provider is asked. The read
+  names that person as `accountId`, and the provider reads only a room the account service's relation store
+  answers they may view (`docs/boundary-api.md`, 「Calls made on the account service」); no account is let in
+  otherwise, the platform administrator's included.
 - **Nothing is sent into the chat and no room is made.** The tool reads the provider's own `GET /messages`
   route, which reads the resident's `GET /reader/messages` of a connected account that read the chat; the dialog
   list, the history walk and the record of what was seen are left as they stand.
-- **Where the provider is reached:** the tool reads `BMO_TELEGRAM_TOKEN` and `BMO_TELEGRAM_PORT` from
-  `env/telegram.env` under the data root the session record names, and calls the service on the loopback. It
+- **Where the provider and the receiver are reached:** the tool reads `BMO_TELEGRAM_TOKEN`, `BMO_TELEGRAM_PORT`,
+  `BMO_TELEGRAM_RECEIVER_URL` and `BMO_TELEGRAM_RECEIVER_TOKEN` from `env/telegram.env` under the data root the
+  session record names, and calls the service on the loopback and the receiver at the root of its address. It
   holds no token of its own and reads no other unit's files.

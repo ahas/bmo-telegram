@@ -1,5 +1,5 @@
 //! The messages tool's executable: one call handed by the tool host on standard input, answered on standard
-//! output (the tool host's protocol 1). A call outside the owner's word, an unresolved chat or a provider that
+//! output (the tool host's protocol 1). A call in a turn that is not one person's own, an unresolved chat or a provider that
 //! answers nothing is a refusal the model reads.
 
 use std::io::Read;

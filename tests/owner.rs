@@ -201,7 +201,6 @@ async fn standing(reader: Option<bool>) -> Standing {
   let telegram = Telegram::new(
     TOKEN,
     &bot_sends(bot.clone()).await,
-    OWNER,
     None,
     seen.clone(),
     Arc::new(FileIds::in_memory()),

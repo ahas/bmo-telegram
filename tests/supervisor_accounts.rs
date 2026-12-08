@@ -12,7 +12,9 @@ use axum::response::IntoResponse;
 use serde_json::{Value, json};
 
 use bmo_telegram::agency::Agency;
+use bmo_telegram::relations::{SUPERVISOR_OWNER, Tuple, Unnamed, supervisor_object};
 
+use crate::support::relations::{KeptRelations, Silent};
 use crate::support::serve;
 
 /// The service's own bot: its token, and the number a registration holds for it.
@@ -118,7 +120,7 @@ async fn a_supervisors_account_on_this_service_gives_it_a_bot_of_its_own() {
     ],
   )
   .await;
-  let (bots, left_out) = agency.supervisor_bots(OWN_TOKEN).await;
+  let (bots, left_out) = agency.supervisor_bots(OWN_TOKEN, &Unnamed).await;
 
   assert_eq!(bots.len(), 1, "only the account on this service gives a bot: {bots:?}");
   assert_eq!(
@@ -141,7 +143,7 @@ async fn an_account_naming_the_services_own_bot_gives_it_nothing_to_read() {
     ],
   )
   .await;
-  let (bots, left_out) = agency.supervisor_bots(OWN_TOKEN).await;
+  let (bots, left_out) = agency.supervisor_bots(OWN_TOKEN, &Unnamed).await;
 
   assert!(bots.is_empty(), "{bots:?}");
   assert_eq!(left_out.len(), 2, "{left_out:?}");
@@ -164,7 +166,7 @@ async fn a_registration_no_secret_holds_a_token_for_is_left_out_saying_why() {
     ],
   )
   .await;
-  let (bots, left_out) = agency.supervisor_bots(OWN_TOKEN).await;
+  let (bots, left_out) = agency.supervisor_bots(OWN_TOKEN, &Unnamed).await;
 
   assert!(bots.is_empty(), "{bots:?}");
   assert_eq!(left_out.len(), 4, "one reason each: {left_out:?}");
@@ -174,7 +176,7 @@ async fn a_registration_no_secret_holds_a_token_for_is_left_out_saying_why() {
 async fn an_agency_that_gives_no_answer_leaves_every_supervisor_without_a_bot() {
   let store = store();
 
-  let (bots, left_out) = agency_nowhere(store.path()).supervisor_bots(OWN_TOKEN).await;
+  let (bots, left_out) = agency_nowhere(store.path()).supervisor_bots(OWN_TOKEN, &Unnamed).await;
 
   assert!(bots.is_empty());
   assert_eq!(left_out.len(), 1, "{left_out:?}");
@@ -193,7 +195,7 @@ async fn a_call_agency_refuses_is_said_with_what_it_answered() {
     ..agency_at(store.path(), vec![supervisor("agent-a", vec![account("telegram", "222", "junk")])]).await
   };
 
-  let (bots, left_out) = refused.supervisor_bots(OWN_TOKEN).await;
+  let (bots, left_out) = refused.supervisor_bots(OWN_TOKEN, &Unnamed).await;
 
   assert!(bots.is_empty(), "{bots:?}");
   assert!(left_out[0].contains("401"), "{left_out:?}");
@@ -204,14 +206,15 @@ async fn a_call_agency_refuses_is_said_with_what_it_answered() {
     token_file: store.path().join("nowhere.token"),
     ..agency_nowhere(store.path())
   };
-  let (_, left_out) = unread.supervisor_bots(OWN_TOKEN).await;
+  let (_, left_out) = unread.supervisor_bots(OWN_TOKEN, &Unnamed).await;
 
   assert!(left_out[0].contains("agency's token does not read"), "{left_out:?}");
 }
 
 /// A member's bot token is kept in the member's own space, which the registration names as
-/// `users/<account>/<name>`: it is read there for a supervisor that account owns, and never for one another
-/// account, or none, owns.
+/// `users/<account>/<name>`: it is read there for a supervisor the relation store writes that account as the owner
+/// of, and never for one it does not, whatever agency's registration says; a store that does not answer reads
+/// none.
 #[tokio::test]
 async fn a_members_bot_is_read_from_the_members_own_space() {
   let store = store();
@@ -227,12 +230,24 @@ async fn a_members_bot_is_read_from_the_members_own_space() {
     ],
   )
   .await;
-  let (bots, left_out) = agency.supervisor_bots(OWN_TOKEN).await;
+  let relations = KeptRelations::holding([
+    Tuple::of(7, SUPERVISOR_OWNER, &supervisor_object("agent-m")),
+    Tuple::of(7, SUPERVISOR_OWNER, &supervisor_object("agent-thief")),
+  ]);
+  let (bots, left_out) = agency.supervisor_bots(OWN_TOKEN, &relations).await;
 
   assert_eq!(bots.len(), 1, "{bots:?}");
   assert_eq!(bots["agent-m"], "333:agent-m");
   assert_eq!(left_out.len(), 2, "{left_out:?}");
   assert!(left_out.iter().all(|why| why.contains("does not own the supervisor")), "{left_out:?}");
+
+  let (bots, left_out) = agency.supervisor_bots(OWN_TOKEN, &Silent).await;
+
+  assert!(bots.is_empty(), "{bots:?}");
+  assert!(
+    left_out.iter().all(|why| why.contains("who owns the supervisor is unknown")),
+    "{left_out:?}"
+  );
 }
 
 /// Only a plain name and `users/<account>/<plain name>` name a place in the store; every other shape is refused
@@ -242,10 +257,12 @@ fn a_secret_address_names_the_platforms_space_or_its_owners_alone() {
   use bmo_telegram::agency::secret_path;
   use std::path::PathBuf;
 
-  assert_eq!(secret_path(" plain ", None), Ok(PathBuf::from("plain")));
+  use bmo_telegram::agency::SecretSpace;
+
+  assert_eq!(secret_path(" plain "), Ok((PathBuf::from("plain"), SecretSpace::Platform)));
   assert_eq!(
-    secret_path("users/7/bot.a.telegram", Some(7)),
-    Ok(PathBuf::from("users/7/bot.a.telegram"))
+    secret_path("users/7/bot.a.telegram"),
+    Ok((PathBuf::from("users/7/bot.a.telegram"), SecretSpace::Person(7)))
   );
 
   for refused in [
@@ -261,9 +278,6 @@ fn a_secret_address_names_the_platforms_space_or_its_owners_alone() {
     "/users/7/a",
     "users\\7\\a",
   ] {
-    assert!(secret_path(refused, Some(7)).is_err(), "{refused:?} is refused");
+    assert!(secret_path(refused).is_err(), "{refused:?} is refused");
   }
-
-  assert!(secret_path("users/7/a", Some(8)).is_err());
-  assert!(secret_path("users/7/a", None).is_err());
 }

@@ -3,7 +3,7 @@
 This repository is the Telegram chat provider, `bmo-telegram`: Telegram as the receiver sees every chat
 service, through bmo-chat's provider contract. The service at the root holds the bot account's connection to
 the Bot API, declares the provider's modes, capabilities and dialect, performs the send verbs and hands what
-its rooms say to the receiver. Every person's own account, the platform administrator's among them, is read on
+its rooms say to the receiver. Every person's own account is read the same way, on
 the person's own node by the person's program, built from the bun package in `reader/`, which the service reaches
 only through the node service's runs.
 

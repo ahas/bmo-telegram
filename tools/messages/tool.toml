@@ -1,5 +1,5 @@
-# The provider's hosted tool (docs/tools.md): one chat's recent messages through the running service on the
-# owner's word alone. A call waits for the service's answer however long it takes.
+# The provider's hosted tool (docs/tools.md): one chat's recent messages through the running service, for the
+# person whose own words the turn answers, in the rooms the relation store says that person may read. A call waits for the service's answer however long it takes.
 
 [tool]
 name = "messages"

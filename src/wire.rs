@@ -80,6 +80,11 @@ impl Wire {
     self.call(Method::POST, route, Some(body)).await
   }
 
+  /// `PUT` of a JSON body to a route.
+  pub async fn put(&self, route: &str, body: &Value) -> Result<Answered, String> {
+    self.call(Method::PUT, route, Some(body)).await
+  }
+
   async fn call(&self, method: Method, route: &str, body: Option<&Value>) -> Result<Answered, String> {
     let url = format!("{}{route}", self.base);
     let mut request = self.client.request(method, &url).bearer_auth(&self.token);

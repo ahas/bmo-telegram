@@ -1,6 +1,6 @@
 [package]
 name = "messages-tool"
-description = "Read one chat's recent messages through the running provider, on the owner's word alone."
+description = "Read one chat's recent messages through the running provider, for the person whose own turn it is."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

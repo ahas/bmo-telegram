@@ -40,13 +40,8 @@ what = "The Telegram bot's token, which @BotFather gives when the bot is made wi
 file = "env/telegram-bot.token"
 secret = true
 
-[[input]]
-name = "telegram.owner-id"
-what = "The owner's numeric Telegram user id, which a bot such as @userinfobot tells the owner when written to; it is also the number of the owner's one-to-one with the bot."
-file = "install/inputs/telegram.owner-id"
-
 # The deployment's app registration with Telegram, which every person's account connects through on its node
-# (docs/telegram.md, 「The app registration」); without it no person's account is read, the administrator's among them.
+# (docs/telegram.md, 「The app registration」); without it no person's account is read.
 [[input]]
 name = "telegram.api-id"
 what = "The application id of the deployment's Telegram app, which https://my.telegram.org gives under API development tools once the app is made."
@@ -63,7 +58,6 @@ secret = true
 file = "env/telegram.env"
 text = '''
 BMO_BOT_TOKEN={{input.telegram.bot}}
-BMO_OWNER_ID={{input.telegram.owner-id}}
 BMO_TELEGRAM_PORT={{port.telegram.server}}
 BMO_TELEGRAM_TOKEN={{token.telegram.route}}
 BMO_TELEGRAM_RECEIVER_URL=http://127.0.0.1:{{port.receiver.server}}/chat
@@ -78,6 +72,8 @@ BMO_TELEGRAM_AGENCY_TOKEN_FILE={{data_root}}/env/agency.token
 BMO_TELEGRAM_SECRETS={{data_root}}/env
 BMO_TG_API_ID={{input.telegram.api-id}}
 BMO_TG_API_HASH={{input.telegram.api-hash}}
+WEB_ADDRESS={{value.web.address}}
+WEB_TOKEN={{token.web.server}}
 '''
 
 # The receiver's road to this provider: one entry of its configuration's `[roads]` table, which stands last in

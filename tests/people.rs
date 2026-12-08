@@ -503,7 +503,6 @@ async fn provider(asked: Arc<Mutex<Vec<Value>>>) -> (TelegramProvider, Arc<Accou
     Telegram::new(
       "7000000001:token",
       "http://127.0.0.1:9",
-      1,
       None,
       seen.clone(),
       Arc::new(FileIds::in_memory()),
@@ -688,7 +687,6 @@ async fn a_call_that_cannot_run_is_refused_while_a_listing_fails() {
   let telegram = Arc::new(Telegram::new(
     "1:token",
     "http://127.0.0.1:9",
-    1,
     None,
     seen.clone(),
     Arc::new(FileIds::in_memory()),
@@ -835,16 +833,15 @@ async fn a_file_of_a_person_s_one_to_one_with_the_bot_is_fetched_through_their_o
   assert!(matches!(accounts.file(501, 12, 1_700_000_000_000).await, ReaderFetch::NoReader(_)));
 }
 
-/// No account's own number is known before its resident or its sign-in tells it, the owner's no more than anyone's:
-/// the bot account counts a number as an account's own only once that account said it.
+/// No account's own number is known before its resident or its sign-in tells it, whoever's account it is: the bot
+/// account counts a number as an account's own only once that account said it.
 #[test]
 fn no_number_is_an_account_s_own_before_its_account_says_so() {
   let accounts = Accounts::default();
-  let owner = 4_242_000;
+  let number = 4_242_000;
   let telegram = Telegram::new(
     "7000000001:token",
     "http://127.0.0.1:9",
-    owner,
     None,
     Arc::new(Seen::in_memory()),
     Arc::new(FileIds::in_memory()),
@@ -852,11 +849,11 @@ fn no_number_is_an_account_s_own_before_its_account_says_so() {
   )
   .with_own(accounts.own().clone());
 
-  assert!(!telegram.own().holds(owner));
+  assert!(!telegram.own().holds(number));
 
-  accounts.told_me(ACCOUNT, owner);
+  accounts.told_me(ACCOUNT, number);
 
-  assert!(telegram.own().holds(owner));
+  assert!(telegram.own().holds(number));
 }
 
 /// Only an account the list reads on a node is acted in there: a call for an account not listed, or on another node

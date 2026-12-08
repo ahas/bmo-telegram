@@ -29,6 +29,7 @@ use crate::owner::OwnerVoice;
 use crate::people::{NotDone, node_of};
 use crate::policy::POLICY;
 use crate::reader::{ReaderClient, ReaderFetch, ReaderMessage, ReaderRead, ReaderRoom, ReaderStart};
+use crate::relations::{Tuple, VIEWER, room_object};
 use crate::seam::Standing;
 use crate::seen::Seen;
 use crate::send::{Sending, Speaker, refused};
@@ -52,7 +53,7 @@ pub enum ReadAnswer {
   Refused { status: u16, reason: String },
 }
 
-/// One room a name could mean, so the owner picks among them by number.
+/// One room a name could mean, so the asker picks among them by number.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReaderCandidate {
@@ -62,7 +63,7 @@ pub struct ReaderCandidate {
 }
 
 // The rooms a name could mean: those whose title holds the words asked, and whether any did; each room once. Where
-// none did, every one listed stands so the owner picks by number.
+// none did, every one listed stands so the asker picks by number.
 fn candidates_for(wanted: &str, rooms: &[(i64, Option<String>)]) -> (bool, Vec<ReaderCandidate>) {
   let wanted = wanted.trim().to_lowercase();
   let candidates: Vec<ReaderCandidate> = rooms
@@ -265,7 +266,6 @@ impl TelegramProvider {
         let reader = Telegram::new(
           token,
           api,
-          self.telegram.owner_id(),
           None,
           self.speaker.seen().clone(),
           Arc::new(crate::file_ids::FileIds::kept_in(data.join(format!("file-ids.{name}.jsonl")))),
@@ -372,15 +372,33 @@ impl TelegramProvider {
     Some(client.members(chat).await)
   }
 
-  /// One chat's recent messages on the owner's word, read through a connected account that read the room, without a
-  /// room standing for it. A room named by its title is read where exactly one room matches; where several could,
-  /// the rooms are answered so the owner picks. Only rooms an account handed lines of are looked among, so no
-  /// account's other chats are shown. Nothing is sent into the chat.
-  pub async fn read_messages(&self, chat: &str, max: usize, since: Option<i64>) -> ReadAnswer {
+  /// One chat's recent messages for `account`, read through a connected account that read the room, without a
+  /// room standing for it. Only a room the relation store says `account` may view is read or named (docs/people.md,
+  /// 「Who reads a room」); a room it may not is answered as one no account resolves. A room named by its title is
+  /// read where exactly one such room matches; where several could, the rooms are answered so the caller picks.
+  /// Only rooms an account handed lines of are looked among, so no account's other chats are shown. Nothing is sent
+  /// into the chat.
+  pub async fn read_messages(
+    &self,
+    account: i64,
+    chat: &str,
+    max: usize,
+    since: Option<i64>,
+  ) -> ReadAnswer {
     let chat = chat.trim();
 
     if let Ok(room) = chat.parse::<i64>() {
-      return self.read_one(room, max, since).await;
+      return match self.views(account, room).await {
+        Ok(true) => self.read_one(room, max, since).await,
+        Ok(false) => ReadAnswer::Refused {
+          status: 404,
+          reason: format!("room {room} is not one account {account} may read"),
+        },
+        Err(why) => ReadAnswer::Refused {
+          status: 503,
+          reason: why,
+        },
+      };
     }
 
     let mut rooms: BTreeMap<i64, Option<String>> = BTreeMap::new();
@@ -410,15 +428,53 @@ impl TelegramProvider {
       };
     }
 
+    let mut viewed = BTreeMap::new();
+
+    for (room, title) in rooms {
+      match self.views(account, room).await {
+        Ok(true) => {
+          viewed.insert(room, title);
+        }
+        Ok(false) => {}
+        Err(why) => {
+          return ReadAnswer::Refused {
+            status: 503,
+            reason: why,
+          };
+        }
+      }
+    }
+
+    if viewed.is_empty() {
+      return ReadAnswer::Refused {
+        status: 404,
+        reason: format!("no room read by a connected account is one account {account} may read"),
+      };
+    }
+
+    let rooms = viewed;
+
     let listed: Vec<(i64, Option<String>)> = rooms.into_iter().collect();
     let (matched, candidates) = candidates_for(chat, &listed);
 
-    // A name that means exactly one room reads it; one that could mean several leaves the owner to pick.
+    // A name that means exactly one room reads it; one that could mean several leaves the asker to pick.
     if matched && candidates.len() == 1 {
       return self.read_one(candidates[0].chat_id, max, since).await;
     }
 
     ReadAnswer::Candidates(candidates)
+  }
+
+  // Whether the relation store says `account` may view `room`; why it could not be asked, where it could not.
+  async fn views(&self, account: i64, room: i64) -> Result<bool, String> {
+    let tuple = Tuple::of(account, VIEWER, &room_object(room));
+
+    self
+      .accounts
+      .relations()
+      .check(&tuple)
+      .await
+      .map_err(|why| format!("who may read room {room} is unknown: {why}"))
   }
 
   // One room read through a connected account that read it.
@@ -881,11 +937,13 @@ impl ChatProvider for TelegramProvider {
     Ok(self.telegram.bot_in(person).await.then_some(person))
   }
 
-  // The bot's own rooms alone, where no account is named: the owner's one-to-one and every room seen that the bot
-  // is in (docs/telegram.md, 「The rooms」), so no person's chats are shown to another.
+  // The bot's own rooms alone, where no account is named: every room seen that the bot is in (docs/telegram.md,
+  // 「The rooms」), so no person's chats are shown to another.
   async fn account_rooms(&self) -> Result<Vec<ProviderRoom>, ChatFailure> {
-    let rooms: Vec<i64> = std::iter::once(self.telegram.owner_id())
-      .chain(self.telegram.seen_rooms())
+    let rooms: Vec<i64> = self
+      .telegram
+      .seen_rooms()
+      .into_iter()
       .filter(|room| self.person_rooms.of_room(*room).is_none() && self.dm_rooms.of_room(*room).is_none())
       .collect::<BTreeSet<i64>>()
       .into_iter()

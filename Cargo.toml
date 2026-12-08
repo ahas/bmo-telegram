@@ -1,6 +1,6 @@
 # The workspace: the Telegram provider service's own package at the root, and the crates it is built from, each
 # in a folder of its own and named as a member as it stands. The root package also holds the checks that span
-# the repository and the service's integration tests in `tests/`. The owner's reader in `reader/` is a bun
+# the repository and the service's integration tests in `tests/`. The person's program in `reader/` is a bun
 # package, outside the workspace.
 [workspace]
 members = ["dialect", "picture", "tools/messages"]
@@ -45,7 +45,7 @@ yuv = "0.8.19"
 
 [package]
 name = "bmo-telegram"
-description = "The Telegram chat provider: the bot account, the owner's reader behind it, and the telegram-html dialect."
+description = "The Telegram chat provider: the bot account, the person's program behind it, and the telegram-html dialect."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

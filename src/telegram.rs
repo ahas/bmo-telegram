@@ -33,7 +33,6 @@ use crate::seen::Seen;
 pub struct Telegram {
   api: BotApi,
   token_set: bool,
-  owner_id: i64,
   // The numbers the people's accounts speak under, each learnt from its account's resident or sign-in, by which
   // their own lines are known (「The account's voice」).
   own: Arc<OwnNumbers>,
@@ -112,14 +111,12 @@ pub const TITLE_FRESH: Duration = Duration::from_secs(600);
 pub const UNANSWERED_FRESH: Duration = Duration::from_secs(30);
 
 impl Telegram {
-  /// The bot account with its token, asking the Bot API at `api`, the owner's number, whose one-to-one with the
-  /// bot is the owner's room, what fetches a file the Bot API will not hand the bot where one stands behind it,
+  /// The bot account with its token, asking the Bot API at `api`, what fetches a file the Bot API will not hand the bot where one stands behind it,
   /// the record of what it has seen, that of the ids its files crossed with, and the folder gathered files and the
   /// files of a multipart send stand in on this machine's disk.
   pub fn new(
     token: &str,
     api: &str,
-    owner_id: i64,
     reader: Option<Arc<dyn Fetcher>>,
     seen: Arc<Seen>,
     file_ids: Arc<FileIds>,
@@ -134,7 +131,6 @@ impl Telegram {
       file_ids,
       api,
       token_set: !token.trim().is_empty(),
-      owner_id,
       own: own.clone(),
       me: AtomicI64::new(me),
       albums: Mutex::default(),
@@ -193,19 +189,15 @@ impl Telegram {
     self.me.load(Ordering::Relaxed)
   }
 
-  pub fn owner_id(&self) -> i64 {
-    self.owner_id
-  }
-
   /// Why the bot account is not reading yet, or null once it is.
   pub fn standing(&self) -> Option<String> {
     self.standing.lock().unwrap_or_else(PoisonError::into_inner).clone()
   }
 
-  /// Whether the receiver listens to a room at all: the owner's one-to-one, or a room whose number the chat
-  /// protocol's numbers carry whole. Asked only to keep a file from being fetched for a room nobody listens to.
+  /// Whether the receiver listens to a room at all: a room whose number the chat protocol's numbers carry whole.
+  /// Asked only to keep a file from being fetched for a room nobody listens to.
   pub fn listened(&self, chat_id: i64) -> bool {
-    chat_id == self.owner_id || (-SAFE_INTEGER..=SAFE_INTEGER).contains(&chat_id)
+    (-SAFE_INTEGER..=SAFE_INTEGER).contains(&chat_id)
   }
 
   /// The person of a one-to-one, which Telegram numbers by that person.
@@ -218,15 +210,11 @@ impl Telegram {
     self.seen.has_room(chat_id)
   }
 
-  /// Whether the bot account is in a room (docs/telegram.md, 「The rooms」): the owner's one-to-one always,
-  /// another one-to-one once its person has written to the bot privately, and a group or a channel as Telegram
+  /// Whether the bot account is in a room (docs/telegram.md, 「The rooms」): a one-to-one once its person has
+  /// written to the bot privately, whoever the person is, and a group or a channel as Telegram
   /// last said within `PRESENCE_FRESH`, asked again past it; where Telegram cannot be asked, a room the provider
   /// has seen.
   pub async fn bot_in(&self, chat_id: i64) -> bool {
-    if chat_id == self.owner_id {
-      return true;
-    }
-
     if let Some(person) = self.private_room_of(chat_id) {
       return self.seen.has_written_privately(person);
     }

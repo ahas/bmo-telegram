@@ -9,6 +9,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::config::given;
+use crate::relations::{Relations, SUPERVISOR_OWNER, Tuple, supervisor_object};
 use crate::wire::Wire;
 
 /// How long agency is waited on for the one read the service starts with; past it no supervisor has a bot of its
@@ -59,13 +60,14 @@ fn plain_name(named: &str) -> Option<&str> {
 }
 
 /// Where a registration's secret stands within the store, as a path under its folder: a plain name stands in the
-/// platform's space, the folder itself, and `users/<account>/<name>` in that person's own space, read only for a
-/// supervisor that account owns. Why not where the secret names any other place, or another person's space.
-pub fn secret_path(secret: &str, owner: Option<i64>) -> Result<PathBuf, String> {
+/// platform's space, the folder itself, and `users/<account>/<name>` in that person's own space, beside that
+/// account. Why not where the secret names any other place. Whether the account may hand its space's secret to
+/// the supervisor is the relation store's to say (`SecretSpace::Person`).
+pub fn secret_path(secret: &str) -> Result<(PathBuf, SecretSpace), String> {
   let named = secret.trim();
 
   if let Some(name) = plain_name(named) {
-    return Ok(PathBuf::from(name));
+    return Ok((PathBuf::from(name), SecretSpace::Platform));
   }
 
   let parts: Vec<&str> = named.split('/').collect();
@@ -82,11 +84,16 @@ pub fn secret_path(secret: &str, owner: Option<i64>) -> Result<PathBuf, String> 
     return Err(format!("{named} is not the name of a saved secret"));
   };
 
-  if owner != Some(account) {
-    return Err(format!("{named} stands in the space of an account that does not own the supervisor"));
-  }
+  Ok((["users", &account.to_string(), name].iter().collect(), SecretSpace::Person(account)))
+}
 
-  Ok(["users", &account.to_string(), name].iter().collect())
+/// Whose space a registration's secret stands in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SecretSpace {
+  /// The platform's, which the deployment's own registration reads.
+  Platform,
+  /// That person's own, read for a supervisor only where the relation store writes the person as its owner.
+  Person(i64),
 }
 
 // Why a registration naming the service's own bot gives that supervisor nothing: the bot is the default
@@ -122,8 +129,13 @@ impl Agency {
 
   /// Each supervisor's own bot token, by the supervisor's name, as agency registers it, beside the reason each
   /// registration that was read is left out. `own_token` is the service's own bot's token: a registration naming
-  /// that bot names the default answerer's account, never a supervisor's bot of its own.
-  pub async fn supervisor_bots(&self, own_token: &str) -> (BTreeMap<String, String>, Vec<String>) {
+  /// that bot names the default answerer's account, never a supervisor's bot of its own. `relations` says whose
+  /// space a supervisor's secret may be read from.
+  pub async fn supervisor_bots(
+    &self,
+    own_token: &str,
+    relations: &dyn Relations,
+  ) -> (BTreeMap<String, String>, Vec<String>) {
     let mut left_out = vec![];
     let supervisors = match self.read().await {
       Ok(supervisors) => supervisors,
@@ -153,8 +165,7 @@ impl Agency {
         continue;
       }
 
-      let owner = supervisor.get("ownerAccount").and_then(Value::as_i64);
-      let token = match self.token_of(secret, owner) {
+      let token = match self.token_of(name, secret, relations).await {
         Ok(token) => token,
         Err(why) => {
           left_out.push(format!("the supervisor {name}'s bot token was not read: {why}"));
@@ -193,10 +204,27 @@ impl Agency {
     Ok(answered.body.get("items").and_then(Value::as_array).cloned().unwrap_or_default())
   }
 
-  // A supervisor's bot token, read off the saved secret its registration names, in the space `secret_path` gives
-  // for the supervisor's owning account.
-  fn token_of(&self, secret: &str, owner: Option<i64>) -> Result<String, String> {
-    let held = std::fs::read_to_string(self.secrets.join(secret_path(secret, owner)?))
+  // A supervisor's bot token, read off the saved secret its registration names: in a person's own space only where
+  // the relation store says that person owns the supervisor `name`.
+  async fn token_of(&self, name: &str, secret: &str, relations: &dyn Relations) -> Result<String, String> {
+    let (path, space) = secret_path(secret)?;
+
+    if let SecretSpace::Person(account) = space {
+      let tuple = Tuple::of(account, SUPERVISOR_OWNER, &supervisor_object(name));
+      let owns = relations
+        .check(&tuple)
+        .await
+        .map_err(|why| format!("who owns the supervisor is unknown: {why}"))?;
+
+      if !owns {
+        return Err(format!(
+          "{} stands in the space of an account that does not own the supervisor",
+          secret.trim()
+        ));
+      }
+    }
+
+    let held = std::fs::read_to_string(self.secrets.join(path))
       .map_err(|why| format!("the secret {secret} does not read: {why}"))?;
 
     bot_token(&held).ok_or_else(|| format!("the secret {secret} holds no bot token"))

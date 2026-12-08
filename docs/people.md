@@ -1,7 +1,6 @@
 # A person's own account
 
-Every person reads and speaks on Telegram in their own account, the platform administrator among them, and every
-account is read the one same way: on the node its person chose for it, through the messenger account they set in
+Every person reads and speaks on Telegram in their own account, and every account is read the one same way: on the node its person chose for it, through the messenger account they set in
 their personal settings, with the rooms they chose to keep. No account is read another way because of whose it is.
 The service holds the bot accounts alone (`docs/telegram.md`); a person's account is held by the person's program on
 their node, which this document states with the road the service reaches it by. The program's own machinery, what
@@ -30,6 +29,14 @@ it reads and hands over, is `docs/reader.md`; the routes and the configuration i
   line of it is handed over through an account. A file of the person's one-to-one with the provider's bot that
   the bot cannot fetch is the one thing taken through it (「Which calls take it」).
 
+## Who reads a room
+
+- **The relation store alone decides.** Each account that read a room is written as `owner` of
+  `telegram/room:<room>` in the account service's relation store (`docs/boundary-api.md`, 「Calls made on the
+  account service」), and a room's words are read for a person only where the store answers that they hold
+  `viewer` on it. What an organisation or the platform reaches is the store's rule; the service keeps no rule of
+  its own and treats no account apart, the platform administrator's included.
+
 ## Which calls take it
 
 - **The provider attaches people's accounts** (bmo-chat's `docs/contract.md`, 「The account a call is for」). A call
@@ -39,7 +46,7 @@ it reads and hands over, is `docs/reader.md`; the routes and the configuration i
   person's own words and an agent's words in the avatar's voice alike. A send in the voice `human-reader` or
   `human-avatar` that names no account at all is refused `account-required` by bmo-chat's base, and one that names
   an account and no messenger account of it is refused `account-unavailable` with the policy's `mode_down`: no
-  person's words go out in an account nobody named, the owner's included. A start, or a listing of rooms or
+  person's words go out in an account nobody named, whoever's it is. A start, or a listing of rooms or
   contacts, that names an account and no messenger account of it is refused or fails the same way. A listing that
   names no account at all is the bot's own, and a start that names none is refused `account-required`
   (`docs/telegram.md`, 「Contacts and starting a conversation」).

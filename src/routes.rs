@@ -76,18 +76,20 @@ fn standing(active: bool, reason: Option<String>) -> Value {
   })
 }
 
-/// What one chat read is asked for: the chat by its number or by a name, how many messages at most, and the
+/// What one chat read is asked for: the account it is read for, the chat by its number or by a name, how many messages at most, and the
 /// earliest moment it asks for.
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct MessagesQuery {
+  account_id: Option<i64>,
   chat: String,
   max: Option<usize>,
   since: Option<i64>,
 }
 
-/// One chat's recent messages on the owner's word, read through an account that read the room, without a room
-/// standing for it and nothing sent into the chat; or, where the chat is named by its title, the rooms that name
-/// could mean, so the owner picks.
+/// One chat's recent messages for the account the call names, where the relation store says it may read the room,
+/// read through an account that read the room, without a room standing for it and nothing sent into the chat; or,
+/// where the chat is named by its title, the rooms that name could mean among those, so the caller picks.
 async fn messages(State(served): State<Arc<Served>>, Query(asked): Query<MessagesQuery>) -> Response {
   let chat = asked.chat.trim();
 
@@ -95,9 +97,12 @@ async fn messages(State(served): State<Arc<Served>>, Query(asked): Query<Message
     return failure(ErrorCode::BadRequest, "chat is required".to_owned());
   }
 
+  let Some(account) = asked.account_id else {
+    return failure(ErrorCode::BadRequest, "accountId is required".to_owned());
+  };
   let max = asked.max.unwrap_or(DEFAULT_MAX).clamp(1, LARGEST_MAX);
 
-  match served.provider.read_messages(chat, max, asked.since).await {
+  match served.provider.read_messages(account, chat, max, asked.since).await {
     ReadAnswer::Messages(messages) => Json(json!({ "messages": messages })).into_response(),
     ReadAnswer::Candidates(candidates) => Json(json!({ "candidates": candidates })).into_response(),
     ReadAnswer::Refused { status, reason } => {

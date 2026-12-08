@@ -113,16 +113,18 @@ async fn serve() -> Result<(), String> {
   let seen = Arc::new(Seen::kept_in(config.data.join("seen.json")));
   let standing = Arc::new(Standing::default());
   let own = Arc::new(OwnNumbers::default());
+  let relations = bmo_telegram::relations::from_environment();
   let accounts = Arc::new(Accounts::new(
     Arc::new(People::from_environment(release())),
     own.clone(),
     Some(config.data.join("accounts.json")),
   ));
+
+  accounts.relate_through(relations.clone());
   let telegram = Arc::new(
     Telegram::new(
       &config.bot_token,
       &config.api,
-      config.owner_id,
       Some(accounts.clone()),
       seen.clone(),
       Arc::new(FileIds::kept_in(config.data.join("file-ids.jsonl"))),
@@ -145,7 +147,7 @@ async fn serve() -> Result<(), String> {
   // no supervisor speaking through a bot of its own, saying why each one was left out.
   let supervisor_bots = match Agency::from_environment() {
     Some(agency) => {
-      let (bots, left_out) = agency.supervisor_bots(&config.bot_token).await;
+      let (bots, left_out) = agency.supervisor_bots(&config.bot_token, relations.as_ref()).await;
 
       for why in left_out {
         eprintln!("telegram: {why}");

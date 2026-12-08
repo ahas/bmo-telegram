@@ -10,7 +10,6 @@ use bmo_telegram::config::Config;
 fn whole() -> Config {
   Config {
     bot_token: "a-bot-token".to_owned(),
-    owner_id: 7_000_000_002,
     api: "https://api.telegram.org".to_owned(),
     port: 3220,
     token: "a-service-token".to_owned(),
@@ -31,11 +30,10 @@ fn a_configuration_whole_is_started_without_complaint() {
 #[test]
 fn only_the_required_values_the_environment_leaves_out_are_named() {
   let mut left_out = whole();
-  left_out.owner_id = 0;
   left_out.token = "".to_owned();
   left_out.data = PathBuf::from("");
 
-  assert_eq!(left_out.missing(), ["BMO_OWNER_ID", "BMO_TELEGRAM_TOKEN", "BMO_TELEGRAM_DATA"],);
+  assert_eq!(left_out.missing(), ["BMO_TELEGRAM_TOKEN", "BMO_TELEGRAM_DATA"],);
 }
 
 #[test]

@@ -62,8 +62,8 @@ many read a message are heard by the people's accounts alone (「Typing and pres
 
 ### The rooms
 
-- **A room is the bot's where the bot account is in it:** the owner's one-to-one, a one-to-one whose person has
-  written to the bot, and any group or channel Telegram says the bot is a member of.
+- **A room is the bot's where the bot account is in it:** a one-to-one whose person has written to the bot, whoever
+  the person is, and any group or channel Telegram says the bot is a member of.
 - **A one-to-one is the bot's only once its person has written to the bot** in their private chat with it, as the
   bot account read the message; the provider keeps a record of who has, and Telegram is not asked. Telegram lets
   a bot speak to a person only after the person has spoken to it, and it knows a person the bot merely shares a
@@ -107,10 +107,10 @@ many read a message are heard by the people's accounts alone (「Typing and pres
   as above; a person who has not written to the bot privately has none the bot can speak into, so none is
   answered. A supervisor's bot or a person's own account is not this provider's account, and neither's
   one-to-one is answered.
-- **The list** with no account named holds the bot's rooms, the owner's one-to-one and every room seen that the bot
-  is in, each titled as Telegram tells the bot. With an account named it holds every chat of that account
+- **The list** with no account named holds the bot's rooms, every one-to-one whose person has written to the bot and
+  every room seen that the bot is in, each titled as Telegram tells the bot. With an account named it holds every chat of that account
   (`docs/reader.md`, 「The rooms of the account」), each once: a one-to-one under its band room, the account's chat
-  with the provider's bot under the account's own number as the bot's room, and a chat the bot is also in as the
+  with the provider's bot under the account's own number, as the bot's room once the person has written to the bot, and a chat the bot is also in as the
   bot's, under the account's title for it. Each is shaped as `GET /rooms/{roomId}` answers it, the `privateTo` and
   `identity` above. Whether the bot is in each room is asked of Telegram eight rooms at a time, each answer kept
   as above, so walking the pages of a long list asks Telegram about each room once.
@@ -147,7 +147,7 @@ Telegram does.
   account and no messenger account of it fails, since no other account answers for it. A start that names no
   account is refused `account-required` with the policy's `start_unnamed`, and one that names an account and no
   messenger account `account-unavailable` with `account_unnamed`: no person's account is acted in that nobody
-  named, the owner's included.
+  named, whoever's it is.
 - **The contacts are the account's,** its Telegram contact list as its resident reads it (`docs/reader.md`,
   「Contacts and starting a conversation」): each under the person's own number, with the name the account shows,
   `bot` for a bot account and `person` for any other, and as `roomId` the one-to-one the account already has with
@@ -186,8 +186,7 @@ Telegram does.
   「The receiving side, as a provider sees it」): the bot account asks for reaction updates beside messages, and
   each names the message by the bot account's own number and the person by theirs, with every emoji they have on
   it now, a custom emoji left out. Telegram tells a bot of reactions only in a room where it is an administrator.
-- **The rooms the bot account listens to** are the owner's one-to-one with the bot and every room whose number the chat
-  protocol carries whole, within the integers JavaScript counts exactly. A message from any other room has its
+- **The rooms the bot account listens to** are every room whose number the chat protocol carries whole, within the integers JavaScript counts exactly. A message from any other room has its
   words handed over and nothing else: no file, no picture and no expression is gathered.
 - **What a message carries beyond words** is handed over as a placeholder in the text, the platform's English
   name of the kind with its particulars (a photo, a location, a poll, a sticker with its emoji and set, a
@@ -306,7 +305,8 @@ How many people other than the sender have read a message, told to the receiving
   this provider's key is that supervisor's bot. The secret is an address, never a value, under the folder
   `BMO_TELEGRAM_SECRETS` names: a plain name is a file of the platform's space, and `users/<account>/<name>` a file
   of that person's own space, where the console keeps a member's bot token; such a secret is read only for a
-  supervisor whose `ownerAccount` is that account. The file's content, blank space at its ends left out, is the
+  supervisor the account service's relation store answers that account owns (`agency/supervisor:<name>`,
+  `docs/boundary-api.md`, 「Calls made on the account service」), and a store that does not answer reads none. The file's content, blank space at its ends left out, is the
   bot's token. Where any supervisor has a bot, the declaration's `speakers` is true, so the receiver names the
   supervisor a send speaks as.
 - **The registration is read once, as the service starts.** A supervisor's bot added, changed or removed on the

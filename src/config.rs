@@ -27,8 +27,6 @@ fn port(name: &str, otherwise: u16) -> u16 {
 pub struct Config {
   /// The bot account's token; the provider reports itself unconfigured without it and still runs.
   pub bot_token: String,
-  /// The owner's Telegram number, which is also the number of the owner's one-to-one with the bot.
-  pub owner_id: i64,
   /// The Bot API's base address.
   pub api: String,
   /// The loopback port the service listens on.
@@ -54,7 +52,6 @@ impl Config {
   pub fn from_environment() -> Self {
     Self {
       bot_token: given("BMO_BOT_TOKEN").unwrap_or_default(),
-      owner_id: given("BMO_OWNER_ID").map_or(0, |value| value.parse().unwrap_or(0)),
       api: given("BMO_TELEGRAM_API").unwrap_or_else(|| BOT_API.to_owned()),
       port: port("BMO_TELEGRAM_PORT", SERVICE_PORT),
       token: given("BMO_TELEGRAM_TOKEN").unwrap_or_default(),
@@ -71,7 +68,6 @@ impl Config {
   /// read, said why.
   pub fn missing(&self) -> Vec<String> {
     let required = [
-      ("BMO_OWNER_ID", self.owner_id != 0),
       ("BMO_TELEGRAM_TOKEN", !self.token.is_empty()),
       ("BMO_TELEGRAM_RECEIVER_URL", !self.receiver_url.is_empty()),
       ("BMO_TELEGRAM_RECEIVER_TOKEN", !self.receiver_token.is_empty()),

@@ -18,6 +18,7 @@ use tokio::time::Instant;
 
 use crate::people::{Ensured, People, PumpAnswer, Pumped, Relayed, Request, ResidentState, SignedIn};
 use crate::reader::{ReaderClient, Transport};
+use crate::relations::{OWNER, Relations, Tuple, Unnamed, room_object};
 use crate::wire::Answered;
 
 /// How often the list of accounts is asked again.
@@ -151,6 +152,10 @@ pub struct Accounts {
   stops: Mutex<BTreeMap<(i64, String), PendingStop>>,
   // The accounts passed over, each with the way and the node it was listed with when it was said on the log.
   passed_over: Mutex<BTreeMap<i64, (ChatAccountWay, Option<String>)>>,
+  // The relation store who reads which room is written to and asked of (docs/people.md, 「Who reads a room」).
+  relations: RwLock<Arc<dyn Relations>>,
+  // Each room and account whose owner relation the store took since the service started.
+  owners_written: Mutex<BTreeSet<(i64, i64)>>,
 }
 
 impl Default for Accounts {
@@ -202,6 +207,51 @@ impl Accounts {
       quiet: QuietWindows::default(),
       stops: Mutex::default(),
       passed_over: Mutex::default(),
+      relations: RwLock::new(Arc::new(Unnamed)),
+      owners_written: Mutex::default(),
+    }
+  }
+
+  /// The accounts writing and asking who reads which room of `relations`, rather than of no store at all.
+  pub fn relate_through(&self, relations: Arc<dyn Relations>) {
+    *self.relations.write().unwrap_or_else(PoisonError::into_inner) = relations;
+  }
+
+  /// The relation store who reads which room is asked of.
+  pub fn relations(&self) -> Arc<dyn Relations> {
+    self.relations.read().unwrap_or_else(PoisonError::into_inner).clone()
+  }
+
+  /// Every account that handed a room's lines over written as an owner of the room in the relation store
+  /// (docs/people.md, 「Who reads a room」), each once since the service started; one the store did not take is
+  /// written again the next time.
+  pub async fn write_owners(&self) {
+    let pairs: Vec<(i64, i64)> = {
+      let record = self.record.lock().unwrap_or_else(PoisonError::into_inner);
+      let written = self.owners_written.lock().unwrap_or_else(PoisonError::into_inner);
+
+      record
+        .readers
+        .iter()
+        .flat_map(|(room, readers)| readers.iter().map(move |account| (*room, *account)))
+        .filter(|pair| !written.contains(pair))
+        .collect()
+    };
+    let relations = self.relations();
+
+    for (room, account) in pairs {
+      match relations.write(&Tuple::of(account, OWNER, &room_object(room))).await {
+        Ok(()) => {
+          self
+            .owners_written
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert((room, account));
+        }
+        Err(why) => {
+          eprintln!("telegram: account {account} was not written as an owner of room {room}: {why}");
+        }
+      }
     }
   }
 
@@ -751,6 +801,7 @@ impl Accounts {
     tokio::spawn(async move {
       loop {
         self.refresh(receiver.as_ref()).await;
+        self.write_owners().await;
         tokio::time::sleep(LIST_EVERY).await;
       }
     })

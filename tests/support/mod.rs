@@ -3,6 +3,7 @@
 //! are in `speaking`.
 
 pub mod node;
+pub mod relations;
 pub mod speaking;
 
 use std::collections::HashMap;

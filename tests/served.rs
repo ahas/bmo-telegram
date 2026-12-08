@@ -18,6 +18,7 @@ use bmo_telegram::kept_avatars::KeptAvatars;
 use bmo_telegram::person_rooms::{FIRST_ROOM, PersonRooms};
 use bmo_telegram::policy::POLICY;
 use bmo_telegram::provider::TelegramProvider;
+use bmo_telegram::relations::{OWNER as OWNER_RELATION, Tuple, VIEWER, room_object};
 use bmo_telegram::routes::service;
 use bmo_telegram::seam::{Seam, Standing};
 use bmo_telegram::seen::Seen;
@@ -31,6 +32,7 @@ use telegram_dialect::WRITING;
 
 use support::TOKEN as BOT_TOKEN;
 use support::node::{NODE, StandInNode, accounts, connected};
+use support::relations::{KeptRelations, Silent};
 use support::serve;
 
 const TOKEN: &str = "served-token";
@@ -322,6 +324,7 @@ struct Served {
   node: Arc<StandInNode>,
   kept: Arc<Kept>,
   asked: Arc<Mutex<Vec<Value>>>,
+  relations: Arc<KeptRelations>,
   _pictures: TempDir,
 }
 
@@ -346,6 +349,13 @@ async fn stood_under(connected_account: bool, token: &str) -> Served {
     node
   };
   let accounts = accounts(node.clone(), &[OWNER]);
+  // The relation store, in which the person's account may view the rooms it read and no other.
+  let relations = Arc::new(KeptRelations::holding(
+    [ROOM, OTHER_ROOM, PERSON_BAND].map(|room| Tuple::of(ACCOUNT, VIEWER, &room_object(room))),
+  ));
+
+  accounts.relate_through(relations.clone());
+
   let seen = Arc::new(Seen::in_memory());
   let standing = Arc::new(Standing::default());
   let file_ids = Arc::new(FileIds::in_memory());
@@ -360,7 +370,6 @@ async fn stood_under(connected_account: bool, token: &str) -> Served {
     Telegram::new(
       BOT_TOKEN,
       &bot,
-      OWNER,
       Some(accounts.clone()),
       seen.clone(),
       file_ids.clone(),
@@ -437,6 +446,7 @@ async fn stood_under(connected_account: bool, token: &str) -> Served {
     node,
     kept: handed,
     asked,
+    relations,
     _pictures: pictures,
   }
 }
@@ -571,13 +581,15 @@ async fn the_service_is_ready_with_and_without_an_account_connected() {
   );
 }
 
-/// Every room question the protocol asks, answered through the served routes: the owner's one-to-one with the bot
-/// and a room the bot is in are the provider's own under the bot's number; a person's one-to-one is its band room,
+/// Every room question the protocol asks, answered through the served routes: a person's one-to-one with the bot,
+/// once they have written to it, and a room the bot is in are the provider's own under the bot's number; a person's one-to-one is its band room,
 /// read-only and naming its person until the receiving side reads it through the account, then the account's own
 /// number its identity; a room nobody lists and the bot is not in is not found.
 #[tokio::test]
 async fn every_room_route_answers_for_a_room_the_provider_reads() {
   let served = stood(true).await;
+
+  served.seen.wrote_privately(OWNER);
 
   assert_eq!(
     asked_get(&served.base, &format!("/rooms/{OWNER}")).await,
@@ -617,8 +629,8 @@ async fn every_room_route_answers_for_a_room_the_provider_reads() {
   assert_eq!((status, unknown["code"].clone()), (404, json!("not-found")));
 }
 
-/// A person's private room is their one-to-one with the bot, numbered by the person: the owner's always, another
-/// person's once they have written to the bot privately, and none for a person who has not; a one-to-one with
+/// A person's private room is their one-to-one with the bot, numbered by the person, once they have written to the
+/// bot privately, and none for a person who has not, whoever the person is; a one-to-one with
 /// any person names that person as `privateTo`.
 #[tokio::test]
 async fn a_person_s_private_room_is_their_one_to_one_with_the_bot_once_the_bot_is_in_it() {
@@ -627,8 +639,10 @@ async fn a_person_s_private_room_is_their_one_to_one_with_the_bot_once_the_bot_i
   let private_room = |person: i64| format!("/people/{person}/private-room");
 
   assert_eq!(asked_get(&served.base, &private_room(writer)).await, (200, json!({ "roomId": null })));
+  assert_eq!(asked_get(&served.base, &private_room(OWNER)).await, (200, json!({ "roomId": null })));
 
   served.seen.wrote_privately(writer);
+  served.seen.wrote_privately(OWNER);
 
   assert_eq!(asked_get(&served.base, &private_room(OWNER)).await, (200, json!({ "roomId": OWNER })));
   assert_eq!(asked_get(&served.base, &private_room(writer)).await, (200, json!({ "roomId": writer })));
@@ -641,7 +655,7 @@ async fn a_person_s_private_room_is_their_one_to_one_with_the_bot_once_the_bot_i
 
 /// The rooms listed: with no account named, the bot's own rooms alone, so no person's chats are shown to another;
 /// through a person's account, every chat of theirs, a one-to-one under its band room, the chat with the provider's
-/// bot as the bot's one-to-one with the person, and a chat the bot is also in as the bot's.
+/// bot, once the person has written to it, as the bot's one-to-one with the person, and a chat the bot is also in as the bot's.
 #[tokio::test]
 async fn the_bot_s_rooms_alone_are_listed_unless_an_account_is_named() {
   let served = stood(true).await;
@@ -654,7 +668,9 @@ async fn the_bot_s_rooms_alone_are_listed_unless_an_account_is_named() {
   let ids: Vec<i64> =
     own["items"].as_array().unwrap().iter().filter_map(|room| room["id"].as_i64()).collect();
 
-  assert_eq!((status, ids), (200, vec![BOT_ROOM, ROOM, OWNER]));
+  assert_eq!((status, ids), (200, vec![BOT_ROOM, ROOM]));
+
+  served.seen.wrote_privately(OWNER);
 
   let (status, theirs) = asked_get(&served.base, &format!("/rooms?{}", through())).await;
   let rooms: Vec<(i64, Value, Value)> = theirs["items"]
@@ -1012,22 +1028,27 @@ async fn what_an_account_s_resident_queues_reaches_the_receiver_under_its_accoun
   assert!(served.accounts.listed().is_some_and(|listed| listed.contains_key(&ACCOUNT)));
 }
 
-/// One chat's recent messages are read through a connected account that read it, without a room: an unresolved
-/// chat refused with the reason, a room no account read not ready; a name means only rooms an account read.
+/// One chat's recent messages are read for the account the call names, through a connected account that read it,
+/// without a room: a room the relation store says the account may not view is refused as no account's to read, a
+/// name means only rooms an account read that the caller may view, and a room no connected account read is not
+/// ready.
 #[tokio::test]
 async fn one_chat_s_recent_messages_are_read_through_an_account_that_read_it() {
   let served = stood(true).await;
-  let (status, answer) = asked_get(&served.base, &format!("/messages?chat={PERSON_BAND}&max=3")).await;
+  let (status, answer) =
+    asked_get(&served.base, &format!("/messages?accountId={ACCOUNT}&chat={PERSON_BAND}&max=3")).await;
 
   assert_eq!(status, 200);
   assert_eq!(answer["messages"][0]["text"], "the newest");
   assert_eq!(served.asked.lock().unwrap().len(), 0, "a read sends nothing");
 
-  let (status, answer) = asked_get(&served.base, "/messages?chat=Someone").await;
+  let (status, answer) =
+    asked_get(&served.base, &format!("/messages?accountId={ACCOUNT}&chat=Someone")).await;
 
   assert_eq!((status, answer["messages"][0]["messageId"].clone()), (200, json!(3)));
 
-  let (status, answer) = asked_get(&served.base, "/messages?chat=Nobody").await;
+  let (status, answer) =
+    asked_get(&served.base, &format!("/messages?accountId={ACCOUNT}&chat=Nobody")).await;
   let candidates: Vec<i64> = answer["candidates"]
     .as_array()
     .unwrap()
@@ -1038,8 +1059,88 @@ async fn one_chat_s_recent_messages_are_read_through_an_account_that_read_it() {
   assert_eq!(status, 200);
   assert_eq!(candidates, [PERSON_BAND, OTHER_ROOM, ROOM], "only rooms an account read are named");
 
+  // The store takes the room from the caller: neither its number nor any name reads it.
+  served
+    .relations
+    .held
+    .lock()
+    .unwrap()
+    .remove(&Tuple::of(ACCOUNT, VIEWER, &room_object(OTHER_ROOM)));
+
+  let (status, answer) =
+    asked_get(&served.base, &format!("/messages?accountId={ACCOUNT}&chat=Nobody")).await;
+  let candidates: Vec<i64> = answer["candidates"]
+    .as_array()
+    .unwrap()
+    .iter()
+    .filter_map(|candidate| candidate["chatId"].as_i64())
+    .collect();
+
+  assert_eq!(status, 200);
+  assert_eq!(candidates, [PERSON_BAND, ROOM], "a room the caller may not view is not named");
+
+  let (status, refused) =
+    asked_get(&served.base, &format!("/messages?accountId={ACCOUNT}&chat={OTHER_ROOM}")).await;
+
+  assert_eq!((status, refused["code"].clone()), (404, json!("not-found")));
+
+  // Another account, however it stands on the platform, reads only what the store says it may view.
+  let (status, refused) = asked_get(&served.base, &format!("/messages?accountId={LATE}&chat={ROOM}")).await;
+
+  assert_eq!((status, refused["code"].clone()), (404, json!("not-found")));
+
+  let (status, refused) =
+    asked_get(&served.base, &format!("/messages?accountId={LATE}&chat=Someone")).await;
+
+  assert_eq!((status, refused["code"].clone()), (404, json!("not-found")));
+
+  let (status, refused) = asked_get(&served.base, &format!("/messages?chat={ROOM}")).await;
+
+  assert_eq!(
+    (status, refused["code"].clone()),
+    (400, json!("bad-request")),
+    "a read names its account"
+  );
+
   let down = stood(false).await;
-  let (status, refused) = asked_get(&down.base, &format!("/messages?chat={ROOM}")).await;
+  let (status, refused) =
+    asked_get(&down.base, &format!("/messages?accountId={ACCOUNT}&chat={ROOM}")).await;
 
   assert_eq!((status, refused["code"].clone()), (503, json!("not-ready")));
+}
+
+/// A store that does not answer reads no room: whether the caller may view it cannot be told.
+#[tokio::test]
+async fn a_store_that_does_not_answer_reads_no_room() {
+  let served = stood(true).await;
+
+  served.accounts.relate_through(Arc::new(Silent));
+
+  let (status, refused) =
+    asked_get(&served.base, &format!("/messages?accountId={ACCOUNT}&chat={ROOM}")).await;
+
+  assert_eq!((status, refused["code"].clone()), (503, json!("not-ready")));
+  assert!(refused["error"].as_str().unwrap_or_default().contains("unknown"), "{refused}");
+}
+
+/// Every account that handed a room's lines over is written as an owner of the room, once while the service runs.
+#[tokio::test]
+async fn each_account_that_read_a_room_is_written_as_its_owner() {
+  let served = stood(true).await;
+
+  served.accounts.write_owners().await;
+  served.accounts.write_owners().await;
+
+  let written = served.relations.written.lock().unwrap().clone();
+  let mut expected: Vec<Tuple> = [ROOM, OTHER_ROOM, PERSON_BAND]
+    .map(|room| Tuple::of(ACCOUNT, OWNER_RELATION, &room_object(room)))
+    .into();
+
+  expected.sort();
+
+  let mut written_sorted = written.clone();
+
+  written_sorted.sort();
+
+  assert_eq!(written_sorted, expected, "each pair once");
 }

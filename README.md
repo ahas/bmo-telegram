@@ -5,7 +5,7 @@
 The Telegram chat provider, `bmo-telegram`. It is Telegram to the chat receiver, through the chat protocol of
 the base library `bmo-chat`: it declares its read modes, what it can do and the dialect its rooms read, reads
 its rooms through the bot account, sends the twelve verbs, and hands what its rooms say to the receiver. Every
-person's own account, the administrator's among them, is read on that person's own node by the person's program,
+person's own account is read the same way, on that person's own node by the person's program,
 which the service reaches through the node service, for what a bot cannot see or fetch and for the person's own
 words.
 
@@ -17,7 +17,7 @@ words.
 | `dialect/` | `telegram-dialect`, the `telegram-html` dialect: markdown into Telegram's HTML, the structure check, the fold and the division into messages |
 | `picture/` | `telegram-picture`, a picture read and redrawn: its type, its transparency, an upload Telegram takes as a photo, and a picture kept inside its size |
 | `reader/` | the person's program, a bun package compiled into one executable for each system a node runs, holding a person's account over MTProto on their node, with its tests in `reader/tests/` |
-| `tools/` | the hosted tool the deployment places: one chat's recent messages through the service, on the owner's word alone |
+| `tools/` | the hosted tool the deployment places: one chat's recent messages through the service, for a person's own turn and the rooms the relation store lets them view |
 | `policy/` | the provider's fixed numbers and English words: its limits, refusals and placeholders |
 | `tests/` | the checks that span the repository, and the service's tests |
 | `deploy/` | the service's unit a deployment links, and a retired unit every deployment takes off a machine that still has it |
@@ -36,7 +36,7 @@ deployed), `install.toml` (what installing it on a fresh machine needs, which `b
 | `docs/telegram.md` | The provider: its declaration, how it reads a room, what each send does, the account's voice, the `telegram-html` dialect |
 | `docs/people.md` | A person's own account: the accounts read, the calls that take it, the program on the node, signing in, numbers |
 | `docs/reader.md` | The resident: what it reads and hands over, connecting, the history walk, profile pictures, and why it is TypeScript |
-| `docs/tools.md` | The hosted tool: its entry, arguments, the owner's word, and where the provider is reached |
+| `docs/tools.md` | The hosted tool: its entry, arguments, whose turn it reads for, and where the provider is reached |
 | `docs/checks.md` | The repository checks: dependencies, manifests, layout, the version, Hangul, personal data and names |
 | `docs/PERSONAL-DATA.md` | The repository's personal-data prohibition: what no tracked file may hold, what goes in its place, and the check that holds it |
 

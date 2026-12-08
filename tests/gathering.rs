@@ -84,7 +84,6 @@ async fn account(reader: Option<ReaderClient>) -> Account {
     telegram: Telegram::new(
       TOKEN,
       &address,
-      OWNER,
       reader.map(|reader| Arc::new(reader) as Arc<dyn bmo_telegram::reader::Fetcher>),
       Arc::new(Seen::in_memory()),
       Arc::new(FileIds::in_memory()),
