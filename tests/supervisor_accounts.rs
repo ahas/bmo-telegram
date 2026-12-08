@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use bmo_telegram::agency::Agency;
 use bmo_telegram::relations::{SUPERVISOR_OWNER, Tuple, Unnamed, supervisor_object};
 
-use crate::support::relations::{KeptRelations, Silent};
+use crate::support::relations::{KeptRelations, Silent, Waking};
 use crate::support::serve;
 
 /// The service's own bot: its token, and the number a registration holds for it.
@@ -68,6 +68,7 @@ async fn agency_at(store: &Path, supervisors: Vec<Value>) -> Agency {
     url: format!("http://127.0.0.1:{}", serve(router).await),
     token_file: store.join("agency.token"),
     secrets: store.join("env"),
+    store_pauses: vec![],
   }
 }
 
@@ -77,6 +78,7 @@ fn agency_nowhere(store: &Path) -> Agency {
     url: "http://127.0.0.1:1".to_owned(),
     token_file: store.join("agency.token"),
     secrets: store.join("env"),
+    store_pauses: vec![],
   }
 }
 
@@ -248,6 +250,55 @@ async fn a_members_bot_is_read_from_the_members_own_space() {
     left_out.iter().all(|why| why.contains("who owns the supervisor is unknown")),
     "{left_out:?}"
   );
+}
+
+/// The service may start before the relation store answers: a supervisor's owner is asked again after each pause,
+/// and the pauses are spent once across the whole read, so a store that stays silent leaves the rest out at once;
+/// a store the deployment does not name is not waited for at all.
+#[tokio::test]
+async fn a_store_that_answers_late_is_asked_again_within_the_pauses() {
+  use std::sync::atomic::Ordering;
+  use std::time::Duration;
+
+  let store = store();
+  own_secret(store.path(), 7, "bot.agent-m.telegram", "333:agent-m\n");
+  own_secret(store.path(), 7, "bot.agent-n.telegram", "335:agent-n\n");
+
+  let rows = vec![
+    supervisor("agent-m", vec![account("telegram", "333", "users/7/bot.agent-m.telegram")]),
+    supervisor("agent-n", vec![account("telegram", "335", "users/7/bot.agent-n.telegram")]),
+  ];
+  let owned = [
+    Tuple::of(7, SUPERVISOR_OWNER, &supervisor_object("agent-m")),
+    Tuple::of(7, SUPERVISOR_OWNER, &supervisor_object("agent-n")),
+  ];
+  let agency = Agency {
+    store_pauses: vec![Duration::ZERO; 2],
+    ..agency_at(store.path(), rows).await
+  };
+
+  let late = Waking::after(2, owned.clone());
+  let (bots, left_out) = agency.supervisor_bots(OWN_TOKEN, &late).await;
+
+  assert_eq!(bots.len(), 2, "{left_out:?}");
+  assert_eq!(late.asked.load(Ordering::SeqCst), 4);
+
+  let gone = Waking::after(usize::MAX, owned);
+  let (bots, left_out) = agency.supervisor_bots(OWN_TOKEN, &gone).await;
+
+  assert!(bots.is_empty(), "{bots:?}");
+  assert_eq!(left_out.len(), 2, "{left_out:?}");
+  assert_eq!(
+    gone.asked.load(Ordering::SeqCst),
+    4,
+    "two pauses spent once, then each supervisor asked once"
+  );
+
+  let unnamed = Waking::unnamed();
+  let (bots, _) = agency.supervisor_bots(OWN_TOKEN, &unnamed).await;
+
+  assert!(bots.is_empty(), "{bots:?}");
+  assert_eq!(unnamed.asked.load(Ordering::SeqCst), 2, "a store nobody named is not waited for");
 }
 
 /// Only a plain name and `users/<account>/<plain name>` name a place in the store; every other shape is refused

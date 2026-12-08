@@ -157,8 +157,9 @@ is `user:<account>`; a room is `telegram/room:<room>`, numbered as the service n
 | `PUT /relations` | `subject`, `relation` and `object`: each account that read a room written as `owner` of the room, once for each pair the service records; a failure is said on the log and asked again on the next write |
 | `POST /relations/check` | `subject`, `relation` and `object`, answered `allowed`: `viewer` on a room before `GET /messages` reads it for a person; `owner` on `agency/supervisor:<name>` before a supervisor's bot token is read from a person's space |
 
-A store that is not named, does not answer or answers a failure allows nothing: the read answers 503 and the
-supervisor stays without a bot of its own for that start.
+A store that is not named, does not answer or answers a failure allows nothing: the read answers 503, and the
+owner check of a supervisor is asked again after pauses of one to thirty-two seconds, about a minute in all for
+the whole start, before that supervisor is left without a bot of its own for that start.
 
 ## The seam over runs
 

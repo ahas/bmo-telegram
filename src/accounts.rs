@@ -239,6 +239,10 @@ impl Accounts {
     };
     let relations = self.relations();
 
+    if !relations.configured() {
+      return;
+    }
+
     for (room, account) in pairs {
       match relations.write(&Tuple::of(account, OWNER, &room_object(room))).await {
         Ok(()) => {

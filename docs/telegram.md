@@ -306,7 +306,8 @@ How many people other than the sender have read a message, told to the receiving
   `BMO_TELEGRAM_SECRETS` names: a plain name is a file of the platform's space, and `users/<account>/<name>` a file
   of that person's own space, where the console keeps a member's bot token; such a secret is read only for a
   supervisor the account service's relation store answers that account owns (`agency/supervisor:<name>`,
-  `docs/boundary-api.md`, 「Calls made on the account service」), and a store that does not answer reads none. The file's content, blank space at its ends left out, is the
+  `docs/boundary-api.md`, 「Calls made on the account service」), asked again over about a minute while the store does not answer, since the service may start before it,
+  and read for none where it still does not. The file's content, blank space at its ends left out, is the
   bot's token. Where any supervisor has a bot, the declaration's `speakers` is true, so the receiver names the
   supervisor a send speaks as.
 - **The registration is read once, as the service starts.** A supervisor's bot added, changed or removed on the

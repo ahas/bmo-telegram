@@ -72,8 +72,6 @@ BMO_TELEGRAM_AGENCY_TOKEN_FILE={{data_root}}/env/agency.token
 BMO_TELEGRAM_SECRETS={{data_root}}/env
 BMO_TG_API_ID={{input.telegram.api-id}}
 BMO_TG_API_HASH={{input.telegram.api-hash}}
-WEB_ADDRESS={{value.web.address}}
-WEB_TOKEN={{token.web.server}}
 '''
 
 # The receiver's road to this provider: one entry of its configuration's `[roads]` table, which stands last in
@@ -82,6 +80,18 @@ WEB_TOKEN={{token.web.server}}
 file = "env/receiver.toml"
 key = "telegram"
 value = '{ base = "http://127.0.0.1:{{port.telegram.server}}", token = "{{token.telegram.route}}" }'
+
+# The account service whose relation store decides who reaches what (docs/boundary-api.md, 「Calls made on the
+# account service」), as lines, so an install run again adds them to an env file written before they were declared.
+[[line]]
+file = "env/telegram.env"
+key = "WEB_ADDRESS"
+value = "{{value.web.address}}"
+
+[[line]]
+file = "env/telegram.env"
+key = "WEB_TOKEN"
+value = "{{token.web.server}}"
 
 [[verify]]
 id = "bot-status"

@@ -120,6 +120,13 @@ async fn serve() -> Result<(), String> {
     Some(config.data.join("accounts.json")),
   ));
 
+  if !relations.configured() {
+    eprintln!(
+      "telegram: {}; no room is read for a person and no person's supervisor bot is read",
+      bmo_telegram::relations::UNNAMED
+    );
+  }
+
   accounts.relate_through(relations.clone());
   let telegram = Arc::new(
     Telegram::new(

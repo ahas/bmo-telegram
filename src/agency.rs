@@ -16,6 +16,18 @@ use crate::wire::Wire;
 /// own for this start, which the service says rather than go on waiting for a unit that does not answer.
 const READ_CEILING: Duration = Duration::from_secs(10);
 
+/// The pauses before the relation store is asked again whether a person owns a supervisor, while it does not
+/// answer: the service may start before the account service does. They are spent once across the whole read, so a
+/// store that stays silent holds the start back a minute at most, then leaves those supervisors without a bot.
+pub const STORE_PAUSES: [Duration; 6] = [
+  Duration::from_secs(1),
+  Duration::from_secs(2),
+  Duration::from_secs(4),
+  Duration::from_secs(8),
+  Duration::from_secs(16),
+  Duration::from_secs(32),
+];
+
 /// A bot's number, the part of its token before the colon, which is what a registration holds as its `number`;
 /// none where the token names none.
 fn number_of(token: &str) -> Option<&str> {
@@ -111,6 +123,9 @@ pub struct Agency {
   pub token_file: PathBuf,
   /// The folder a secret of a name stands in as one file of that name.
   pub secrets: PathBuf,
+  /// The pauses before the relation store is asked again while it does not answer, `STORE_PAUSES` from the
+  /// environment.
+  pub store_pauses: Vec<Duration>,
 }
 
 impl Agency {
@@ -124,6 +139,7 @@ impl Agency {
       url: values[0].clone(),
       token_file: PathBuf::from(&values[1]),
       secrets: PathBuf::from(&values[2]),
+      store_pauses: STORE_PAUSES.to_vec(),
     })
   }
 
@@ -147,6 +163,7 @@ impl Agency {
     };
     let own_number = number_of(own_token);
     let mut bots = BTreeMap::new();
+    let mut pauses = self.store_pauses.iter().copied().filter(|_| relations.configured());
 
     for supervisor in supervisors {
       let Some(name) = text(&supervisor, "name") else { continue };
@@ -165,7 +182,7 @@ impl Agency {
         continue;
       }
 
-      let token = match self.token_of(name, secret, relations).await {
+      let token = match self.token_of(name, secret, relations, &mut pauses).await {
         Ok(token) => token,
         Err(why) => {
           left_out.push(format!("the supervisor {name}'s bot token was not read: {why}"));
@@ -205,16 +222,28 @@ impl Agency {
   }
 
   // A supervisor's bot token, read off the saved secret its registration names: in a person's own space only where
-  // the relation store says that person owns the supervisor `name`.
-  async fn token_of(&self, name: &str, secret: &str, relations: &dyn Relations) -> Result<String, String> {
+  // the relation store says that person owns the supervisor `name`, asked again after each of `pauses` left while
+  // it does not answer.
+  async fn token_of(
+    &self,
+    name: &str,
+    secret: &str,
+    relations: &dyn Relations,
+    pauses: &mut impl Iterator<Item = Duration>,
+  ) -> Result<String, String> {
     let (path, space) = secret_path(secret)?;
 
     if let SecretSpace::Person(account) = space {
       let tuple = Tuple::of(account, SUPERVISOR_OWNER, &supervisor_object(name));
-      let owns = relations
-        .check(&tuple)
-        .await
-        .map_err(|why| format!("who owns the supervisor is unknown: {why}"))?;
+      let owns = loop {
+        match relations.check(&tuple).await {
+          Ok(owns) => break owns,
+          Err(why) => match pauses.next() {
+            Some(pause) => tokio::time::sleep(pause).await,
+            None => return Err(format!("who owns the supervisor is unknown: {why}")),
+          },
+        }
+      };
 
       if !owns {
         return Err(format!(

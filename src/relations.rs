@@ -68,6 +68,10 @@ pub trait Relations: Send + Sync {
   async fn check(&self, tuple: &Tuple) -> Result<bool, String>;
   /// The relation written; one already standing changes nothing.
   async fn write(&self, tuple: &Tuple) -> Result<(), String>;
+  /// Whether a store is named at all: one that is not never answers, so nothing waits on it or writes to it.
+  fn configured(&self) -> bool {
+    true
+  }
 }
 
 /// Why a relation is not answered where no account service is named.
@@ -85,6 +89,10 @@ impl Relations for Unnamed {
 
   async fn write(&self, _tuple: &Tuple) -> Result<(), String> {
     Err(UNNAMED.to_owned())
+  }
+
+  fn configured(&self) -> bool {
+    false
   }
 }
 
