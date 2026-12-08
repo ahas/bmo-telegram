@@ -1,7 +1,8 @@
 //! The people's accounts the provider reads (docs/people.md, 「The accounts read」, 「The seam over runs」): the list the
-//! receiving side gives, read as the service starts and every minute; for each account read on a node, a loop that
-//! keeps its resident and pumps its queue; what each resident last said of its account; and the record of which
-//! accounts handed each room's lines over, kept in the data folder with each account's own number.
+//! receiving side gives, read as the service starts and again where a call names an account it does not yet read — the
+//! call is the trigger, no clock asks the list again; for each account read on a node, a loop that keeps its resident
+//! and pumps its queue; what each resident last said of its account; and the record of which accounts handed each
+//! room's lines over, kept in the data folder with each account's own number.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -20,9 +21,6 @@ use crate::people::{Ensured, People, PumpAnswer, Pumped, Relayed, Request, Resid
 use crate::reader::{ReaderClient, Transport};
 use crate::relations::{OWNER, Relations, Tuple, Unnamed, room_object};
 use crate::wire::Answered;
-
-/// How often the list of accounts is asked again.
-pub const LIST_EVERY: Duration = Duration::from_secs(60);
 
 /// How long a failed pump waits first, and the longest it waits as failures go on.
 pub const FIRST_PAUSE: Duration = Duration::from_secs(2);
@@ -156,6 +154,9 @@ pub struct Accounts {
   relations: RwLock<Arc<dyn Relations>>,
   // Each room and account whose owner relation the store took since the service started.
   owners_written: Mutex<BTreeSet<(i64, i64)>>,
+  // The receiving side the list is read from again when a call names an account it does not yet read, held once
+  // as the service starts (docs/people.md, 「The accounts read」).
+  receiver: OnceLock<Arc<dyn ChatReceiver>>,
 }
 
 impl Default for Accounts {
@@ -209,6 +210,7 @@ impl Accounts {
       passed_over: Mutex::default(),
       relations: RwLock::new(Arc::new(Unnamed)),
       owners_written: Mutex::default(),
+      receiver: OnceLock::new(),
     }
   }
 
@@ -257,6 +259,12 @@ impl Accounts {
         }
       }
     }
+  }
+
+  /// The receiving side the list is read from again when a call names an account it does not yet read; held once,
+  /// as the service starts.
+  pub fn hold_receiver(&self, receiver: Arc<dyn ChatReceiver>) {
+    let _ = self.receiver.set(receiver);
   }
 
   /// The handlers the requests of every resident are answered by; set once, before any loop runs.
@@ -591,7 +599,7 @@ impl Accounts {
       }
       None => {
         return Err(NotDone::Failed(format!(
-          "account {account} is not listed to be read yet; the list is asked again within a minute"
+          "account {account} is not listed to be read yet; the list is asked again when a call names it"
         )));
       }
     }
@@ -625,6 +633,24 @@ impl Accounts {
     }
 
     Ok(self.client(account, node))
+  }
+
+  /// `ready`, with the trigger before it: where the last whole list does not read `account` on `node` — it is not
+  /// listed, or it is listed on another node — the list is asked of the receiving side again at once, so an account
+  /// a person just set, or moved to another node, is acted in by the very call that names it, not within a minute
+  /// (docs/people.md, 「The accounts read」). The call is the trigger; no clock asks the list again.
+  pub async fn ready_now(
+    self: Arc<Self>,
+    account: i64,
+    node: &str,
+  ) -> Result<ReaderClient, crate::people::NotDone> {
+    if self.node_of(account).as_deref() != Some(node)
+      && let Some(receiver) = self.receiver.get()
+    {
+      self.refresh(receiver.as_ref()).await;
+    }
+
+    self.ready(account, node).await
   }
 
   /// The list asked of the receiving side, every page of it; only a list that answered whole changes anything:
@@ -800,14 +826,14 @@ impl Accounts {
       .collect()
   }
 
-  /// The list kept current: asked now and every minute after, until the task is ended.
-  pub fn keep_current(self: Arc<Self>, receiver: Arc<dyn ChatReceiver>) -> JoinHandle<()> {
+  /// The list read once as the service starts, and the receiving side held for the trigger: from then the list is
+  /// read again only when a call names an account it does not yet read, so a setting a person changes is acted in
+  /// at the moment it is used, never by asking again on a clock (docs/people.md, 「The accounts read」).
+  pub fn read_at_start(self: Arc<Self>, receiver: Arc<dyn ChatReceiver>) -> JoinHandle<()> {
+    self.hold_receiver(receiver.clone());
     tokio::spawn(async move {
-      loop {
-        self.refresh(receiver.as_ref()).await;
-        self.write_owners().await;
-        tokio::time::sleep(LIST_EVERY).await;
-      }
+      self.refresh(receiver.as_ref()).await;
+      self.write_owners().await;
     })
   }
 

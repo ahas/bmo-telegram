@@ -603,7 +603,7 @@ impl TelegramProvider {
       return Err(NotDone::Failed(down));
     }
 
-    Ok((account, self.accounts.ready(account, node).await?))
+    Ok((account, self.accounts.clone().ready_now(account, node).await?))
   }
 
   /// A send in a person's account, in `voice`, through that account's resident; never by the bot instead. The
@@ -724,7 +724,7 @@ impl ChatProvider for TelegramProvider {
         tokio::spawn(reader.clone().read_private(receiver.clone(), name.clone(), self.dm_rooms.clone()))
       })
       .collect();
-    let listing = self.accounts.clone().keep_current(receiver.clone());
+    let listing = self.accounts.clone().read_at_start(receiver.clone());
     let telling = crate::renumbered::keep_told(
       self.person_rooms.clone(),
       self.speaker.seen().clone(),

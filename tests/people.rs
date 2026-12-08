@@ -881,6 +881,28 @@ async fn a_call_for_an_account_not_read_on_that_node_starts_no_resident() {
   assert!(node.acts().contains(&"ensure".to_owned()));
 }
 
+/// A call that names an account the last whole list does not read asks the list again at once — the call is the
+/// trigger — and is acted in by that fresh list, never within a minute (docs/people.md, 「The accounts read」).
+#[tokio::test(start_paused = true)]
+async fn a_call_for_an_account_not_yet_listed_asks_the_list_again_at_once() {
+  let node = StandInNode::with(Some(Router::new())).await;
+  let accounts = accounts(node.clone(), &[]);
+  let (receiver, _heard) = KeptReceiver::new();
+
+  // The last whole list does not hold the account.
+  assert!(accounts.node_of(ACCOUNT).is_none());
+
+  // The receiving side holds the account, and the service holds the receiving side for the trigger.
+  *receiver.accounts.lock().unwrap() = vec![listed(ACCOUNT, ChatAccountWay::Node, NODE)];
+  accounts.hold_receiver(receiver);
+
+  // The call is the trigger: it asks the list again at once and is acted in by the fresh list.
+  assert!(accounts.clone().ready_now(ACCOUNT, NODE).await.is_ok());
+  assert_eq!(accounts.node_of(ACCOUNT).as_deref(), Some(NODE));
+
+  accounts.stop_all();
+}
+
 /// What a resident said of its account stands only while the account is read on that node.
 #[tokio::test(start_paused = true)]
 async fn what_a_resident_said_stands_only_while_its_account_is_read_there() {

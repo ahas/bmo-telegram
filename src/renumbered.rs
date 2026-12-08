@@ -4,16 +4,20 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use std::time::Duration;
 
 use bmo_chat::{ChatReceiver, NumberSpan, RoomMove};
 use tokio::task::JoinHandle;
 
-use crate::accounts::{Accounts, LIST_EVERY};
+use crate::accounts::Accounts;
 use crate::person_rooms::PersonRooms;
 use crate::seen::Seen;
 
 /// How far below an account's own number a line's number stood in a room under the other person's number.
 const BELOW: i64 = 1_000_000_000;
+
+/// How often the moves are told again, where the receiving side did not take one.
+const ROOM_MOVE_EVERY: Duration = Duration::from_secs(60);
 
 /// The moves to tell: each one-to-one of one account alone with somebody who never wrote to the bot, from the other
 /// person's number to the room it has. A person two accounts have a one-to-one with is passed over, since which of them
@@ -90,7 +94,7 @@ pub fn keep_told(
         }
       }
 
-      tokio::time::sleep(LIST_EVERY).await;
+      tokio::time::sleep(ROOM_MOVE_EVERY).await;
     }
   })
 }

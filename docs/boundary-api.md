@@ -86,7 +86,7 @@ with the receiver's token, as the protocol states it. It holds no client of its 
 
 | Route | What it carries |
 |---|---|
-| `GET /accounts?via=telegram` | every page of the people's accounts the receiver asks the provider to read, each with its way, its node and its rooms (`docs/people.md`, 「The accounts read」), asked as the service starts and every minute |
+| `GET /accounts?via=telegram` | every page of the people's accounts the receiver asks the provider to read, each with its way, its node and its rooms (`docs/people.md`, 「The accounts read」), asked as the service starts and again where a call names an account it does not yet read |
 | `GET /rooms/{roomId}?via=telegram` | whether the receiver listens to a room, whether it asked for the room's people's words to be read through a person's account (`read`), and its oldest message; 404 `not-found` reads as a room it does not listen to and did not ask to be read. Which account reads a room is the account's own `rooms` entry in the list of accounts, which a resident's question answers from first |
 | `PUT /rooms/{roomId}/messages/{messageId}` | a message, whatever its origin: `live`, `edit` or `history`, with its files where they are already gathered, or `gathering` where they follow; one read through a person's account names its `accountId` |
 | `PATCH /rooms/{roomId}/messages/{messageId}` | the files a message's gathering promised, or why they were not kept |

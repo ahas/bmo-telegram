@@ -10,7 +10,8 @@ it reads and hands over, is `docs/reader.md`; the routes and the configuration i
 ## The accounts read
 
 - **The receiving side names the accounts.** The service asks the receiver's `GET /accounts?via=telegram`, every page
-  of it, as it starts and every minute after (bmo-chat's `docs/protocol.md`, 「`GET /accounts`」). Each account
+  of it, as it starts and again where a call names an account it does not yet read — the call is the trigger, no clock
+  asks the list again (bmo-chat's `docs/protocol.md`, 「`GET /accounts`」). Each account
   listed names the person's `accountId`, the way they set it, the node it is read on, and the rooms of it the
   receiving side holds, each with whether the people's words of that room are to be read through the account.
 - **An account whose way is `node` is read on the node named, and on no other.** An account listed with any other
@@ -23,7 +24,8 @@ it reads and hands over, is `docs/reader.md`; the routes and the configuration i
   its resident on the old node stopped, or once those five minutes have passed. An account that comes back to a
   node it is still being stopped on calls that stop off, since the resident there is the one read again. What a
   resident said of an account stands only while the account is read on that node. A list that
-  fails, or whose pages do not all answer, starts nothing and stops nothing, and the next minute asks again.
+  fails, or whose pages do not all answer, starts nothing and stops nothing, and the next call that names an account
+  it does not yet read asks again.
 - **The provider's own bot is never read through a person.** The chat of a person's account with the provider's
   bot, or with a supervisor's bot, is that bot's to read (`docs/telegram.md`, 「A bot for each supervisor」): no
   line of it is handed over through an account. A file of the person's one-to-one with the provider's bot that
@@ -53,11 +55,12 @@ it reads and hands over, is `docs/reader.md`; the routes and the configuration i
 - **A person's Telegram account is read through a node of theirs alone.** The provider declares `accountWays`
   `node`, so a person's messenger account names the node it connects from. A call that hands `own` instead is
   refused `account-unavailable`, saying that Telegram reads a person's account through their node, and nothing is tried.
-- **Only an account read is acted in.** A call for an account the last whole list does not hold, on a node other
-  than the one it is listed on, or while its resident on a node it left is still being stopped, starts no resident
-  and signs nothing in: a send or a start is refused `account-unavailable`
-  saying so, and a listing fails saying so. An account the person has just set is read, and acted in, once the next
-  list names it, within a minute.
+- **Only an account read is acted in.** A call for an account the last whole list does not hold, or holds on another
+  node, asks the list again at once — the call is the trigger — and is acted in once that list names it on the node the
+  call names; an account the person has just set, or moved, is read, and acted in, by the very call that names it. A
+  call for an account the list still does not hold, or while its resident on a node it left is still being stopped,
+  starts no resident and signs nothing in: a send or a start is refused `account-unavailable` saying so, and a listing
+  fails saying so.
 - **A node is never stood in for.** Every call runs on the node the messenger account names, never on another
   node of the person's and never in another person's account. A send or a start that cannot run there, for
   whatever reason, the road not configured, the node service refusing or the node out of reach among them, is
