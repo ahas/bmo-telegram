@@ -15,7 +15,7 @@ use axum::Router;
 use axum::response::Json;
 use axum::routing::{get, post};
 use bmo_chat::{
-  ChatAccountWay, ChatMessengerAccount, ChatProvider, ChatRefusal, ChatSend, ChatSendRequest,
+  ChatAccountWay, ChatMessengerAccount, ChatProvider, ChatReceiver, ChatRefusal, ChatSend, ChatSendRequest,
   ChatSendResult, ChatStart, ChatStartRequest, ChatStartResult, ChatVoice, ReceiverAccount,
 };
 use bmo_telegram::accounts::{Accounts, Dispatch};
@@ -426,6 +426,33 @@ async fn the_accounts_listed_are_each_read_on_their_node_and_stopped_once_moved_
   tokio::time::sleep(Duration::from_secs(1)).await;
 
   assert!(node.acts().contains(&"stop".to_owned()));
+  accounts.stop_all();
+}
+
+/// A messenger account's node changes only when a person changes it: the list is read once as the service starts and
+/// no clock asks it again, so a node nobody moved stays put on its own — it moves only when a call asks the list again
+/// (docs/people.md, 「The accounts read」).
+#[tokio::test(start_paused = true)]
+async fn a_node_stays_put_unless_a_call_asks_the_list_again() {
+  let node = StandInNode::with(Some(Router::new())).await;
+  let accounts = accounts(node, &[]);
+  let (receiver, _heard) = KeptReceiver::new();
+  accounts.dispatch_to(Arc::new(Echoing));
+
+  *receiver.accounts.lock().unwrap() = vec![listed(ACCOUNT, ChatAccountWay::Node, NODE)];
+
+  // The list is read once as the service starts, and the account is read on that node.
+  let start: Arc<dyn ChatReceiver> = receiver.clone();
+  accounts.clone().read_at_start(start);
+  tokio::time::sleep(Duration::from_secs(1)).await;
+  assert_eq!(accounts.node_of(ACCOUNT).as_deref(), Some(NODE));
+
+  // A person moves the account to another node in the console. No clock asks the list again, so the node stays put
+  // on its own; it changes only when a call asks the list again.
+  *receiver.accounts.lock().unwrap() = vec![listed(ACCOUNT, ChatAccountWay::Node, "node-b")];
+  tokio::time::sleep(Duration::from_secs(300)).await;
+  assert_eq!(accounts.node_of(ACCOUNT).as_deref(), Some(NODE));
+
   accounts.stop_all();
 }
 
