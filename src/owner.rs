@@ -15,7 +15,7 @@ use bmo_chat::{
 use telegram_dialect::ALBUM_LIMIT;
 use telegram_dialect::js;
 
-use crate::compose::{Part, avatar_caption, avatar_text_parts, caption, mentioning, text_parts};
+use crate::compose::{Part, avatar_caption, avatar_text_parts, caption, mentioning, quoting, text_parts};
 use crate::echoes::{Echoes, OwnerAct};
 use crate::files::{audio_type, sound_head};
 use crate::lines::Line;
@@ -126,11 +126,26 @@ pub fn caption_of(field: Option<&str>) -> String {
   js::trim(&field.unwrap_or_default().replace("\r\n", "\n").replace('\r', "\n")).to_owned()
 }
 
+/// The message a text answers and the passage of it the text quotes, where it quotes one.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Answering<'a> {
+  pub reply_to: Option<i64>,
+  pub quote: Option<&'a str>,
+}
+
+// What the parts of a text said came to: the result, or the quote of the first refused before any went out.
+enum Said {
+  Went(ChatSendResult),
+  QuoteRefused,
+}
+
 // The names the person's account refuses a send by: while it is not connected, where it holds no line under the
 // number an act names, and where the line an edit names is not its own.
 const UNAVAILABLE: &str = "unavailable";
 const GONE: &str = "gone";
 const NOT_OWN: &str = "not-own";
+// The name the account refuses a quote by: the message does not hold the passage, or Telegram turned it down.
+const QUOTE_REFUSED: &str = "quote-refused";
 
 // One item of the person's album as a file: one handed over as it is, one named by an address read where a
 // picture of the bot's may be read from.
@@ -303,7 +318,14 @@ impl OwnerVoice<'_> {
         silent,
         fold,
         mentions,
-      } => self.say(room, text, mentions, *silent, *fold, reply_to).await,
+      } => {
+        let answering = Answering {
+          reply_to,
+          quote: request.quoted_passage.as_deref(),
+        };
+
+        self.say(room, text, mentions, *silent, *fold, answering).await
+      }
       ChatSend::Album { items, caption } => self.album(room, items, caption.as_deref(), reply_to).await,
       ChatSend::Photo { image_url, caption } => {
         let items = [AlbumItem::Address {
@@ -355,8 +377,9 @@ impl OwnerVoice<'_> {
 
   /// The markdown said in the room through the resident in the parts the dialect divides it into, each person
   /// it names a mention, behind the prefix where there is one, each in its markup and as its plain text where the account refuses the markup,
-  /// the first answering the message named: the message the first part went out as. A part that does not go
-  /// ends the send there.
+  /// the first answering the message named and quoting the passage of it named: the message the first part went
+  /// out as. Where the account cannot quote the passage nothing has gone out, and the words go again as a whole
+  /// reply with the passage written into them as a markdown quote. A part that does not go ends the send there.
   pub async fn say(
     &self,
     chat_id: i64,
@@ -364,18 +387,50 @@ impl OwnerVoice<'_> {
     mentions: &[ChatMention],
     silent: bool,
     fold: bool,
-    reply_to: Option<i64>,
+    answering: Answering<'_>,
   ) -> Sent {
+    let Answering { reply_to, quote } = answering;
     let reply_to = match self.answering(chat_id, reply_to).await? {
       Ok(reply_to) => reply_to,
       Err(refusal) => return Ok(refusal),
     };
+    let named = mentioning(markdown, mentions);
+    let passage = quote.filter(|passage| !passage.is_empty() && reply_to.is_some());
+
+    match self.parts_said(chat_id, &named, silent, fold, reply_to, passage).await? {
+      Said::Went(result) => Ok(result),
+      Said::QuoteRefused => {
+        let passage = passage.unwrap_or_default();
+
+        match self
+          .parts_said(chat_id, &quoting(passage, &named), silent, fold, reply_to, None)
+          .await?
+        {
+          Said::Went(result) => Ok(result),
+          Said::QuoteRefused => unreachable!("a send without a quote cannot have its quote refused"),
+        }
+      }
+    }
+  }
+
+  // The parts said, the first with the quote where there is one; a quote the account refuses is the quote refused,
+  // with nothing gone out.
+  async fn parts_said(
+    &self,
+    chat_id: i64,
+    markdown: &str,
+    silent: bool,
+    fold: bool,
+    reply_to: Option<i64>,
+    quote: Option<&str>,
+  ) -> Result<Said, NotCarried> {
     let mut first = None;
 
-    for part in self.parts(&mentioning(markdown, mentions), fold) {
+    for part in self.parts(markdown, fold) {
       let pinned = if first.is_none() { reply_to } else { None };
+      let quoted = quote.filter(|_| first.is_none());
 
-      match self.reader.owner_say(self.chat, &part, silent, pinned).await? {
+      match self.reader.owner_say(self.chat, &part, silent, pinned, quoted).await? {
         // The number the resident answered is the provider's own for the line where the room numbers per
         // account (docs/reader.md, 「Numbers」): the copy the sender keeps stands under it, and the echo note
         // matches such a room's lines by their words.
@@ -384,14 +439,19 @@ impl OwnerVoice<'_> {
           self.speaker.spoke_in(chat_id);
           first.get_or_insert(went.message_id);
         }
-        AsOwner::Refused { name, error } => return Ok(refused(self.refusal(&name, &error))),
+        AsOwner::Refused { name, .. } if quoted.is_some() && name == QUOTE_REFUSED => {
+          return Ok(Said::QuoteRefused);
+        }
+        AsOwner::Refused { name, error } => {
+          return Ok(Said::Went(refused(self.refusal(&name, &error))));
+        }
       }
     }
 
-    Ok(ChatSendResult::Sent(ChatSent {
+    Ok(Said::Went(ChatSendResult::Sent(ChatSent {
       message_id: first.flatten().filter(|_| self.numbers_own),
       missed: Vec::new(),
-    }))
+    })))
   }
 
   /// The files sent through the resident as the albums Telegram takes, the caption in its markup and the reply

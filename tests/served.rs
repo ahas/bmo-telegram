@@ -520,6 +520,7 @@ async fn the_declaration_names_the_provider_its_modes_and_its_dialect() {
       "edit",
       "delete",
       "replyTo",
+      "quote",
       "fetchMedia",
       "avatars",
       "history",
@@ -572,6 +573,7 @@ async fn the_service_is_ready_with_and_without_an_account_connected() {
       "edit",
       "delete",
       "replyTo",
+      "quote",
       "roomList",
       "contactList",
       "memberList",
@@ -857,7 +859,8 @@ async fn a_room_the_bot_is_not_in_takes_a_person_s_words_and_the_avatar_only_whe
   assert_eq!((status, answer), (201, json!({ "messageId": 900, "missed": [] })));
   assert_eq!(
     served.asked.lock().unwrap().last().unwrap().clone(),
-    json!({ "chatId": ROOM, "text": words, "markup": null, "silent": false, "replyToMessageId": null })
+    json!({ "chatId": ROOM, "text": words, "markup": null, "silent": false, "replyToMessageId": null,
+      "quote": null })
   );
 
   for mode in [Value::Null, json!("bot-account"), json!("human-avatar")] {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { albumSendOptions, attachmentKind, attachmentName, attachmentSendOptions, heldOwnerAccount, LineUnmatched, MessageGone, NotOwnLine, pinServiceMessageId, turnedDown, TurnedDown, wordsHash } from "../src/owner";
+import { albumSendOptions, attachmentKind, attachmentName, attachmentSendOptions, heldOwnerAccount, LineUnmatched, MessageGone, NotOwnLine, pinServiceMessageId, quotePlace, QuoteRefused, turnedDown, TurnedDown, wordsHash } from "../src/owner";
 import { providerMessageId } from "../src/numbering";
 import { OwnSends } from "../src/sends";
 import { BOT_ID, OWNER_ID, ROOM_ID } from "./support";
@@ -150,6 +150,86 @@ describe("the owner's own line edited", () => {
 
     await expect(empty.edit({ chatId: group, messageId: provider(903), text: "new words", markup: null })).rejects.toBeInstanceOf(MessageGone);
     expect(none).toEqual([]);
+  });
+});
+
+describe("a reply that quotes a passage", () => {
+  const bold = (offset: number, length: number) => ({ className: "MessageEntityBold", offset, length });
+  const line = { message: "first 😀 second part and more", entities: [bold(0, 5), bold(9, 6), bold(21, 3)] };
+
+  test("is placed where the passage first stands in UTF-16 units, with the marks that touch it cut to it", () => {
+    const place = quotePlace(line as never, "second part");
+
+    expect(place?.offset).toBe(9);
+    expect(place?.entities.map((entity) => [entity.offset, entity.length])).toEqual([[0, 6]]);
+    expect(quotePlace(line as never, "first")?.entities.map((entity) => [entity.offset, entity.length])).toEqual([[0, 5]]);
+    expect(quotePlace(line as never, "cond part and")?.entities.map((entity) => [entity.offset, entity.length])).toEqual([[0, 4], [10, 3]]);
+  });
+
+  test("has no place where the message does not hold the passage", () => {
+    expect(quotePlace(line as never, "elsewhere")).toBeNull();
+    expect(quotePlace({ message: undefined } as never, "first")).toBeNull();
+    expect(quotePlace(line as never, "")).toBeNull();
+  });
+
+  // The account over a client that holds one line, answering a request as `answer` says and keeping each.
+  function quoter(answer: (request: { message: string; replyTo?: { quoteText?: string } }) => string | null) {
+    const requests: { message: string; entities: unknown; replyTo: Record<string, unknown> }[] = [];
+    const plain: unknown[] = [];
+    const client = {
+      getEntity: async () => ({}),
+      getInputEntity: async () => ({}),
+      getMessages: async (_entity: unknown, { ids }: { ids: number[] }) => ids.map((id) => ({ id, ...line })),
+      sendMessage: async (_entity: unknown, asked: unknown) => {
+        plain.push(asked);
+
+        return { id: 920, message: "went" };
+      },
+      invoke: async (request: { message: string; entities: unknown; replyTo: Record<string, unknown> }) => {
+        requests.push(request);
+
+        const refused = answer(request as never);
+
+        if (refused !== null) throw { code: 400, errorMessage: refused };
+
+        return {};
+      },
+      _getResponseMessage: () => ({ id: 921, message: "went quoting" }),
+    } as unknown as TelegramClient;
+
+    return { account: heldOwnerAccount(() => client, { me: OWNER_ID, botId: BOT_ID }, new OwnSends()), requests, plain };
+  }
+  const words = (quote: string | null) => ({ chatId: OWNER_ID, text: "an answer", markup: null, silent: true, replyToMessageId: 30, quote });
+
+  test("goes as one request naming the message, the passage, its place and its marks", async () => {
+    const { account, requests, plain } = quoter(() => null);
+
+    expect(await account.say(words("second part"))).toEqual({ id: 921, text: "went quoting" });
+    expect(plain).toEqual([]);
+    expect(requests.length).toBe(1);
+    expect(requests[0]?.message).toBe("an answer");
+    expect(requests[0]?.replyTo).toMatchObject({ replyToMsgId: 30, quoteText: "second part", quoteOffset: 9 });
+    expect((requests[0]?.replyTo.quoteEntities as { offset: number; length: number }[]).map((entity) => [entity.offset, entity.length])).toEqual([[0, 6]]);
+  });
+
+  test("is an ordinary reply where it quotes nothing", async () => {
+    const { account, requests, plain } = quoter(() => null);
+
+    expect(await account.say(words(null))).toEqual({ id: 920, text: "went" });
+    expect(requests).toEqual([]);
+    expect(plain.length).toBe(1);
+  });
+
+  test("is refused as a quote where the message does not hold the passage, and where Telegram turns the quote down", async () => {
+    const { account, requests } = quoter(() => null);
+
+    await expect(account.say(words("not there"))).rejects.toBeInstanceOf(QuoteRefused);
+    expect(requests).toEqual([]);
+
+    const turned = quoter(() => "QUOTE_TEXT_INVALID");
+
+    await expect(turned.account.say(words("second part"))).rejects.toEqual(new QuoteRefused("QUOTE_TEXT_INVALID"));
+    expect(turned.requests.length).toBe(1);
   });
 });
 

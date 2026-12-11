@@ -15,6 +15,7 @@ mod owner;
 mod people;
 mod picture_sends;
 mod policy;
+mod quotes;
 mod reading;
 mod renumbered;
 mod repository;

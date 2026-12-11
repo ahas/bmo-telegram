@@ -427,16 +427,18 @@ impl ReaderClient {
   }
 
   /// One part of words said in a room in a person's voice, in its markup where it has one, without a
-  /// notification where `silent`, answering the message named: the message it went out as.
+  /// notification where `silent`, answering the message named and quoting the passage of it named: the message
+  /// it went out as.
   pub async fn owner_say(
     &self,
     chat_id: i64,
     part: &Part,
     silent: bool,
     reply_to: Option<i64>,
+    quote: Option<&str>,
   ) -> Result<AsOwner<OwnerSent>, NotCarried> {
     let body = json!({ "chatId": chat_id, "text": part.plain, "markup": part.markup, "silent": silent,
-      "replyToMessageId": reply_to });
+      "replyToMessageId": reply_to, "quote": quote });
     let sent = self.as_owner("/account/say", &body).await?;
 
     Ok(map_sent(sent, |answer| OwnerSent {

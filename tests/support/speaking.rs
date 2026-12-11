@@ -359,5 +359,18 @@ pub async fn send(
   reply_to: Option<i64>,
   send: ChatSend,
 ) -> Result<ChatSendResult, String> {
-  speaker.send(ROOM, reply_to, &send).await.map_err(|why| why.to_string())
+  speaker.send(ROOM, reply_to, None, &send).await.map_err(|why| why.to_string())
+}
+
+/// One text in the bot account's voice into the test's room, answering `reply_to` and quoting `passage` of it.
+pub async fn quote(
+  speaker: &Speaker,
+  reply_to: i64,
+  passage: &str,
+  send: ChatSend,
+) -> Result<ChatSendResult, String> {
+  speaker
+    .send(ROOM, Some(reply_to), Some(passage), &send)
+    .await
+    .map_err(|why| why.to_string())
 }

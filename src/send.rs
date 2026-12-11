@@ -10,7 +10,7 @@ use bmo_chat::{ChatFailure, ChatRefusal, ChatSend, ChatSendResult, ChatSent, Cha
 use serde_json::{Value, json};
 
 use crate::bot_api::{Answered, BotApi, kept_alive};
-use crate::compose::text_parts;
+use crate::compose::{quoting, text_parts};
 use crate::echoes::{Echoes, OwnerAct};
 use crate::lines::Lines;
 use crate::policy::POLICY;
@@ -66,7 +66,7 @@ pub fn turned_down(method: &str, answered: &Answered) -> Sent {
   let description = answered.description.as_deref().unwrap_or("no description");
 
   match answered.error_code {
-    Some(code) if (400..500).contains(&code) && code != 429 => Ok(refused(POLICY.refused(description))),
+    Some(_) if turned_down_for_asking(answered) => Ok(refused(POLICY.refused(description))),
     code => Err(format!("{method} failed: {description} ({})", code.unwrap_or_default()).into()),
   }
 }
@@ -104,6 +104,17 @@ fn noted(sends: &Echoes, result: &Value) {
 
     sends.noted(OwnerAct::Said, room, Some(id), words);
   }
+}
+
+// What a text's parts came to: sent, or the quote of the first refused before any went out.
+enum Said {
+  Went(ChatSendResult),
+  QuoteRefused,
+}
+
+// Whether Telegram turned a call down for what it asked, rather than for its flood limit or its own fault.
+fn turned_down_for_asking(answered: &Answered) -> bool {
+  answered.error_code.is_some_and(|code| (400..500).contains(&code) && code != 429)
 }
 
 // What Telegram says of a reply target it has no message for.
@@ -172,12 +183,19 @@ impl Speaker {
     self.seen.room(chat_id);
   }
 
-  /// One send in the bot account's voice, answering the message the send names.
-  pub async fn send(&self, chat_id: i64, reply_to: Option<i64>, send: &ChatSend) -> Sent {
+  /// One send in the bot account's voice, answering the message the send names, a text quoting the passage of
+  /// it the send names.
+  pub async fn send(
+    &self,
+    chat_id: i64,
+    reply_to: Option<i64>,
+    quote: Option<&str>,
+    send: &ChatSend,
+  ) -> Sent {
     match send {
       ChatSend::Text {
         text, silent, fold, ..
-      } => self.text(chat_id, text, reply_to, *silent, *fold).await,
+      } => self.text(chat_id, text, reply_to, quote, *silent, *fold).await,
       ChatSend::Photo { image_url, caption } => {
         self.photo(chat_id, image_url, caption.as_deref(), reply_to).await
       }
@@ -206,13 +224,23 @@ impl Speaker {
 
   // One message sent, pinned to the message it answers where it names one; where Telegram has no such message
   // it goes out pinned to nothing and reaches the room either way, the wrong number said in the log.
-  async fn send_pinned(&self, body: &Value, reply_to: Option<i64>) -> Result<Answered, ChatFailure> {
+  // A reply naming a passage carries it as the quote of the reply.
+  async fn send_pinned(
+    &self,
+    body: &Value,
+    reply_to: Option<i64>,
+    quote: Option<&str>,
+  ) -> Result<Answered, ChatFailure> {
     let Some(reply_to) = reply_to else {
       return self.call("sendMessage", body).await;
     };
     let mut pinned = body.clone();
 
     pinned["reply_parameters"] = json!({ "message_id": reply_to });
+
+    if let Some(quote) = quote {
+      pinned["reply_parameters"]["quote"] = json!(quote);
+    }
 
     let answered = self.call("sendMessage", &pinned).await?;
 
@@ -232,19 +260,53 @@ impl Speaker {
   /// A text sent to its room in the parts it divides into, the first pinned to the message it answers, each in
   /// its markup and as its plain text where Telegram refuses the markup, without a notification where it is
   /// silent; the number of the first part, which is the one a caller edits or pins. A part that fails ends the
-  /// send there: a later part standing without the one before it reads as another answer.
+  /// send there: a later part standing without the one before it reads as another answer. The first part quotes the passage of the message it answers where it names
+  /// one. Where Telegram turns the quote down, which it does for a passage that is not the message's words as
+  /// they stand, nothing has gone out and the text goes again as a whole reply with the passage written into it
+  /// as a markdown quote, so the passage stays.
   pub async fn text(
     &self,
     chat_id: i64,
     markdown: &str,
     reply_to: Option<i64>,
+    quote: Option<&str>,
     silent: bool,
     fold: bool,
   ) -> Sent {
+    let passage = quote.filter(|passage| !passage.is_empty() && reply_to.is_some());
+
+    match self.parts_sent(chat_id, markdown, reply_to, passage, silent, fold).await? {
+      Said::Went(result) => Ok(result),
+      Said::QuoteRefused => {
+        let passage = passage.unwrap_or_default();
+
+        match self
+          .parts_sent(chat_id, &quoting(passage, markdown), reply_to, None, silent, fold)
+          .await?
+        {
+          Said::Went(result) => Ok(result),
+          Said::QuoteRefused => unreachable!("a send without a quote cannot have its quote refused"),
+        }
+      }
+    }
+  }
+
+  // The parts sent, the first with the quote where there is one; a first part Telegram turns down while it
+  // carries a quote is the quote refused, with nothing gone out.
+  async fn parts_sent(
+    &self,
+    chat_id: i64,
+    markdown: &str,
+    reply_to: Option<i64>,
+    quote: Option<&str>,
+    silent: bool,
+    fold: bool,
+  ) -> Result<Said, ChatFailure> {
     let mut first: Option<i64> = None;
 
     for part in text_parts(markdown, fold) {
       let pinned = if first.is_none() { reply_to } else { None };
+      let quoted = quote.filter(|_| first.is_none());
       let mut plain = json!({ "chat_id": chat_id, "text": part.plain });
 
       if silent {
@@ -252,30 +314,34 @@ impl Speaker {
       }
 
       let answered = match &part.markup {
-        None => self.send_pinned(&plain, pinned).await?,
+        None => self.send_pinned(&plain, pinned, quoted).await?,
         Some(markup) => {
           let mut marked = plain.clone();
 
           marked["text"] = json!(markup);
           marked["parse_mode"] = json!("HTML");
 
-          let answered = self.send_pinned(&marked, pinned).await?;
+          let answered = self.send_pinned(&marked, pinned, quoted).await?;
 
           if message_id(&answered).is_some() {
             answered
           } else {
-            self.send_pinned(&plain, pinned).await?
+            self.send_pinned(&plain, pinned, quoted).await?
           }
         }
       };
       let Some(went) = message_id(&answered) else {
-        return turned_down("sendMessage", &answered);
+        if quoted.is_some() && turned_down_for_asking(&answered) {
+          return Ok(Said::QuoteRefused);
+        }
+
+        return turned_down("sendMessage", &answered).map(Said::Went);
       };
 
       first.get_or_insert(went);
       self.spoke_in(chat_id);
     }
 
-    Ok(sent(first))
+    Ok(Said::Went(sent(first)))
   }
 }

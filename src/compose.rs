@@ -115,6 +115,18 @@ pub fn mentioning(markdown: &str, mentions: &[ChatMention]) -> String {
   written
 }
 
+/// A text's markdown behind the passage it answers, the passage written as a markdown quote: the form a reply
+/// takes where Telegram will not take the passage as a quote of the message, so that the passage is not lost.
+pub fn quoting(passage: &str, markdown: &str) -> String {
+  let quoted: Vec<String> = passage
+    .replace("\r\n", "\n")
+    .lines()
+    .map(|line| if line.is_empty() { ">".to_owned() } else { format!("> {line}") })
+    .collect();
+
+  format!("{}\n\n{markdown}", quoted.join("\n"))
+}
+
 /// A part behind the prefix: before the plain words as it stands, and before the markup escaped.
 pub fn behind(prefix: &str, part: Part) -> Part {
   Part {

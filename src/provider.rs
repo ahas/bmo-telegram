@@ -1176,7 +1176,9 @@ impl ChatProvider for TelegramProvider {
         return Ok(refused(POLICY.read_only()));
       };
 
-      return bot.send(dm.person, request.reply_to_message_id, &request.send).await;
+      return bot
+        .send(dm.person, request.reply_to_message_id, request.quoted_passage.as_deref(), &request.send)
+        .await;
     }
 
     // A send naming a supervisor goes through its own bot alone; any other speaker is refused, so another account's
@@ -1194,7 +1196,14 @@ impl ChatProvider for TelegramProvider {
 
       let _going = self.bot_sends.going(request.room_id);
 
-      return bot.send(request.room_id, request.reply_to_message_id, &request.send).await;
+      return bot
+        .send(
+          request.room_id,
+          request.reply_to_message_id,
+          request.quoted_passage.as_deref(),
+          &request.send,
+        )
+        .await;
     }
 
     // A person's typing goes only in their own voice: one in the bot's voice for an account is that account's, which
@@ -1210,7 +1219,15 @@ impl ChatProvider for TelegramProvider {
 
     match request.mode {
       None | Some(ChatVoice::BotAccount) => {
-        self.speaker.send(request.room_id, request.reply_to_message_id, &request.send).await
+        self
+          .speaker
+          .send(
+            request.room_id,
+            request.reply_to_message_id,
+            request.quoted_passage.as_deref(),
+            &request.send,
+          )
+          .await
       }
       Some(other) => Ok(refused(POLICY.mode_down(&wire_name(&other), None))),
     }

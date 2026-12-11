@@ -11,10 +11,10 @@ import { createHash } from "node:crypto";
 import { accountMessageId } from "./numbering";
 import { resolveEntity } from "./history";
 import { peerOf } from "./media";
-import { mtproto, mtprotoUploads } from "./mtproto";
+import { mtproto, mtprotoParse, mtprotoUploads } from "./mtproto";
 import { POLICY } from "./policy";
 
-import type { TelegramClient } from "telegram";
+import type { Api, TelegramClient } from "telegram";
 import type { Peers } from "./media";
 import type { OwnSends } from "./sends";
 
@@ -133,13 +133,14 @@ export interface OwnerFile {
 }
 
 // One part of words on its way into a room in the account's voice: the plain words, and the dialect's HTML
-// where they carry marks.
+// where they carry marks; `quote` is the passage of the message it answers that it quotes, where it quotes one.
 export interface OwnerWords {
   chatId: number;
   text: string;
   markup: string | null;
   silent: boolean;
   replyToMessageId: number | null;
+  quote: string | null;
 }
 
 // One album — or one file alone — on its way into a room in the account's voice, its caption plain and in the
@@ -209,6 +210,10 @@ export class MessageGone extends Error {
     super(`Telegram has no message here for the account to ${act}`);
   }
 }
+
+// A passage the account could not quote: the message it answers does not hold it, or Telegram turned the quote
+// down. The service then sends the words as a whole reply with the passage written into them.
+export class QuoteRefused extends Error {}
 
 // A line the service names by its stamp that the account holds not exactly once.
 export class LineUnmatched extends Error {
@@ -296,16 +301,16 @@ async function readerTarget(
   const entity = await resolveEntity(client, peerOf(chatId, peers));
 
   if (replyToMessageId === null) {
-    return { client, entity, replyTo: undefined };
+    return { client, entity, replyTo: undefined, line: undefined };
   }
 
-  const own = await heldLine(client, entity, chatId, replyToMessageId);
+  const line = await heldMessage(client, entity, chatId, replyToMessageId);
 
-  if (own === null) {
+  if (line === null) {
     throw new ReplyUnreachable();
   }
 
-  return { client, entity, replyTo: own };
+  return { client, entity, replyTo: line.id, line };
 }
 
 // The line the account holds under the number the provider names; null where it holds none.
@@ -325,23 +330,109 @@ async function heldLine(client: TelegramClient, entity: Awaited<ReturnType<typeo
   return (await heldMessage(client, entity, chatId, messageId))?.id ?? null;
 }
 
+// A message a send answered: its number and the words Telegram holds for it.
+interface SentMessage {
+  id: number;
+  message?: string;
+}
+
+// Where a passage stands in the message it quotes, in UTF-16 units as Telegram counts, and the marks of the
+// message that fall within it, moved to start at the passage.
+export interface QuotePlace {
+  offset: number;
+  entities: Api.TypeMessageEntity[];
+}
+
+/** Where `quote` first stands in the words of `line`, with the marks of the line that touch it cut to it; null
+ * where the line does not hold the passage. */
+export function quotePlace(line: { message?: string; entities?: Api.TypeMessageEntity[] }, quote: string): QuotePlace | null {
+  const offset = (line.message ?? "").indexOf(quote);
+
+  if (quote === "" || offset < 0) return null;
+
+  const end = offset + quote.length;
+  const entities: Api.TypeMessageEntity[] = [];
+
+  for (const entity of line.entities ?? []) {
+    const from = Math.max(entity.offset, offset);
+    const to = Math.min(entity.offset + entity.length, end);
+
+    if (to > from) {
+      entities.push(new (entity.constructor as new (args: object) => Api.TypeMessageEntity)({ ...entity, offset: from - offset, length: to - from }));
+    }
+  }
+
+  return { offset, entities };
+}
+
+// What turning the quote down comes to: Telegram's 400 as the quote's refusal, anything else as it came.
+function quoteRefusal(error: unknown): unknown {
+  const refused = turnedDown(error);
+
+  return refused instanceof TurnedDown ? new QuoteRefused(refused.message) : error;
+}
+
+// One message sent as the account's reply quoting a passage: the client's own send names the message it answers
+// by its number alone, so the request is made with the quote in it.
+async function quoting(
+  account: TelegramClient,
+  entity: Awaited<ReturnType<typeof resolveEntity>>,
+  asked: { message: string; markup: string | null; silent: boolean; replyTo: number; quote: string; place: QuotePlace },
+): Promise<SentMessage> {
+  const { Api } = mtproto();
+  const peer = await account.getInputEntity(entity);
+  const [message, entities] = await mtprotoParse()._parseMessageText(account, asked.message, parseModeOf(asked.markup));
+  const request = new Api.messages.SendMessage({
+    peer,
+    message,
+    entities,
+    silent: asked.silent,
+    replyTo: new Api.InputReplyToMessage({
+      replyToMsgId: asked.replyTo,
+      quoteText: asked.quote,
+      quoteOffset: asked.place.offset,
+      quoteEntities: asked.place.entities.length === 0 ? undefined : asked.place.entities,
+    }),
+  });
+  const result = await account.invoke(request);
+
+  if (result instanceof Api.UpdateShortSentMessage) return { id: result.id, message };
+
+  const sent = account._getResponseMessage(request, result, peer) as SentMessage | undefined;
+
+  if (sent === undefined) throw new Error("Telegram did not name the message the quoting reply went out as");
+
+  return sent;
+}
+
 /** The account as this process's own connection to it, asked for at each send; every message a send
  * goes out as is noted in `sends`, so the live reading does not hand it over again. */
 export function heldOwnerAccount(client: () => TelegramClient | null, peers: Peers, sends: OwnSends): OwnerAccount {
   const account: OwnerAccount = {
     // The markup where there is one, and the plain words where the account refuses it.
+    // A quote goes as the account's own reply to the message with the passage, its place and its marks in it.
     say: async (words) => {
       const target = await readerTarget(client(), peers, words.chatId, words.replyToMessageId);
-      const send = (message: string, markup: string | null) =>
-        target.client.sendMessage(target.entity, { message, replyTo: target.replyTo, parseMode: parseModeOf(markup), silent: words.silent });
+      const place = words.quote === null || target.line === undefined ? null : quotePlace(target.line, words.quote);
+
+      if (words.quote !== null && place === null) throw new QuoteRefused("the message does not hold the passage the reply quotes");
+
+      const send = (message: string, markup: string | null): Promise<SentMessage> =>
+        place === null || target.replyTo === undefined
+          ? target.client.sendMessage(target.entity, { message, replyTo: target.replyTo, parseMode: parseModeOf(markup), silent: words.silent })
+          : quoting(target.client, target.entity, { message, markup, silent: words.silent, replyTo: target.replyTo, quote: words.quote!, place });
       let sent;
 
       try {
-        sent = await send(words.markup ?? words.text, words.markup);
-      } catch (error) {
-        if (words.markup === null) throw error;
+        try {
+          sent = await send(words.markup ?? words.text, words.markup);
+        } catch (error) {
+          if (words.markup === null) throw error;
 
-        sent = await send(words.text, null);
+          sent = await send(words.text, null);
+        }
+      } catch (error) {
+        throw place === null ? error : quoteRefusal(error);
       }
 
       return { id: sent.id, text: sent.message ?? "" };
@@ -504,9 +595,10 @@ export function heldOwnerAccount(client: () => TelegramClient | null, peers: Pee
 }
 
 /** The name a refusal of the account crosses the seam under, or null where it is none. */
-export function ownerRefusalName(error: unknown): "unavailable" | "unreachable" | "gone" | "not-own" | "turned-down" | null {
+export function ownerRefusalName(error: unknown): "unavailable" | "unreachable" | "quote-refused" | "gone" | "not-own" | "turned-down" | null {
   if (error instanceof ReaderUnavailable) return "unavailable";
   if (error instanceof ReplyUnreachable) return "unreachable";
+  if (error instanceof QuoteRefused) return "quote-refused";
   if (error instanceof MessageGone || error instanceof LineUnmatched) return "gone";
   if (error instanceof NotOwnLine) return "not-own";
   if (error instanceof TurnedDown) return "turned-down";

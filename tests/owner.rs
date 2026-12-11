@@ -68,6 +68,12 @@ fn fake_reader(connected: bool, asked: Asked) -> Router {
         let mut asked = asked.lock().unwrap();
 
         asked.push(("say".to_owned(), body.clone()));
+
+        // A passage the account cannot quote is refused as a quote.
+        if body["quote"] == "not in the message" {
+          return Json(json!({ "refused": "quote-refused", "error": "the message does not hold the passage" }));
+        }
+
         Json(json!({ "messageId": 899 + asked.len() as i64, "text": body["text"] }))
       }),
     )
@@ -413,6 +419,70 @@ async fn the_people_the_owner_s_words_name_go_through_the_reader_as_links_to_the
     "hi <a href=\"tg://user?id=42\">Ada</a> and \u{1F600} <a href=\"tg://user?id=43\">Bo</a>"
   );
   assert_eq!(asked[0].1["text"], "hi Ada and \u{1F600} Bo");
+}
+
+fn quoting(passage: &str, words: &str) -> ChatSendRequest {
+  ChatSendRequest {
+    quoted_passage: Some(passage.to_owned()),
+    ..as_owner(SUPERGROUP, words)
+  }
+}
+
+#[tokio::test]
+async fn a_passage_the_owner_quotes_goes_through_the_reader_with_the_first_part_alone() {
+  let up = standing(Some(true)).await;
+  let words = format!("{}\n\n{}", "a".repeat(3_000), "b".repeat(3_000));
+
+  assert!(matches!(
+    up.provider.send(quoting("a passage", &words)).await.unwrap(),
+    ChatSendResult::Sent(_)
+  ));
+
+  let asked = up.asked.lock().unwrap().clone();
+
+  assert!(asked.len() > 1, "the words go in more than one part");
+  assert_eq!(asked[0].1["quote"], "a passage");
+  assert_eq!(asked[0].1["replyToMessageId"], 5);
+
+  for (_, body) in &asked[1..] {
+    assert_eq!(body["quote"], Value::Null);
+  }
+
+  let plain = up.provider.send(as_owner(SUPERGROUP, "hello")).await.unwrap();
+  let asked = up.asked.lock().unwrap().clone();
+
+  assert!(matches!(plain, ChatSendResult::Sent(_)));
+  assert_eq!(asked.last().unwrap().1["quote"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_passage_the_account_cannot_quote_goes_again_as_a_whole_reply_with_the_passage_written_into_it() {
+  let up = standing(Some(true)).await;
+  let mut request = quoting("not in the message", "an answer");
+
+  request.send = ChatSend::Text {
+    text: "ask Ada".to_owned(),
+    silent: false,
+    fold: false,
+    mentions: vec![ChatMention {
+      offset: 4,
+      length: 3,
+      person: 42,
+    }],
+  };
+
+  assert!(matches!(up.provider.send(request).await.unwrap(), ChatSendResult::Sent(_)));
+
+  let asked = up.asked.lock().unwrap().clone();
+
+  assert_eq!(asked.len(), 2);
+  assert_eq!(asked[0].1["quote"], "not in the message");
+  assert_eq!(asked[1].1["quote"], Value::Null);
+  assert_eq!(asked[1].1["replyToMessageId"], 5);
+  assert_eq!(
+    asked[1].1["markup"],
+    "<blockquote>not in the message</blockquote>\n\nask <a href=\"tg://user?id=42\">Ada</a>"
+  );
 }
 
 #[test]

@@ -174,11 +174,13 @@ async fn the_reader_is_asked_for_its_health_its_fetches_its_pictures_and_the_own
   };
 
   assert_eq!(
-    reader.owner_say(5, &part("words", Some("<b>words</b>")), true, Some(3)).await,
+    reader
+      .owner_say(5, &part("words", Some("<b>words</b>")), true, Some(3), Some("a passage"))
+      .await,
     Ok(AsOwner::Sent(sent(Some(900), "words as held")))
   );
   assert_eq!(
-    reader.owner_say(5, &part("unreachable", None), false, Some(3)).await,
+    reader.owner_say(5, &part("unreachable", None), false, Some(3), None).await,
     Ok(AsOwner::Refused {
       name: "unreachable".to_owned(),
       error: "no message to reply to".to_owned()
@@ -193,7 +195,8 @@ async fn the_reader_is_asked_for_its_health_its_fetches_its_pictures_and_the_own
 
   assert_eq!(
     asked[0],
-    json!({ "chatId": 5, "text": "words", "markup": "<b>words</b>", "silent": true, "replyToMessageId": 3 })
+    json!({ "chatId": 5, "text": "words", "markup": "<b>words</b>", "silent": true, "replyToMessageId": 3,
+      "quote": "a passage" })
   );
   assert_eq!(asked[2]["caption"], "a caption");
   assert_eq!(asked[2]["captionMarkup"], Value::Null);
@@ -215,7 +218,7 @@ async fn a_reader_that_does_not_answer_has_no_account_to_ask_and_carries_no_send
     markup: None,
   };
 
-  assert!(reader.owner_say(5, &words, false, None).await.is_err());
+  assert!(reader.owner_say(5, &words, false, None, None).await.is_err());
 }
 
 /// A reader whose account is not connected answers its dialogs 503 `not-ready`, and the reason is what the

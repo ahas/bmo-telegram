@@ -49,7 +49,7 @@ on the node it names, and every account the receiving side lists is read on its 
 
 ### Capabilities
 
-All twelve send verbs, and `replyTo`, `fetchMedia`, `avatars`, `history`, `roomList`, `contactList`,
+All twelve send verbs, and `replyTo`, `quote`, `fetchMedia`, `avatars`, `history`, `roomList`, `contactList`,
 `memberList`, `startChat`, `startGroup`, `peopleTyping`, `presence` and `readCounts`. `memberList` and `roomList`
 are declared always, since the bot account tells a room's members and lists its own rooms on its own (「The members
 of a room」, 「The rooms」). `contactList`, `startChat` and `startGroup` are a person's account's, and are declared
@@ -368,7 +368,7 @@ never offered again.
 
 | Verb | What goes out |
 |---|---|
-| `text` | the markdown in the dialect's markup, in as many messages as it takes, the first answering `replyTo`; folded where the send asks for a fold and the text is long enough for one (「The fold」); without a notification where `silent`; plain text where Telegram refuses the markup. A part that does not go ends the send there |
+| `text` | the markdown in the dialect's markup, in as many messages as it takes, the first answering `replyTo` and quoting the send's `quotedPassage` (「Quotes」); folded where the send asks for a fold and the text is long enough for one (「The fold」); without a notification where `silent`; plain text where Telegram refuses the markup. A part that does not go ends the send there |
 | `photo` | a picture by web address, or by a file path under the picture root, tried by address first and uploaded where Telegram would not fetch it, redrawn for upload where Telegram would not take it as it is; the caption in the dialect's markup, and plain where Telegram refuses the markup. A picture that does not go is refused as `no-picture-sent` with why, and nothing is sent in its place |
 | `album` | pictures by address or handed over as files, up to ten to an album, a longer list split evenly so that no album holds one; the caption and `replyTo` with the first album; one picture left goes as a `photo`. Each picture that did not go is a `missed` picture with why, and nothing is sent in its place; where none of them went at all, the send is refused as `no-picture-sent` |
 | `document` | a file with its name |
@@ -406,6 +406,22 @@ never offered again.
 - **What went is not kept here.** Keeping a copy of a send is the sender's, under the number the result gives.
   The provider notes only, for a few minutes, the messages, edits and pins a send in a person's account made, to
   know their echo (「The account's voice」).
+
+### Quotes
+
+A text that answers a message may quote a passage of it, the send's `quotedPassage`, which `quote` declares.
+Telegram takes one quote to a message, so a send names one passage, and a second passage stands in the words as
+a markdown quote, which the dialect sends as a block quote.
+
+- **The bot account** sends the first part with `reply_parameters.quote`. Telegram takes the quote only as an
+  exact part of the message's words, marks included, and the bot cannot read the message it answers, so a passage
+  it turns down is not an error: nothing has gone out, and the whole text goes again as a whole reply with the
+  passage written before it as a markdown quote. A refusal for another reason, and a flood limit, are the send's.
+- **A person's account** reads the message it answers, finds the passage in its words and sends the first part
+  with the quote's text, its place and the marks of the message that fall in it. A passage the message does not
+  hold, or one Telegram turns down, is refused as `quote-refused` by the resident, and the send then goes again
+  as the bot's does.
+- A file, a picture or an album answering a message ignores the passage.
 
 ### Refusals
 
@@ -452,6 +468,8 @@ the bot's. A send that names no voice, or `bot-account`, goes as the bot's.
     does not go ends the send there. Each person the text's `mentions` name is written as a link to their own
     address, `tg://user?id=` and their number, before the text is divided, so Telegram shows the name as a
     mention; in plain text only the name stands. The bot's send carries no mention and keeps the words.
+  - **A quote** is the first part's `quotedPassage` of the message it answers, sent as a reply with the quote's
+    text, its place in the message and its marks (「Quotes」).
   - **`photo`**, **`document`** and **`audio`**: the one file, a document kept whole as a file whatever its
     name, a sound under the type its first bytes read as, the photo's caption in the dialect's markup.
   - **`album`**: files go as the albums Telegram takes: pictures and videos together, documents together,

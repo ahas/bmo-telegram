@@ -3,7 +3,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { providerMessageId } from "../src/numbering";
 import { BOT_ID, OWNER_ID, noHistory, servedRoutes } from "./support";
 
-import { LineUnmatched, MessageGone, NotOwnLine, TurnedDown } from "../src/owner";
+import { LineUnmatched, MessageGone, NotOwnLine, QuoteRefused, TurnedDown } from "../src/owner";
 
 import type { OwnerAccount } from "../src/owner";
 
@@ -16,6 +16,8 @@ const ownerAsked: unknown[] = [];
 const owner: OwnerAccount = {
   say: async (words) => {
     ownerAsked.push(words);
+
+    if (words.quote === "not in the message") throw new QuoteRefused("the message does not hold the passage the reply quotes");
 
     return { id: 900, text: words.text };
   },
@@ -130,12 +132,33 @@ describe("the account's routes", () => {
       }),
     ).toEqual([200, { ids: [901, null], texts: ["seen", ""] }]);
     expect(ownerAsked).toEqual([
-      { chatId: 5, text: "words", markup: null, silent: false, replyToMessageId: null },
-      { chatId: 5, text: "bold", markup: "<b>bold</b>", silent: true, replyToMessageId: 3 },
-      { chatId: -1_000_000_000_003, text: "words", markup: null, silent: false, replyToMessageId: null },
-      { chatId: -5_000_123, text: "words", markup: null, silent: false, replyToMessageId: null },
+      { chatId: 5, text: "words", markup: null, silent: false, replyToMessageId: null, quote: null },
+      { chatId: 5, text: "bold", markup: "<b>bold</b>", silent: true, replyToMessageId: 3, quote: null },
+      { chatId: -1_000_000_000_003, text: "words", markup: null, silent: false, replyToMessageId: null, quote: null },
+      { chatId: -5_000_123, text: "words", markup: null, silent: false, replyToMessageId: null, quote: null },
       { chatId: 5, files: ["a.jpg", "b.jpg"], caption: "seen", captionMarkup: "<i>seen</i>", replyToMessageId: null },
     ]);
+  });
+
+  test("carries the passage a reply quotes, and refuses one that answers no message or is empty", async () => {
+    const before = ownerAsked.length;
+
+    expect((await call("/account/say", { chatId: 5, text: "words", replyToMessageId: null, quote: "a part" }))[0]).toBe(400);
+    expect((await call("/account/say", { chatId: 5, text: "words", replyToMessageId: 3, quote: "" }))[0]).toBe(400);
+    expect((await call("/account/say", { chatId: 5, text: "words", replyToMessageId: 3, quote: 4 }))[0]).toBe(400);
+    expect(await call("/account/say", { chatId: 5, text: "words", replyToMessageId: 3, quote: "a part" })).toEqual([
+      200,
+      { messageId: 900, text: "words" },
+    ]);
+    expect(ownerAsked.slice(before)).toEqual([
+      { chatId: 5, text: "words", markup: null, silent: false, replyToMessageId: 3, quote: "a part" },
+    ]);
+  });
+
+  test("names a quote the account could not make refused, for the service to send the words another way", async () => {
+    const answer = await call("/account/say", { chatId: 5, text: "words", replyToMessageId: 3, quote: "not in the message" });
+
+    expect(answer).toEqual([200, { refused: "quote-refused", error: "the message does not hold the passage the reply quotes" }]);
   });
 
   test("carries the typing mark and a delete, and names a delete of a line the account does not hold gone", async () => {

@@ -77,6 +77,14 @@ function markupOf(value: unknown): string | null | undefined {
   return isText(value) ? value : undefined;
 }
 
+// The passage a send in the account's voice quotes: null where none is given, undefined where what was given is
+// not text or is empty.
+function quoteOf(value: unknown): string | null | undefined {
+  if (value === null || value === undefined) return null;
+
+  return isText(value) && value !== "" ? value : undefined;
+}
+
 // A start as it crosses: a one-to-one with a contact, or a group of contacts under a title; null where it is
 // neither.
 function startOf(body: Body): StartAsked | null {
@@ -149,12 +157,13 @@ function routes(deps: RoutesDeps): Record<string, (body: Body) => Promise<Respon
     "/account/say": async (body) => {
       const replyToMessageId = replyOf(body.replyToMessageId);
       const markup = markupOf(body.markup);
+      const quote = quoteOf(body.quote);
 
-      if (!isNumber(body.chatId) || !isText(body.text) || replyToMessageId === undefined || markup === undefined) {
-        return failure("bad-request", "chatId (number), text (string), a markup or null and a replyToMessageId or null are required", 400);
+      if (!isNumber(body.chatId) || !isText(body.text) || replyToMessageId === undefined || markup === undefined || quote === undefined || (quote !== null && replyToMessageId === null)) {
+        return failure("bad-request", "chatId (number), text (string), a markup or null, a replyToMessageId or null and a quote (text, with a replyToMessageId) or null are required", 400);
       }
 
-      const words = { chatId: body.chatId, text: body.text, markup, silent: body.silent === true, replyToMessageId };
+      const words = { chatId: body.chatId, text: body.text, markup, silent: body.silent === true, replyToMessageId, quote };
 
       return await asOwner(async () => {
         const sent = await deps.owner.say(words);
