@@ -69,6 +69,8 @@ many read a message are heard by the people's accounts alone (「Typing and pres
   a bot speak to a person only after the person has spoken to it, and it knows a person the bot merely shares a
   group with as well as one who wrote to it, so that knowing is no sign of a chat. A person's account's one-to-one
   with anyone else is that account's, in its band room (`docs/people.md`, 「Numbers」).
+- **A room's name, where Telegram gives it no title,** is `chat` and its number, in the candidates a name search
+  lists.
 - **For a group or a channel** Telegram is asked once and its answer stands for ten minutes; a message the bot
   account reads in a room lets go of the answer kept for it, so a room the bot has just joined is asked again.
   Where Telegram cannot be asked, a room the provider has seen stands as the bot's.
@@ -135,7 +137,10 @@ Telegram does.
   Telegram leaves out of the account's list is still found once they have spoken. A one-to-one of the bot's is its
   person and the bot.
 - **The account's list comes first, in Telegram's order, then whoever the bot told that it did not.** A person
-  is named by their first and last name, else their handle, else their number; no status line is given.
+  is named by their first and last name; where they have none, by `@` and their handle; where they have no handle,
+  by their number, and by nothing where Telegram gives the bot no number either. No status line is given.
+- **A sender the bot account reads is named** by their first and last name, and where they have none, by their
+  handle, and where they have none, by their number.
 - **A room neither the bot nor a connected account is in, or whose members none could read,** is answered
   `not-found` with the reason of each that tried, so the receiving side says the provider holds none of them.
 
@@ -236,7 +241,8 @@ Telegram does.
   emoji's number. A person's account names a file by Telegram's own number for it, `photo-` or `document-`
   and the photo's or the document's number. A picture or a file the bot account handed over is fetched again
   under the id it crossed with, which the provider keeps in its data folder; one it never handed over is
-  fetched through an account that read the room, under that account's id.
+  fetched through an account that read the room, under that account's id. A message that holds no picture, where
+  its second is named, is fetched through that account as a file.
 - **A send of several messages,** an album, is named by the first of its messages the provider read, in its
   own room, and every message of it carries that number as `album`.
 - **An edit** is handed over as `edited` with the words, their formatting and the files it carries that were
@@ -484,6 +490,8 @@ the bot's. A send that names no voice, or `bot-account`, goes as the bot's.
   account's numbers alone, and a supergroup's or a channel's are everyone's.
 - **Which line a number names.** The number a reply, a `delete`, a `reaction`, a `pin` or an `edit` names is the
   one the receiving side holds the line under:
+  - The account's number for a line, where the line is not the account's own in the ledger, is the line the account
+    holds under the line's stamp.
   - In a supergroup, a channel or a one-to-one's band room the number stands as it is, and so does a number below
     zero of any room, which is the provider's numbering and turns back by its own arithmetic.
   - A positive number of a basic group the bot account reads is its own for the line the receiving side names,

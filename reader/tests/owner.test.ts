@@ -52,6 +52,11 @@ describe("the name a file travels under", () => {
     expect(attachmentName("photo", "", "image/jpeg")).toBe("attachment.jpg");
   });
 
+  test("a photo whose type has no photo ending is refused, naming the type", () => {
+    expect(() => attachmentName("photo", "clipboard", "image/webp")).toThrow('a photo of type "image/webp" has no photo ending');
+    expect(() => attachmentName("photo", "", "")).toThrow('a photo of type ""');
+  });
+
   test("a photo that already says what it is keeps its own name", () => {
     expect(attachmentName("photo", "IMG_0421.jpg", "image/jpeg")).toBe("IMG_0421.jpg");
     expect(attachmentName("photo", "shot.PNG", "image/png")).toBe("shot.PNG");

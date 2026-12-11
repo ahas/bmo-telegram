@@ -75,6 +75,8 @@ hands the line on under the account's `accountId` (`docs/boundary-api.md`, 「Th
 - **Any other file** — a document, a sound, a video, a sticker — goes at once as a live message saying
   `gathering`, its bytes following as a `gathered` patch, kept with the file's kind or not kept with the
   policy's reason.
+- **A sender is named** by their first name, and where they have none, by their handle, and where they have none,
+  by their number.
 - **A wordless message** is handed over under the placeholder of its kind, from `policy/telegram.toml`, the
   same words the bot account's reading uses; the words a message carried go as `spokenText`.
 - **Telegram's own words, the custom emoji among their marks and the sticker a message is** go as the context's
@@ -188,8 +190,8 @@ missed, so the resident keeps the account's update sequences itself and asks Tel
 ## Contacts and starting a conversation
 
 - **The contacts are the account's contact list,** read by MTProto's `contacts.getContacts` and listed on
-  `GET /reader/contacts`: each contact's number, the name the account shows for it (first and last name, else
-  the handle, else the number), whether it is a bot, and the number of the one-to-one the account has with it
+  `GET /reader/contacts`: each contact's number, the name the account shows for it (first and last name,
+  where absent the handle with `@`, and where absent the number), whether it is a bot, and the number of the one-to-one the account has with it
   where its dialog list holds one, the chat with the provider's bot under the account's own number as in the
   rooms. The account itself and a deleted account are not listed. The list is read again at most every thirty
   seconds, as the rooms are.
@@ -217,6 +219,9 @@ missed, so the resident keeps the account's update sequences itself and asks Tel
   message the receiving side holds. A basic group's lines cross under the provider's numbering (「Numbers」), older
   first, and only what was said before the receiving side's first message is handed over, so a message read back
   never takes a number a live message has.
+- **A line's sender is named** as a live line's is (「What it hands over」), and one that is a chat or a channel by its
+  title. The name of a sender whose number the line does not carry, where absent, is `unknown`, and the name of one
+  whose name cannot be read is their number.
 - **Progress is kept per room** in the resident's own store, `reader.db` in its folder: the lowest number reached
   and whether the top of the room's history was reached, and whether the account's one-to-ones were gathered for
   their first walk. A walk resumes where it left off, and pauses between pages of a hundred.
@@ -319,7 +324,7 @@ counts them.
 
 - **A route on the live account:** `GET /reader/members?chat=<id>` answers everyone the account lists in one
   chat, from the connection the resident already holds, each with their number and the name the account shows for
-  them: first and last name, else the handle, else the number.
+  them: first and last name, where absent the handle with `@`, and where absent the number.
 - **What Telegram shows the account is what is answered:** every member of a group; every member of a supergroup
   or a channel, page after page, where the account may see them, and its administrators alone where it hides
   its members from the account. A one-to-one is its person, and the account's one-to-one with the provider's bot
