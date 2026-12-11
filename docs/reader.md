@@ -79,6 +79,10 @@ hands the line on under the account's `accountId` (`docs/boundary-api.md`, 「Th
   by their number.
 - **A wordless message** is handed over under the placeholder of its kind, from `policy/telegram.toml`, the
   same words the bot account's reading uses; the words a message carried go as `spokenText`.
+- **A passage a reply quotes** goes as the context's `quotedPassage` in a live message and in a line of the
+  history walk, beside the answered message's number, where the reply header carries the `quote` flag, which
+  Telegram sets only for a passage the sender chose, with its `quoteText`, and names no other chat's peer. A
+  quote Telegram added by itself, and a reply to a message of another chat, stay a reply to the whole message.
 - **Telegram's own words, the custom emoji among their marks and the sticker a message is** go as the context's
   `metadata`, the sticker in the bot account's reading's shape as far as the account can tell it: its emoji, its
   set's name where Telegram names it, and whether it is animated or a video; `null` where the message is none.

@@ -148,6 +148,15 @@ pub struct Replied {
   pub from: Option<User>,
 }
 
+/// The part of the answered message a reply quotes; `is_manual` is set where the sender chose the part, and
+/// left off where the platform picked it.
+#[derive(Clone, Debug, Deserialize)]
+pub struct TextQuote {
+  pub text: String,
+  #[serde(default)]
+  pub is_manual: bool,
+}
+
 /// One message as the Bot API delivers it, with what the provider reads of it.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Message {
@@ -161,6 +170,7 @@ pub struct Message {
   pub text: Option<String>,
   pub caption: Option<String>,
   pub reply_to_message: Option<Box<Replied>>,
+  pub quote: Option<TextQuote>,
   pub forward_origin: Option<Origin>,
   pub photo: Option<Vec<PhotoSize>>,
   pub document: Option<Document>,

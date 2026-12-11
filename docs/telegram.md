@@ -197,6 +197,11 @@ Telegram does.
   name of the kind with its particulars (a photo, a location, a poll, a sticker with its emoji and set, a
   forwarded message's origin, a member joining or leaving, a pin, a call), with the words typed under it as
   the context's `spokenText`. The placeholders are this repository's policy (`policy/telegram.toml`).
+- **A passage a reply quotes** is handed over as the context's `quotedPassage`, beside the number of the message
+  it answers, where the sender chose the passage (the Bot API's `quote` with `is_manual`) and the reply answers a
+  message of the room it stands in (`reply_to_message` is there). A quote Telegram added by itself, and a reply
+  to a message of another room (`external_reply`), stay a reply to the whole message. A new message and an edit
+  pass the same reading.
 - **People joining and a person leaving are handed over as lines** (bmo-chat's `docs/contract.md`, 「Lines」),
   the placeholder staying the message's text for a reader that does not render a line. Telegram's members joining
   cross as `people-joined`, each member with their number and the name they go by; a member leaving crosses as

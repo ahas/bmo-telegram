@@ -88,8 +88,20 @@ fn context(message: &Message) -> InboundChatContext {
       .as_ref()
       .and_then(|replied| replied.from.as_ref())
       .map(|from| from.id),
+    quoted_passage: quoted_passage(message),
     ..InboundChatContext::default()
   }
+}
+
+/// The passage a reply quotes, where the sender chose it and the reply answers a message of this room: a quote
+/// the platform added by itself, or one of a message in another room, is no quote of a passage.
+pub fn quoted_passage(message: &Message) -> Option<String> {
+  message
+    .reply_to_message
+    .as_ref()
+    .and(message.quote.as_ref())
+    .filter(|quote| quote.is_manual && !quote.text.is_empty())
+    .map(|quote| quote.text.clone())
 }
 
 fn person(user: &User) -> LinePerson {

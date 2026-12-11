@@ -12,6 +12,7 @@ import { CatchUp, telegramSource } from "./catchup";
 import { fileIdOf, messageFileKind, messageHasPhoto, pictureOf, readerFileOf, seconds } from "./media";
 import { deletionsOf, reactionsOf, SeenMessages } from "./aftermath";
 import { providerMessageId } from "./numbering";
+import { quotedPassageOf } from "./quote";
 import { mtproto, mtprotoEvents, mtprotoSessions } from "./mtproto";
 import { fill, POLICY } from "./policy";
 import { RoomTells, startHearing, systemClock } from "./presence";
@@ -227,8 +228,10 @@ export async function ingest(deps: ReaderDeps, client: Client, event: NewMessage
 
   const replyHeader = message.replyTo;
   const messageId = providerMessageId(chatId, message.id);
+  const quotedPassage = quotedPassageOf(replyHeader);
   const context: HandedContext = {
     ...(roomTitle === undefined ? {} : { roomTitle }),
+    ...(quotedPassage === null ? {} : { quotedPassage }),
     ...(text === "" ? {} : { spokenText: text }),
     metadata: metadataOf(message, text),
   };

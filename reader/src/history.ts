@@ -7,6 +7,7 @@ import { basicGroup, providerMessageId } from "./numbering";
 import { peerOf } from "./media";
 import { mtproto } from "./mtproto";
 import { fill, POLICY } from "./policy";
+import { quotedPassageOf } from "./quote";
 import { handedMessage, roomFacts } from "./service";
 
 import type { Api, TelegramClient } from "telegram";
@@ -168,6 +169,7 @@ async function handLine(
 
   const replyHeader = message.replyTo;
   const replyTo = replyHeader instanceof mtproto().Api.MessageReplyHeader ? (replyHeader.replyToMsgId ?? null) : null;
+  const quotedPassage = quotedPassageOf(replyHeader);
   const answer = await service.inbound({
     kind: "message",
     roomId: chatId,
@@ -181,6 +183,7 @@ async function handLine(
       sentAt: message.date,
       text: historyMessageText(hasPhoto, text),
       replyToMessageId: replyTo === null ? null : number(replyTo),
+      context: quotedPassage === null ? {} : { quotedPassage },
       room: roomFacts(chatId, peers.botId),
     }),
   });

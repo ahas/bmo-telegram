@@ -29,6 +29,7 @@ export interface HandedContext {
   roomTitle?: string;
   senderUsername?: string;
   replyToSenderId?: number;
+  quotedPassage?: string;
   spokenText?: string;
   metadata?: unknown;
   carriesFile?: boolean;

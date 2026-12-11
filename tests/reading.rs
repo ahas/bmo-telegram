@@ -68,6 +68,77 @@ fn words_are_handed_over_with_who_said_them_what_they_answer_and_where_they_were
   assert!(!handed.context.carries_file);
 }
 
+// A reply to a message of this room, carrying the quote object the Bot API puts in `quote`.
+fn quoting(quote: &str, reply: &str) -> Message {
+  message(&format!(
+    r#"{{ "message_id": 40, "date": 1760000000, "chat": {{ "id": -1001, "type": "supergroup" }},
+      "from": {{ "id": 55, "is_bot": false, "first_name": "Test" }},
+      {reply} {quote} "text": "agreed" }}"#
+  ))
+}
+
+const SAME_ROOM_REPLY: &str =
+  r#""reply_to_message": { "message_id": 30, "date": 1, "chat": { "id": -1001, "type": "supergroup" } },"#;
+
+fn quoted(message: &Message) -> Option<String> {
+  let Reading::Said(handed) = read(message, ME, true) else {
+    panic!("words are said");
+  };
+
+  assert_eq!(
+    handed.reply_to_message_id,
+    message.reply_to_message.as_ref().map(|replied| replied.message_id)
+  );
+  handed.context.quoted_passage
+}
+
+#[test]
+fn a_passage_the_sender_chose_is_handed_over_beside_the_message_it_answers() {
+  let chosen = quoting(
+    r#""quote": { "text": "the chosen part", "position": 4, "is_manual": true },"#,
+    SAME_ROOM_REPLY,
+  );
+
+  assert_eq!(quoted(&chosen).as_deref(), Some("the chosen part"));
+}
+
+#[test]
+fn a_quote_the_platform_added_or_a_reply_without_one_stays_a_plain_reply() {
+  let added = quoting(r#""quote": { "text": "the first part", "position": 0 },"#, SAME_ROOM_REPLY);
+  let refused = quoting(
+    r#""quote": { "text": "the first part", "position": 0, "is_manual": false },"#,
+    SAME_ROOM_REPLY,
+  );
+  let plain = quoting("", SAME_ROOM_REPLY);
+
+  assert_eq!(quoted(&added), None);
+  assert_eq!(quoted(&refused), None);
+  assert_eq!(quoted(&plain), None);
+}
+
+#[test]
+fn a_chosen_passage_of_a_message_in_another_room_is_not_handed_over() {
+  let json = r#"{ "message_id": 40, "date": 1760000000, "chat": { "id": -1001, "type": "supergroup" },
+    "from": { "id": 55, "is_bot": false, "first_name": "Test" }, "text": "agreed",
+    "external_reply": { "origin": { "type": "channel", "chat": { "id": -2002, "type": "channel" }, "message_id": 9, "date": 1 } },
+    "quote": { "text": "far away", "position": 0, "is_manual": true } }"#;
+
+  assert_eq!(quoted(&message(json)), None);
+}
+
+#[test]
+fn an_edit_keeps_the_passage_its_message_quotes() {
+  let json = r#"{ "message_id": 41, "date": 5, "edit_date": 6, "chat": { "id": -1001, "type": "supergroup" },
+    "from": { "id": 9, "is_bot": false, "first_name": "Tester" }, "text": "edited",
+    "reply_to_message": { "message_id": 30, "date": 1, "chat": { "id": -1001, "type": "supergroup" } },
+    "quote": { "text": "the chosen part", "position": 0, "is_manual": true } }"#;
+  let raw: Value = serde_json::from_str(json).unwrap();
+  let handed = read_edit(&message(json), &raw, ME).said.unwrap();
+
+  assert_eq!(handed.reply_to_message_id, Some(30));
+  assert_eq!(handed.context.quoted_passage.as_deref(), Some("the chosen part"));
+}
+
 #[test]
 fn words_are_handed_over_from_a_room_nobody_listens_to_and_the_receiver_decides() {
   let json = r#"{ "message_id": 1, "date": 1, "chat": { "id": 99999999999999999, "type": "group" }, "text": "words" }"#;
