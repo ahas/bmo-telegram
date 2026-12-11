@@ -61,6 +61,45 @@ describe("a room's walk", () => {
     expect(store.historyProgress(-5000000002)?.doneAt).not.toBeNull();
   });
 
+  test("a line whose reply quotes a passage the sender chose hands it over; a server-added quote stays a plain reply", async () => {
+    const { Api } = mtproto();
+    const lines = [
+      new Api.Message({
+        id: 22,
+        message: "answers a part",
+        date: 1_700_000_020,
+        replyTo: new Api.MessageReplyHeader({ replyToMsgId: 10, quote: true, quoteText: "the chosen part" } as never),
+      } as never),
+      new Api.Message({
+        id: 21,
+        message: "answers the whole",
+        date: 1_700_000_010,
+        replyTo: new Api.MessageReplyHeader({ replyToMsgId: 10, quoteText: "added by the server" } as never),
+      } as never),
+    ];
+    const client = {
+      getEntity: async (peer: number) => ({ id: peer }),
+      getDialogs: async () => [],
+      iterMessages: async function* () {
+        yield* lines;
+      },
+    } as unknown as TelegramClient;
+    const service = keptService({ kept: true });
+    const store = new ReaderStore(":memory:");
+    const room = { chatId: -5000000002, oldestMessageId: 900, oldestSentAt: 1_700_000_050_000 };
+
+    await walkRoom({ client, peers, service, store, pause: async () => undefined }, room);
+
+    expect(
+      service.handed.map((one) =>
+        one.kind === "message" ? [one.messageId, one.message.replyToMessageId, one.message.context?.quotedPassage ?? null] : null,
+      ),
+    ).toEqual([
+      [providerMessageId(-5000000002, 22), providerMessageId(-5000000002, 10), "the chosen part"],
+      [providerMessageId(-5000000002, 21), providerMessageId(-5000000002, 10), null],
+    ]);
+  });
+
   test("progress remembers the lowest id reached and whether the top was reached", () => {
     const store = new ReaderStore(":memory:");
 

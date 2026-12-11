@@ -117,6 +117,41 @@ describe("ingest", () => {
     ]);
   });
 
+  test("a passage the sender chose to quote crosses with the number of the message it answers; a server-added quote, a plain reply and another chat's reply stay plain", async () => {
+    const { Api } = mtproto();
+    const { service, deps } = readerOf({ listened: true, people: true, tells: false });
+    const withHeader = (id: number, header: Record<string, unknown>): NewMessageEvent => {
+      const message = new Api.Message({
+        id,
+        out: false,
+        message: `words ${id}`,
+        date: 1_700_000_000,
+        replyTo: new Api.MessageReplyHeader(header as never),
+      } as never);
+      const sender = new Api.User({ id: bigInt(9), firstName: "Other", bot: true } as never);
+
+      Object.assign(message, { getSender: async () => sender, getChat: async () => sender });
+
+      return { message, chatId: bigInt(roomId) } as unknown as NewMessageEvent;
+    };
+
+    await ingest(deps, client, withHeader(320, { replyToMsgId: 305, quote: true, quoteText: "the chosen part" }));
+    await ingest(deps, client, withHeader(321, { replyToMsgId: 305, quoteText: "added by the server" }));
+    await ingest(deps, client, withHeader(322, { replyToMsgId: 305 }));
+    await ingest(deps, client, withHeader(323, { replyToMsgId: 305, quote: true, quoteText: "another chat's part", replyToPeerId: new Api.PeerChannel({ channelId: bigInt(77) }) }));
+
+    expect(
+      service.handed.map((one) =>
+        one.kind === "message" ? [one.messageId, one.message.replyToMessageId, one.message.context?.quotedPassage ?? null] : null,
+      ),
+    ).toEqual([
+      [providerMessageId(roomId, 320), providerMessageId(roomId, 305), "the chosen part"],
+      [providerMessageId(roomId, 321), providerMessageId(roomId, 305), null],
+      [providerMessageId(roomId, 322), providerMessageId(roomId, 305), null],
+      [providerMessageId(roomId, 323), providerMessageId(roomId, 305), null],
+    ]);
+  });
+
   test("a message the resident's own send went out as is not handed over", async () => {
     const sends = new OwnSends();
     const { service, deps } = readerOf({ listened: true, people: true, tells: false }, sends);
