@@ -449,7 +449,9 @@ the bot's. A send that names no voice, or `bot-account`, goes as the bot's.
   - **`text`**: the markdown in the parts the dialect divides it into, each in the dialect's markup, folded
     where the send asks for a fold and the text is long enough for one, and as its plain text where Telegram
     refuses the markup; without a notification where `silent`. The first part answers `replyTo`. A part that
-    does not go ends the send there.
+    does not go ends the send there. Each person the text's `mentions` name is written as a link to their own
+    address, `tg://user?id=` and their number, before the text is divided, so Telegram shows the name as a
+    mention; in plain text only the name stands. The bot's send carries no mention and keeps the words.
   - **`photo`**, **`document`** and **`audio`**: the one file, a document kept whole as a file whatever its
     name, a sound under the type its first bytes read as, the photo's caption in the dialect's markup.
   - **`album`**: files go as the albums Telegram takes: pictures and videos together, documents together,

@@ -4,6 +4,7 @@
 //! Whether a fold may be made is decided upstream; the dialect measures the text and carries the fold out. The
 //! avatar's words go out behind its prefix, each part short enough to hold it (docs/telegram.md, 「The avatar」).
 
+use bmo_chat::ChatMention;
 use telegram_dialect::format::{escape_html, markup_fault};
 
 use crate::avatar::without_prefix;
@@ -56,6 +57,62 @@ pub fn caption(markdown: &str) -> Part {
     markup: markup_of(&converted, false),
     plain: converted.plain,
   }
+}
+
+// The characters the markdown reader takes as marks, which a name shown in a link has to carry as themselves.
+const MARKS: [char; 7] = ['`', '*', '~', '|', '[', ']', '\\'];
+
+/// A text's markdown with each person it names written as a link to the person's own address, which Telegram
+/// shows as a mention under the name the text has there. A span is counted in UTF-16 units; one that is empty,
+/// runs past the text, starts inside a character or overlaps the one before it stays as plain words.
+pub fn mentioning(markdown: &str, mentions: &[ChatMention]) -> String {
+  let mut at_unit = 0usize;
+  let mut bounds: Vec<(usize, usize)> = Vec::new();
+
+  for (byte, character) in markdown.char_indices() {
+    bounds.push((at_unit, byte));
+    at_unit += character.len_utf16();
+  }
+
+  bounds.push((at_unit, markdown.len()));
+
+  let byte_at =
+    |unit: usize| bounds.binary_search_by_key(&unit, |bound| bound.0).ok().map(|at| bounds[at].1);
+  let mut spans: Vec<&ChatMention> = mentions.iter().filter(|mention| mention.length > 0).collect();
+
+  spans.sort_by_key(|mention| mention.offset);
+
+  let mut written = String::new();
+  let mut done = 0usize;
+
+  for mention in spans {
+    let start = mention.offset as usize;
+    let end = start + mention.length as usize;
+    let (Some(from), Some(to)) = (byte_at(start), byte_at(end)) else {
+      continue;
+    };
+
+    if from < done {
+      continue;
+    }
+
+    written.push_str(&markdown[done..from]);
+    written.push('[');
+
+    for character in markdown[from..to].chars() {
+      if MARKS.contains(&character) {
+        written.push('\\');
+      }
+
+      written.push(character);
+    }
+
+    written.push_str(&format!("](tg://user?id={})", mention.person));
+    done = to;
+  }
+
+  written.push_str(&markdown[done..]);
+  written
 }
 
 /// A part behind the prefix: before the plain words as it stands, and before the markup escaped.

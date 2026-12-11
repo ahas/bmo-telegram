@@ -21,6 +21,13 @@ fn pairs_codes_and_links_become_their_tags() {
 }
 
 #[test]
+fn a_persons_own_link_is_a_link_and_another_scheme_is_not() {
+  assert_eq!(markup("[Ada](tg://user?id=42)"), "<a href=\"tg://user?id=42\">Ada</a>");
+  assert_eq!(convert_markdown("[Ada](tg://user?id=42)").plain, "Ada");
+  assert_eq!(markup("[Ada](tg://user?id=a)"), "Ada tg://user?id=a");
+}
+
+#[test]
 fn a_code_inside_a_bold_splits_the_bold_around_it() {
   assert_eq!(markup("**a `b` c**"), "<b>a </b><code>b</code><b> c</b>");
 }

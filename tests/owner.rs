@@ -15,10 +15,10 @@ use axum::Router;
 use axum::response::Json;
 use axum::routing::{get, post};
 use bmo_chat::{
-  ChatModeStanding, ChatProvider, ChatSend, ChatSendRequest, ChatSendResult, ChatSent, ChatSticker,
-  ChatVoice,
+  ChatMention, ChatModeStanding, ChatProvider, ChatSend, ChatSendRequest, ChatSendResult, ChatSent,
+  ChatSticker, ChatVoice,
 };
-use bmo_telegram::compose::{caption, text_parts};
+use bmo_telegram::compose::{caption, mentioning, text_parts};
 use bmo_telegram::echoes::{Echoes, OwnerAct, WAITS_AT_MOST, numbered_for_everyone};
 use bmo_telegram::file_ids::FileIds;
 use bmo_telegram::kept_avatars::KeptAvatars;
@@ -255,6 +255,7 @@ fn text(room: i64, mode: Option<ChatVoice>, words: &str) -> ChatSendRequest {
         text: words.to_owned(),
         silent: false,
         fold: false,
+        mentions: Vec::new(),
       },
     )
   }
@@ -377,6 +378,55 @@ async fn the_owner_s_words_go_through_the_reader_in_the_parts_and_markup_the_bot
     asked[0].1["markup"].as_str().map(|markup| markup.starts_with("<b>Bold</b>")),
     Some(true)
   );
+}
+
+#[tokio::test]
+async fn the_people_the_owner_s_words_name_go_through_the_reader_as_links_to_their_own_address() {
+  let up = standing(Some(true)).await;
+  let mut request = as_owner(SUPERGROUP, "hi Ada and \u{1F600} Bo");
+
+  request.send = ChatSend::Text {
+    text: "hi Ada and \u{1F600} Bo".to_owned(),
+    silent: false,
+    fold: false,
+    mentions: vec![
+      ChatMention {
+        offset: 3,
+        length: 3,
+        person: 42,
+      },
+      ChatMention {
+        offset: 14,
+        length: 2,
+        person: 43,
+      },
+    ],
+  };
+
+  assert!(matches!(up.provider.send(request).await.unwrap(), ChatSendResult::Sent(_)));
+
+  let asked = up.asked.lock().unwrap().clone();
+
+  assert_eq!(asked.len(), 1);
+  assert_eq!(
+    asked[0].1["markup"],
+    "hi <a href=\"tg://user?id=42\">Ada</a> and \u{1F600} <a href=\"tg://user?id=43\">Bo</a>"
+  );
+  assert_eq!(asked[0].1["text"], "hi Ada and \u{1F600} Bo");
+}
+
+#[test]
+fn a_name_is_written_as_a_link_with_its_marks_kept_and_a_span_that_does_not_stand_is_left_as_words() {
+  let mention = |offset, length, person| ChatMention {
+    offset,
+    length,
+    person,
+  };
+
+  assert_eq!(mentioning("x A*B y", &[mention(2, 3, 7)]), "x [A\\*B](tg://user?id=7) y");
+  assert_eq!(mentioning("ab", &[mention(0, 0, 1), mention(1, 5, 2)]), "ab");
+  assert_eq!(mentioning("\u{1F600}a", &[mention(1, 1, 3)]), "\u{1F600}a", "not inside a character");
+  assert_eq!(mentioning("abcd", &[mention(0, 3, 1), mention(2, 2, 2)]), "[abc](tg://user?id=1)d");
 }
 
 #[tokio::test]

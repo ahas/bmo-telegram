@@ -175,7 +175,9 @@ impl Speaker {
   /// One send in the bot account's voice, answering the message the send names.
   pub async fn send(&self, chat_id: i64, reply_to: Option<i64>, send: &ChatSend) -> Sent {
     match send {
-      ChatSend::Text { text, silent, fold } => self.text(chat_id, text, reply_to, *silent, *fold).await,
+      ChatSend::Text {
+        text, silent, fold, ..
+      } => self.text(chat_id, text, reply_to, *silent, *fold).await,
       ChatSend::Photo { image_url, caption } => {
         self.photo(chat_id, image_url, caption.as_deref(), reply_to).await
       }

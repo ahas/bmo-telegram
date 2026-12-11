@@ -13,8 +13,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::format::{
-  LONG_TEXT_LENGTH, escape_attribute, escape_html, expandable_markup, is_linkable, markup_fault,
-  visible_text,
+  LONG_TEXT_LENGTH, escape_attribute, escape_html, expandable_markup, is_linkable, is_person_address,
+  markup_fault, visible_text,
 };
 use crate::js::{self, DOT, SPACE, chars, is_space, units, units_of, within};
 use crate::telegram::TEXT_LIMIT;
@@ -693,7 +693,7 @@ pub fn plain_inline(nodes: &[Inline]) -> String {
       Inline::Link(url, children) => {
         let label = plain_inline(children);
 
-        if label == *url { label } else { format!("{label} ({url})") }
+        if label == *url || is_person_address(url) { label } else { format!("{label} ({url})") }
       }
       Inline::Pair(_, children) => plain_inline(children),
     })

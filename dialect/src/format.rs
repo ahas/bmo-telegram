@@ -22,9 +22,17 @@ pub fn escape_attribute(value: &str) -> String {
 // Telegram takes only these schemes in an href; anything else fails the whole message.
 static LINKABLE: LazyLock<Regex> =
   LazyLock::new(|| Regex::new(&format!(r"(?i)^https?://[^{SPACE}]+$")).expect("a linkable address"));
+// A person's own address, `tg://user?id=` and their number, is how a text mentions one.
+static PERSON: LazyLock<Regex> =
+  LazyLock::new(|| Regex::new(r"(?i)^tg://user\?id=[0-9]+$").expect("a person's address"));
 
 pub fn is_linkable(url: &str) -> bool {
-  LINKABLE.is_match(url)
+  LINKABLE.is_match(url) || is_person_address(url)
+}
+
+/// Whether an address is a person's own, which shows as their name and never as an address.
+pub fn is_person_address(url: &str) -> bool {
+  PERSON.is_match(url)
 }
 
 static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new("<[^>]*>").expect("a tag"));

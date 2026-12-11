@@ -9,13 +9,13 @@
 use std::path::Path;
 
 use bmo_chat::{
-  AlbumItem, ChatRefusal, ChatSend, ChatSendRequest, ChatSendResult, ChatSent, ChatVoice, FileItem,
-  MissedPicture, MissedPictureReason,
+  AlbumItem, ChatMention, ChatRefusal, ChatSend, ChatSendRequest, ChatSendResult, ChatSent, ChatVoice,
+  FileItem, MissedPicture, MissedPictureReason,
 };
 use telegram_dialect::ALBUM_LIMIT;
 use telegram_dialect::js;
 
-use crate::compose::{Part, avatar_caption, avatar_text_parts, caption, text_parts};
+use crate::compose::{Part, avatar_caption, avatar_text_parts, caption, mentioning, text_parts};
 use crate::echoes::{Echoes, OwnerAct};
 use crate::files::{audio_type, sound_head};
 use crate::lines::Line;
@@ -298,7 +298,12 @@ impl OwnerVoice<'_> {
     let reply_to = request.reply_to_message_id;
 
     match &request.send {
-      ChatSend::Text { text, silent, fold } => self.say(room, text, *silent, *fold, reply_to).await,
+      ChatSend::Text {
+        text,
+        silent,
+        fold,
+        mentions,
+      } => self.say(room, text, mentions, *silent, *fold, reply_to).await,
       ChatSend::Album { items, caption } => self.album(room, items, caption.as_deref(), reply_to).await,
       ChatSend::Photo { image_url, caption } => {
         let items = [AlbumItem::Address {
@@ -348,14 +353,15 @@ impl OwnerVoice<'_> {
     }
   }
 
-  /// The markdown said in the room through the resident in the parts the dialect divides it into, behind the
-  /// prefix where there is one, each in its markup and as its plain text where the account refuses the markup,
+  /// The markdown said in the room through the resident in the parts the dialect divides it into, each person
+  /// it names a mention, behind the prefix where there is one, each in its markup and as its plain text where the account refuses the markup,
   /// the first answering the message named: the message the first part went out as. A part that does not go
   /// ends the send there.
   pub async fn say(
     &self,
     chat_id: i64,
     markdown: &str,
+    mentions: &[ChatMention],
     silent: bool,
     fold: bool,
     reply_to: Option<i64>,
@@ -366,7 +372,7 @@ impl OwnerVoice<'_> {
     };
     let mut first = None;
 
-    for part in self.parts(markdown, fold) {
+    for part in self.parts(&mentioning(markdown, mentions), fold) {
       let pinned = if first.is_none() { reply_to } else { None };
 
       match self.reader.owner_say(self.chat, &part, silent, pinned).await? {

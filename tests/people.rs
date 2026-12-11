@@ -564,6 +564,7 @@ fn words(room: i64, account: i64, messenger: Option<ChatMessengerAccount>) -> Ch
         text: "hello".to_owned(),
         silent: false,
         fold: false,
+        mentions: Vec::new(),
       },
     )
   }
