@@ -233,3 +233,52 @@ async fn an_answer_the_tool_does_not_read_is_refused() {
 
   assert_eq!(answer["isError"], true);
 }
+
+/// The receiver and the provider are each asked under agency's key first and, where one refuses it 401 or 403, once
+/// more under its own token; another answer stands.
+#[tokio::test]
+async fn both_are_asked_under_agencys_key_first() {
+  let key = "Bearer agency-key".to_owned();
+  let token = format!("Bearer {TOKEN}");
+  let receiver = format!("Bearer {RECEIVER_TOKEN}");
+
+  for (status, answered, expected) in [
+    (StatusCode::OK, true, vec![key.clone(), key.clone()]),
+    (
+      StatusCode::UNAUTHORIZED,
+      true,
+      vec![key.clone(), receiver.clone(), key.clone(), token.clone()],
+    ),
+    (
+      StatusCode::FORBIDDEN,
+      true,
+      vec![key.clone(), receiver.clone(), key.clone(), token.clone()],
+    ),
+    (StatusCode::SERVICE_UNAVAILABLE, false, vec![key.clone()]),
+  ] {
+    let heard = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let kept = heard.clone();
+    let router = Router::new().fallback(move |headers: axum::http::HeaderMap| {
+      let kept = kept.clone();
+
+      async move {
+        let bearer = headers.get(AUTHORIZATION).and_then(|value| value.to_str().ok()).unwrap_or_default();
+        let answered = if bearer == "Bearer agency-key" { status } else { StatusCode::OK };
+
+        kept.lock().unwrap().push(bearer.to_owned());
+        (answered, axum::Json(json!({ "account": 7, "personalTurn": true, "messages": [] })))
+      }
+    });
+    let port = serve(router).await;
+    let root = data_root(port);
+
+    std::fs::create_dir_all(root.path().join("env/identity")).expect("the key folder is made");
+    std::fs::write(root.path().join("env/identity/agency.token"), "agency-key\n")
+      .expect("the key is written");
+
+    let answer = answer(&handed(root.path(), "55", "own")).await.expect("the call answers");
+
+    assert_eq!(answer["isError"], !answered, "{status} {}", said(&answer));
+    assert_eq!(*heard.lock().unwrap(), expected, "{status}");
+  }
+}

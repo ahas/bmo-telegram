@@ -338,6 +338,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bmo-chain"
+version = "0.0.0"
+dependencies = [
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "toml",
+]
+
+[[package]]
 name = "bmo-chat"
 version = "0.0.0"
 dependencies = [
@@ -361,6 +372,7 @@ dependencies = [
  "async-trait",
  "axum",
  "bmo-app-transport",
+ "bmo-chain",
  "bmo-chat",
  "clap",
  "image",

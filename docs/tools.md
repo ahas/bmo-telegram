@@ -25,4 +25,7 @@ schema beside it.
   `BMO_TELEGRAM_RECEIVER_URL` and `BMO_TELEGRAM_RECEIVER_TOKEN` from `env/telegram.env` under the data root the
   session record names, and calls the service on the loopback and the receiver at the root of its address; the
   port is 3220 where the file names none. A session that names no data root, an env file that does not read, or
-  a port that is no number is refused saying which. It holds no token of its own and reads no other unit's files.
+  a port that is no number is refused saying which.
+- **Under agency's key:** the tool runs in agency's turns, so both are called under
+  `env/identity/agency.token` of the same data root and, where one refuses it 401 or 403, once more under the
+  token above; with no key the tokens alone are used.

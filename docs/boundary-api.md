@@ -26,12 +26,27 @@ flowchart LR
   R -->|MTProto| TG
 ```
 
+## Who may call
+
+A call on any route below carries the service's token, or the key of a unit as its bearer. A key's call is made
+where the account service answers that the unit holds the relation the route asks: `viewer` for a read, `editor`
+for any other method, on `telegram/chat:provider` for the provider routes and `/status`, and on
+`telegram/message:all` for `/messages` and `/history`. A call that names a person, in `Acting-Account` or in the
+`accountId` of `/messages`, is made only where the unit also holds `act_for` on `telegram/user:<account>`. The
+unit's relation is what is asked, never the person's own on the route. A key the service does not know, or one
+without the relation, is refused 403; where the account service does not answer, the repository's own routes
+answer 503 and the provider routes 403, the one refusal bmo-chat's admission knows. Where no account service is
+named, the token alone is taken.
+
+The relations the unit's design holds are the lines of `relations.toml`, which the service declares to the
+account service under its own key as it starts, asking again while the service does not answer.
+
 ## Routes served
 
 ### The chat protocol's provider routes
 
 Every provider route of bmo-chat's `docs/protocol.md`, served by bmo-chat's provider server exactly as the
-protocol and its `docs/openapi/provider.json` state them, under the service's token. `docs/api.md` states the
+protocol and its `docs/openapi/provider.json` state them, admitted as 「Who may call」 says. `docs/api.md` states the
 fixed contract and `docs/openapi.json` carries it.
 
 | Route | What it answers |
@@ -57,7 +72,7 @@ Wire conventions, auth, the error shape and the retry rule are the protocol's.
 
 ### This repository's own routes
 
-Beside the protocol, under the same token and the protocol's conventions and error shape:
+Beside the protocol, admitted the same way and under the protocol's conventions and error shape:
 
 | Route | Answer |
 |---|---|
@@ -73,16 +88,24 @@ The status and history routes are for the provider's own operators; no other uni
 API (`docs/api.md`). The read route is the backend of the hosted tool `bmo/telegram_messages`
 (`docs/tools.md`): one chat's recent messages for the person whose own turn calls it, read-only and with nothing sent into
 the chat. A chat number is the room's as the service numbers it, a one-to-one's band room among them, and is
-turned into the account's own chat for the account asked. The tool reaches the route over the loopback with the
-token and port from `env/telegram.env` under the data root; the route itself takes the service's token like the
-status route.
+turned into the account's own chat for the account asked. The tool reaches the route over the loopback on the
+port from `env/telegram.env` under the data root, under agency's key and, where that is refused, the token the
+same file names.
+
+## The unit's key
+
+Every call on another unit goes under this unit's key, `env/identity/telegram.token` under the data root
+(`BMO_DATA_DIR`, else `~/.local/share/bmo/data`), which the deployment makes. A unit that refuses it 401 or 403
+is asked once more as each section below states for a call without a key, and that answer stands; the service
+says so once for each unit, naming no credential. Where no key is held, the call is made that way alone.
 
 ## Calls made on the receiver
 
 ### The chat protocol's receiver routes
 
-The provider reaches the receiver only through bmo-chat's `ChatReceiverLink`, at the receiver's base address and
-with the receiver's token, as the protocol states it. It holds no client of its own for the receiver.
+The provider reaches the receiver only through bmo-chat's `ChatReceiverLink`, at the receiver's base address,
+under the unit's key and, where that is refused, over a second link with the receiver's token. It holds no client
+of its own for the receiver.
 
 | Route | What it carries |
 |---|---|
@@ -116,9 +139,9 @@ as listened, a room it answers 404 for is not listened to, and a list of account
 ## Calls made on the node service
 
 Every exchange with a person's account runs on the node the account is read on, or the node a call's messenger
-account names, through the node service at `BMO_TELEGRAM_NODE_URL`, as a caller of its own with the token
-`BMO_TELEGRAM_NODE_TOKEN_FILE` holds, each for the person's account written out as `account` (the node service's
-`docs/api.md`, 「Runs」 and 「File transfer」).
+account names, through the node service at `BMO_TELEGRAM_NODE_URL`, under the unit's key and, where that is
+refused, as a caller of its own with the token `BMO_TELEGRAM_NODE_TOKEN_FILE` holds, each for the person's
+account written out as `account` (the node service's `docs/api.md`, 「Runs」 and 「File transfer」).
 
 | Route | What it carries |
 |---|---|
@@ -133,9 +156,9 @@ the person's, `not-a-hub-node` and `upstream-failed`, fails the exchange with th
 
 Which supervisor speaks through a bot of its own is agency's registration of each supervisor's accounts on chat
 services (`docs/telegram.md`, 「A bot for each supervisor」; agency's `docs/supervisors.md`, 「Its accounts on chat
-services」). It is asked once, as the service starts, of the agency at `BMO_TELEGRAM_AGENCY_URL` under the token
-`BMO_TELEGRAM_AGENCY_TOKEN_FILE` holds: the deployment's own call, naming no person, which reaches every
-supervisor.
+services」). It is asked once, as the service starts, of the agency at `BMO_TELEGRAM_AGENCY_URL` under the unit's
+key and, where that is refused, the token `BMO_TELEGRAM_AGENCY_TOKEN_FILE` holds: the deployment's own call,
+naming no person, which reaches every supervisor.
 
 | Route | What it carries |
 |---|---|
@@ -149,13 +172,16 @@ it, since the receiver sends them in the account of the person whose supervisor 
 
 Who may reach a room, and whose space a supervisor's secret may stand in, is the account service's relation store
 alone (`docs/people.md`, 「Who reads a room」): the service keeps no permission rule and treats no account apart.
-It calls the store at `WEB_ADDRESS` under the token `WEB_TOKEN` or the file `WEB_TOKEN_FILE` holds. Each subject
-is `user:<account>`; a room is `telegram/room:<room>`, numbered as the service numbers it.
+It calls the store at `WEB_ADDRESS` under the token `WEB_TOKEN` or the file `WEB_TOKEN_FILE` holds, naming the
+unit's key in `Caller-Key`, and where that is refused without the header. Each subject is `user:<account>`; a room
+is `telegram/room:<room>`, numbered as the service numbers it.
 
 | Route | What it carries |
 |---|---|
 | `PUT /relations` | `subject`, `relation` and `object`: each account that read a room written as `owner` of the room, once for each pair the service records; a failure is said on the log and asked again on the next write |
 | `POST /relations/check` | `subject`, `relation` and `object`, answered `allowed`: `viewer` on a room before `GET /messages` reads it for a person; `owner` on `agency/supervisor:<name>` before a supervisor's bot token is read from a person's space |
+| `PUT /relations/designed` | the lines of `relations.toml`, under the unit's key, as the service starts |
+| `POST /callers/check` | `key`, `relation` and `object`, answered `caller` and `holds`: a call that carries a unit's key (「Who may call」) |
 
 A store that is not named, does not answer or answers a failure allows nothing: the read answers 503, and the
 owner check of a supervisor is asked again after pauses of one to thirty-two seconds, about a minute in all for
@@ -324,7 +350,7 @@ This provider's own:
 | Variable | Meaning |
 |---|---|
 | `BMO_TELEGRAM_PORT` | the loopback port the service listens on; 3220 where unset, and a value that is no port number refuses to start |
-| `BMO_TELEGRAM_TOKEN` | the bearer every route of the service takes; required |
+| `BMO_TELEGRAM_TOKEN` | the service's own bearer, which every route takes; required |
 | `BMO_TELEGRAM_RECEIVER_URL` | the receiver's base address; required |
 | `BMO_TELEGRAM_RECEIVER_TOKEN` | the token the receiver's routes take; required |
 | `BMO_TELEGRAM_ACCOUNTS_ONLINE` | `true` or `false`: whether every resident keeps its account online while it holds it, which Telegram's typing and status updates need (`docs/reader.md`, 「Typing and presence」); `true` where unset, and any other value refuses to start |
@@ -341,6 +367,7 @@ This provider's own:
 | `WEB_ADDRESS` | the account service's base address, whose relation store decides who reaches what (「Calls made on the account service」); where unset, nothing is allowed |
 | `WEB_TOKEN` | the bearer the account service's routes take |
 | `WEB_TOKEN_FILE` | a file holding that bearer, read for each call where `WEB_TOKEN` is unset |
+| `BMO_DATA_DIR` | the data root the unit's key is read under; `~/.local/share/bmo/data` where unset |
 | `BMO_TELEGRAM_PERSON_PROGRAMS` | the folder the person's program is kept in, one executable for each system; the release's `person/` where unset |
 
 The two tokens the installer makes for this provider, `telegram.route` (`env/telegram-route.token`, the value of

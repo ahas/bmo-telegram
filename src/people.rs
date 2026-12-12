@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use crate::identity::{self, NODE_SERVICE};
 use crate::policy::{POLICY, fill};
 use crate::wire::Answered;
 
@@ -154,10 +155,12 @@ pub trait NodeRuns: Send + Sync {
   async fn download(&self, node: &str, account: i64, path: &str) -> Result<Vec<u8>, String>;
 }
 
-/// The node service over HTTP, as a caller of its own with the token its file holds, read for each call.
+/// The node service over HTTP, called under the unit's key where the data root holds one, and as a caller of its
+/// own with the token its file holds, both read for each call.
 pub struct NodeService {
   url: String,
   token_file: PathBuf,
+  data_root: Option<PathBuf>,
   http: reqwest::Client,
 }
 
@@ -169,10 +172,18 @@ impl NodeService {
     Self {
       url: url.trim_end_matches('/').to_owned(),
       token_file,
+      data_root: None,
       http: bmo_app_transport::apply(reqwest::Client::builder(), url)
         .build()
         .expect("a client with no TLS always builds"),
     }
+  }
+
+  /// The same, calling under the unit's key the data root holds first.
+  #[must_use]
+  pub fn keyed(mut self, data_root: Option<PathBuf>) -> Self {
+    self.data_root = data_root;
+    self
   }
 
   fn token(&self) -> Result<String, String> {
@@ -180,6 +191,28 @@ impl NodeService {
       .map_err(|why| format!("the node service's caller token does not read: {why}"))?;
 
     Ok(token.trim().to_owned())
+  }
+
+  // A request sent under the unit's key and, where the node service refuses it, once more under the caller token,
+  // whose answer stands; under the caller token alone where no key is held.
+  async fn sent(&self, request: reqwest::RequestBuilder) -> Result<reqwest::Response, String> {
+    let unreached = |why: reqwest::Error| format!("the node service did not answer: {why}");
+    let Some(key) = identity::key(self.data_root.as_deref()) else {
+      let answer = request.bearer_auth(self.token()?).send().await.map_err(unreached)?;
+
+      return Self::answered(answer).await;
+    };
+    let again = self.token().ok().zip(request.try_clone());
+    let mut answer = request.bearer_auth(key).send().await.map_err(unreached)?;
+
+    if let Some((token, again)) = again
+      && identity::refused(answer.status().as_u16())
+    {
+      NODE_SERVICE.say();
+      answer = again.bearer_auth(token).send().await.map_err(unreached)?;
+    }
+
+    Self::answered(answer).await
   }
 
   // The node service's answer read, or its error said with its status.
@@ -221,16 +254,10 @@ impl NodeRuns for NodeService {
       shell,
       env,
     };
-    let response = self
-      .http
-      .post(format!("{}/nodes/{node}/runs", self.url))
-      .bearer_auth(self.token()?)
-      .json(&ask)
-      .send()
-      .await
-      .map_err(|why| format!("the node service did not answer: {why}"))?;
+    let request = self.http.post(format!("{}/nodes/{node}/runs", self.url)).json(&ask);
 
-    Self::answered(response)
+    self
+      .sent(request)
       .await?
       .json()
       .await
@@ -247,10 +274,9 @@ impl NodeRuns for NodeService {
   ) -> Result<(), String> {
     let total = bytes.len().to_string();
     let account = account.to_string();
-    let response = self
+    let request = self
       .http
       .post(format!("{}/nodes/{node}/file", self.url))
-      .bearer_auth(self.token()?)
       .query(&[
         ("account", account.as_str()),
         ("path", path),
@@ -258,25 +284,19 @@ impl NodeRuns for NodeService {
         ("checksum", checksum),
       ])
       .header("content-type", "application/octet-stream")
-      .body(bytes)
-      .send()
-      .await
-      .map_err(|why| format!("the node service did not answer: {why}"))?;
+      .body(bytes);
 
-    Self::answered(response).await.map(|_| ())
+    self.sent(request).await.map(|_| ())
   }
 
   async fn download(&self, node: &str, account: i64, path: &str) -> Result<Vec<u8>, String> {
     let account = account.to_string();
-    let response = self
+    let request = self
       .http
       .get(format!("{}/nodes/{node}/file", self.url))
-      .bearer_auth(self.token()?)
-      .query(&[("account", account.as_str()), ("path", path)])
-      .send()
-      .await
-      .map_err(|why| format!("the node service did not answer: {why}"))?;
-    let bytes = Self::answered(response)
+      .query(&[("account", account.as_str()), ("path", path)]);
+    let bytes = self
+      .sent(request)
       .await?
       .bytes()
       .await
@@ -505,7 +525,8 @@ impl People {
   pub fn from_environment(release: Option<PathBuf>) -> Self {
     match PeopleConfig::from_environment(release) {
       Ok(config) => {
-        let runs = Arc::new(NodeService::new(&config.node_url, config.node_token_file.clone()));
+        let runs = NodeService::new(&config.node_url, config.node_token_file.clone());
+        let runs = Arc::new(runs.keyed(identity::data_root()));
 
         Self::new(Ok(config), runs)
       }

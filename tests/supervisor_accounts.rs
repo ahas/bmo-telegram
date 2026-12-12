@@ -4,6 +4,7 @@
 //! secret that holds a token gives none and says why, and an agency that does not answer gives no supervisor a bot.
 
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 use axum::Json;
 use axum::Router;
@@ -69,6 +70,59 @@ async fn agency_at(store: &Path, supervisors: Vec<Value>) -> Agency {
     token_file: store.join("agency.token"),
     secrets: store.join("env"),
     store_pauses: vec![],
+    data_root: None,
+  }
+}
+
+/// Agency is asked under the unit's key first and, where it refuses the key, once more under its token.
+#[tokio::test]
+async fn agency_is_asked_under_the_unit_s_key_first() {
+  let store = store();
+  let root = store.path().join("data");
+
+  std::fs::create_dir_all(root.join("env/identity")).unwrap();
+  std::fs::write(root.join("env/identity/telegram.token"), "unit-key\n").unwrap();
+
+  let key = "Bearer unit-key".to_owned();
+  let token = format!("Bearer {AGENCY_TOKEN}");
+
+  for (status, expected) in [
+    (StatusCode::OK, vec![key.clone()]),
+    (StatusCode::UNAUTHORIZED, vec![key.clone(), token.clone()]),
+    (StatusCode::FORBIDDEN, vec![key.clone(), token.clone()]),
+    (StatusCode::INTERNAL_SERVER_ERROR, vec![key.clone()]),
+  ] {
+    let heard = Arc::new(Mutex::new(Vec::<String>::new()));
+    let kept = heard.clone();
+    let router = Router::new().route(
+      "/supervisors",
+      axum::routing::get(move |headers: HeaderMap| {
+        let kept = kept.clone();
+
+        async move {
+          let given = headers
+            .get(axum::http::header::AUTHORIZATION)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default()
+            .to_owned();
+          let answered = if given == "Bearer unit-key" { status } else { StatusCode::OK };
+
+          kept.lock().unwrap().push(given);
+          (answered, Json(json!({ "items": [] })))
+        }
+      }),
+    );
+    let agency = Agency {
+      url: format!("http://127.0.0.1:{}", serve(router).await),
+      token_file: store.path().join("agency.token"),
+      secrets: store.path().join("env"),
+      store_pauses: vec![],
+      data_root: Some(root.clone()),
+    };
+
+    agency.supervisor_bots(OWN_TOKEN, &Unnamed).await;
+
+    assert_eq!(*heard.lock().unwrap(), expected, "{status}");
   }
 }
 
@@ -79,6 +133,7 @@ fn agency_nowhere(store: &Path) -> Agency {
     token_file: store.join("agency.token"),
     secrets: store.join("env"),
     store_pauses: vec![],
+    data_root: None,
   }
 }
 

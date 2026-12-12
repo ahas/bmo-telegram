@@ -20,6 +20,8 @@ axum = { version = "0.8.9", features = ["macros", "multipart", "ws"] }
 dotenvy = "0.15.7"
 # The base library the road between units of one machine is taken by: the socket beside a port.
 bmo-app-transport = { path = "../../base/app-sdk/crates/transport" }
+# The account service's client: the unit's relations declared and a caller's key checked.
+bmo-chain = { path = "../../base/chat/chain" }
 bmo-chat = { path = "../../base/chat/provider" }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp", "tiff", "avif"] }
 mime_guess = "2.0.5"
@@ -59,6 +61,7 @@ axum.workspace = true
 # The road between units of one machine: the socket beside its own port, and the socket beside each
 # unit it calls.
 bmo-app-transport = { workspace = true, features = ["serve"] }
+bmo-chain.workspace = true
 bmo-chat.workspace = true
 # The service binary's verbs.
 clap.workspace = true

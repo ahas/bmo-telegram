@@ -13,6 +13,7 @@ use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, post};
 use bmo_chat::{ChatAvatarKind, ChatProvider, ChatReceiver, ChatReceiverLink};
 use bmo_telegram::accounts::Accounts;
+use bmo_telegram::admission::{KeyedCallers, designed};
 use bmo_telegram::file_ids::FileIds;
 use bmo_telegram::kept_avatars::KeptAvatars;
 use bmo_telegram::person_rooms::{FIRST_ROOM, PersonRooms};
@@ -31,6 +32,7 @@ use tempfile::{TempDir, tempdir};
 use telegram_dialect::WRITING;
 
 use support::TOKEN as BOT_TOKEN;
+use support::account::{AGENCY_KEY, AccountStandIn, OTHER_KEY, RECEIVER_KEY, callers_at};
 use support::node::{NODE, StandInNode, accounts, connected};
 use support::relations::{KeptRelations, Silent};
 use support::serve;
@@ -336,6 +338,15 @@ async fn stood(connected_account: bool) -> Served {
 
 /// The whole service served as `stood` serves it, its routes under `token`.
 async fn stood_under(connected_account: bool, token: &str) -> Served {
+  stood_admitting(connected_account, token, None).await
+}
+
+/// The whole service served under `token`, admitting besides the units `callers` answers for.
+async fn stood_admitting(
+  connected_account: bool,
+  token: &str,
+  callers: Option<Arc<KeyedCallers>>,
+) -> Served {
   let bot = bot_api().await;
   let handed = Arc::new(Kept::default());
   let receiver_base = receiver_served(handed.clone()).await;
@@ -436,7 +447,7 @@ async fn stood_under(connected_account: bool, token: &str) -> Served {
 
   assert!(provider.health().ready, "the provider is ready");
 
-  let app = service(provider.clone(), standing, token);
+  let app = service(provider.clone(), standing, token, callers);
 
   Served {
     base: format!("http://127.0.0.1:{}", serve(app).await),
@@ -1146,4 +1157,149 @@ async fn each_account_that_read_a_room_is_written_as_its_owner() {
   written_sorted.sort();
 
   assert_eq!(written_sorted, expected, "each pair once");
+}
+
+// One route asked under `bearer`, naming `acting` in `Acting-Account` where given: the status answered.
+async fn called(
+  base: &str,
+  method: reqwest::Method,
+  route: &str,
+  bearer: &str,
+  acting: Option<&str>,
+  body: Option<Value>,
+) -> u16 {
+  let mut request = reqwest::Client::new().request(method, format!("{base}{route}")).bearer_auth(bearer);
+
+  if let Some(acting) = acting {
+    request = request.header("Acting-Account", acting);
+  }
+
+  if let Some(body) = body {
+    request = request.header(CONTENT_TYPE, "application/json").body(body.to_string());
+  }
+
+  request.send().await.expect("the service answers").status().as_u16()
+}
+
+async fn read_as(base: &str, route: &str, bearer: &str) -> u16 {
+  called(base, reqwest::Method::GET, route, bearer, None, None).await
+}
+
+fn chat_read() -> String {
+  format!("/messages?accountId={ACCOUNT}&chat={PERSON_BAND}")
+}
+
+/// Each declared line's key passes the routes it is for, a viewer's line no more than a read, and the route token
+/// still passes beside them.
+#[tokio::test]
+async fn a_unit_calls_the_routes_its_declared_lines_give_it() {
+  let account = AccountStandIn::holding(designed().unwrap());
+  let served = stood_admitting(true, TOKEN, Some(account.callers().await)).await;
+  let base = served.base.as_str();
+  let checking = json!({ "markup": "words" });
+  let acting = ACCOUNT.to_string();
+
+  for route in ["/declaration", "/health", "/status", &format!("/rooms/{ROOM}")] {
+    assert_eq!(read_as(base, route, RECEIVER_KEY).await, 200, "{route}");
+    assert_eq!(read_as(base, route, TOKEN).await, 200, "{route}");
+  }
+
+  for person in [None, Some(acting.as_str())] {
+    let status = called(
+      base,
+      reqwest::Method::POST,
+      "/dialect/checks",
+      RECEIVER_KEY,
+      person,
+      Some(checking.clone()),
+    )
+    .await;
+
+    assert_eq!(status, 200, "{person:?}");
+  }
+
+  assert_eq!(read_as(base, &chat_read(), AGENCY_KEY).await, 200);
+  assert_eq!(read_as(base, &chat_read(), TOKEN).await, 200);
+  assert!(
+    account.asked.lock().unwrap().iter().all(|asked| asked.get("for").is_none()),
+    "the unit's relation is asked, never the person's own"
+  );
+}
+
+#[tokio::test]
+async fn a_unit_acts_for_a_person_only_by_its_act_for_line() {
+  let mut lines = designed().unwrap();
+
+  lines.retain(|line| line.relation != "act_for");
+
+  let served = stood_admitting(true, TOKEN, Some(AccountStandIn::holding(lines).callers().await)).await;
+  let base = served.base.as_str();
+  let declaring = |acting| called(base, reqwest::Method::GET, "/declaration", RECEIVER_KEY, acting, None);
+
+  assert_eq!(declaring(None).await, 200);
+  assert_eq!(declaring(Some("31")).await, 403);
+  assert_eq!(declaring(Some("nobody")).await, 403);
+  assert_eq!(read_as(base, &chat_read(), AGENCY_KEY).await, 403);
+}
+
+#[tokio::test]
+async fn a_key_with_no_relation_for_a_route_is_refused() {
+  let account = AccountStandIn::holding(designed().unwrap());
+  let served = stood_admitting(true, TOKEN, Some(account.callers().await)).await;
+  let base = served.base.as_str();
+  let chat = chat_read();
+
+  for (key, route) in [
+    ("unknown-key", "/declaration"),
+    ("unknown-key", "/status"),
+    ("unknown-key", chat.as_str()),
+    (OTHER_KEY, "/declaration"),
+    (OTHER_KEY, "/status"),
+    (OTHER_KEY, chat.as_str()),
+    (AGENCY_KEY, "/declaration"),
+    (AGENCY_KEY, "/status"),
+    (RECEIVER_KEY, chat.as_str()),
+  ] {
+    assert_eq!(read_as(base, route, key).await, 403, "{key} {route}");
+  }
+
+  for key in [RECEIVER_KEY, AGENCY_KEY] {
+    let walk = json!({ "accountId": ACCOUNT, "roomId": ROOM });
+    let status = called(base, reqwest::Method::POST, "/history", key, None, Some(walk)).await;
+
+    assert_eq!(status, 403, "{key}");
+  }
+}
+
+#[tokio::test]
+async fn a_silent_account_service_admits_no_key_and_the_token_still() {
+  let callers = callers_at("http://127.0.0.1:1".to_owned());
+  let served = stood_admitting(true, TOKEN, Some(callers)).await;
+  let base = served.base.as_str();
+
+  assert_eq!(read_as(base, "/status", RECEIVER_KEY).await, 503);
+  assert_eq!(read_as(base, &chat_read(), AGENCY_KEY).await, 503);
+  // bmo-chat's admission knows one refusal of a key.
+  assert_eq!(read_as(base, "/declaration", RECEIVER_KEY).await, 403);
+  assert_eq!(read_as(base, "/declaration", TOKEN).await, 200);
+  assert_eq!(read_as(base, "/status", TOKEN).await, 200);
+}
+
+#[tokio::test]
+async fn the_relations_are_declared_under_the_unit_s_key() {
+  let account = AccountStandIn::holding(vec![]);
+  let root = tempdir().expect("a temporary folder");
+
+  std::fs::create_dir_all(root.path().join("env/identity")).unwrap();
+  std::fs::write(root.path().join("env/identity/telegram.token"), "unit-key\n").unwrap();
+
+  let lines = designed().unwrap();
+
+  assert_eq!(account.callers().await.declare(root.path()).await, Ok(lines.len()));
+
+  let declared = account.declared.lock().unwrap();
+  let (key, body) = &declared[0];
+
+  assert_eq!(key, "unit-key");
+  assert_eq!(body["relations"].as_array().map(Vec::len), Some(lines.len()));
 }

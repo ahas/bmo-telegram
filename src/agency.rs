@@ -9,6 +9,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::config::given;
+use crate::identity::{self, AGENCY};
 use crate::relations::{Relations, SUPERVISOR_OWNER, Tuple, supervisor_object};
 use crate::wire::Wire;
 
@@ -126,6 +127,8 @@ pub struct Agency {
   /// The pauses before the relation store is asked again while it does not answer, `STORE_PAUSES` from the
   /// environment.
   pub store_pauses: Vec<Duration>,
+  /// The data root whose unit key agency is asked under first; none where no key is read.
+  pub data_root: Option<PathBuf>,
 }
 
 impl Agency {
@@ -140,6 +143,7 @@ impl Agency {
       token_file: PathBuf::from(&values[1]),
       secrets: PathBuf::from(&values[2]),
       store_pauses: STORE_PAUSES.to_vec(),
+      data_root: identity::data_root(),
     })
   }
 
@@ -207,7 +211,8 @@ impl Agency {
   async fn read(&self) -> Result<Vec<Value>, String> {
     let token = std::fs::read_to_string(&self.token_file)
       .map_err(|why| format!("agency's token does not read: {why}"))?;
-    let wire = Wire::new(&self.url, token.trim());
+    let wire =
+      Wire::new(&self.url, token.trim()).under_key(identity::key(self.data_root.as_deref()), &AGENCY);
 
     let answered = tokio::time::timeout(READ_CEILING, wire.get("/supervisors"))
       .await

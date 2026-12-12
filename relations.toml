@@ -1,0 +1,40 @@
+# What this unit's own design allows, as relations, declared to the account service under the unit's key as the
+# service starts (docs/boundary-api.md, 「Who may call」). Every object stands in the `telegram/` namespace. A read
+# (GET) asks `viewer`, every other call `editor`, which also views.
+#
+# The provider's routes and `/status` are one object, `telegram/chat:provider`; `/messages` and `/history` are one
+# object, `telegram/message:all`.
+
+[[relation]]
+subject = "service:receiver"
+relation = "editor"
+object = "telegram/chat:provider"
+why = "The receiver calls every provider route: sends in the bot account's voice or a person's, rooms, members, files and the health read."
+
+[[relation]]
+subject = "service:receiver"
+relation = "act_for"
+object = "telegram/user:*"
+why = "A provider call may name the person it acts for in Acting-Account."
+
+[[relation]]
+subject = "service:agency"
+relation = "viewer"
+object = "telegram/message:all"
+why = "An agent's telegram_messages tool reads one chat's recent messages."
+
+[[relation]]
+subject = "service:agency"
+relation = "act_for"
+object = "telegram/user:*"
+why = "The tool reads for the person whose own turn calls it, named in accountId."
+
+# no relation: POST /history asks `editor` on telegram/message:all; only this unit's own `history` verb calls it,
+#   under the route token.
+# no relation: `bmo-telegram health` and the install's verification read /health and /status on the loopback under
+#   the route token, as the operator of this machine.
+# no relation: the service reaches a person's resident through the node service's runs, and the resident answers
+#   under its own token on the node's loopback; there is no second principal.
+# no relation: the calls to the Telegram Bot API and over MTProto are with an external service.
+# no relation: what this unit may do on the receiver, the node service, agency, the account service and the brain is
+#   declared by each of them in its own namespace.

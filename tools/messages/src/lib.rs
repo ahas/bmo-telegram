@@ -1,6 +1,6 @@
 //! The hosted tool that reads one chat's recent messages through the running provider (docs/tools.md): for the
 //! person whose own words the turn answers, as the receiver tells it for the turn's agent, the provider's token and
-//! loopback port and the receiver's road from the env file under the data root. Which rooms that person may read is
+//! loopback port and the receiver's road from the env file under the data root, both called under agency's key first. Which rooms that person may read is
 //! the provider's to ask of the relation store. Nothing is sent into the chat and no room is made.
 
 use std::collections::HashMap;
@@ -16,6 +16,9 @@ pub const ENTRY: &str = "bmo/telegram_messages";
 
 /// The env file under the data root the deployment writes the provider's token and port into.
 pub const ENV_FILE: &str = "env/telegram.env";
+
+/// The key of agency, in whose turns the tool runs, under the data root.
+pub const AGENCY_KEY: &str = "env/identity/agency.token";
 
 /// The variables the env file names.
 pub const TOKEN_VARIABLE: &str = "BMO_TELEGRAM_TOKEN";
@@ -152,6 +155,8 @@ pub struct Service {
   pub token: String,
   pub receiver_url: String,
   pub receiver_token: String,
+  /// The key both are called under first; none where the data root holds none.
+  pub key: Option<String>,
 }
 
 impl Service {
@@ -179,11 +184,17 @@ impl Service {
       ));
     };
 
+    let key = std::fs::read_to_string(data_root.join(AGENCY_KEY))
+      .ok()
+      .map(|key| key.trim().to_owned())
+      .filter(|key| !key.is_empty());
+
     Ok(Self {
       port,
       token,
       receiver_url,
       receiver_token,
+      key,
     })
   }
 }
@@ -237,6 +248,31 @@ fn loopback() -> Result<reqwest::Client, String> {
     .map_err(|why| format!("no client could be built: {why}"))
 }
 
+// One read of `whom` under the key and, where it refuses the key 401 or 403, once more under its token, which is all
+// a release before keys knows; under the token alone where no key is held.
+async fn got(
+  url: reqwest::Url,
+  key: Option<&str>,
+  token: &str,
+  whom: &str,
+) -> Result<reqwest::Response, String> {
+  let client = loopback()?;
+  let sent = |bearer: &str| client.get(url.clone()).bearer_auth(bearer).send();
+  let unanswered = |why: reqwest::Error| format!("{whom} did not answer: {why}");
+
+  if let Some(key) = key {
+    let answer = sent(key).await.map_err(unanswered)?;
+
+    if !matches!(answer.status().as_u16(), 401 | 403) {
+      return Ok(answer);
+    }
+
+    eprintln!("{ENTRY}: {whom} refused agency's key and was asked again under its token");
+  }
+
+  sent(token).await.map_err(unanswered)
+}
+
 /// The account the turn of `agent` acts for, as the receiver answers its `GET /acting-account`, at the root of
 /// the address the env file names.
 async fn acting(service: &Service, agent: &str) -> Result<i64, String> {
@@ -246,12 +282,7 @@ async fn acting(service: &Service, agent: &str) -> Result<i64, String> {
 
   url.query_pairs_mut().append_pair("supervisor", agent);
 
-  let answer = loopback()?
-    .get(url)
-    .bearer_auth(&service.receiver_token)
-    .send()
-    .await
-    .map_err(|why| format!("the receiver did not answer whose turn this is: {why}"))?;
+  let answer = got(url, service.key.as_deref(), &service.receiver_token, "the receiver").await?;
   let status = answer.status().as_u16();
   let body: Value = answer.json().await.unwrap_or(Value::Null);
 
@@ -282,12 +313,7 @@ async fn asked(service: &Service, account: i64, input: &Input) -> Result<String,
     }
   }
 
-  let answer = loopback()?
-    .get(url)
-    .bearer_auth(&service.token)
-    .send()
-    .await
-    .map_err(|why| format!("the provider did not answer: {why}"))?;
+  let answer = got(url, service.key.as_deref(), &service.token, "the provider").await?;
   let status = answer.status().as_u16();
   let bytes = answer.bytes().await.map_err(|why| format!("the provider answered unreadably: {why}"))?;
   let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);

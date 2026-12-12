@@ -1,16 +1,37 @@
 //! One JSON call to a service at a base address behind its bearer token: the status and body it answered,
-//! or why no answer came. The reader's seam and the receiver's needed routes both stand on it.
+//! or why no answer came. The reader's seam and the calls on agency and the account service stand on it.
 
+use bmo_chain::CALLER_KEY;
 use reqwest::Method;
 use reqwest::header::CONTENT_TYPE;
 use serde_json::Value;
 
-/// A service reached over HTTP: its base address and the token its routes take.
+use crate::identity::{Retried, refused};
+
+/// A service reached over HTTP: its base address and what a call on it carries.
 #[derive(Debug, Clone)]
 pub struct Wire {
   base: String,
-  token: String,
+  first: Carried,
+  // What a call refused 401 or 403 is sent once more with, and who is said to have refused it.
+  again: Option<(Carried, &'static Retried)>,
   client: reqwest::Client,
+}
+
+// The bearer of a call, and the unit's key where it is named beside it.
+#[derive(Debug, Clone)]
+struct Carried {
+  bearer: String,
+  caller_key: Option<String>,
+}
+
+impl Carried {
+  fn bearer(bearer: String) -> Self {
+    Self {
+      bearer,
+      caller_key: None,
+    }
+  }
 }
 
 /// What a call came to: the status and the JSON body, `Null` where the body was none or no JSON.
@@ -48,9 +69,35 @@ impl Wire {
 
     Self {
       base: base.trim_end_matches('/').to_owned(),
-      token: token.into(),
+      first: Carried::bearer(token.into()),
+      again: None,
       client,
     }
+  }
+
+  /// The same calls made under the unit's `key` first: one refused goes once more under the token, and that answer
+  /// stands. With no key they go under the token alone.
+  #[must_use]
+  pub fn under_key(mut self, key: Option<String>, retried: &'static Retried) -> Self {
+    if let Some(key) = key {
+      let token = std::mem::replace(&mut self.first.bearer, key);
+
+      self.again = Some((Carried::bearer(token), retried));
+    }
+
+    self
+  }
+
+  /// The same calls under the token, naming the unit's `key` beside it in `Caller-Key`: one refused goes once more
+  /// without the key, and that answer stands.
+  #[must_use]
+  pub fn naming_caller(mut self, key: Option<String>, retried: &'static Retried) -> Self {
+    if let Some(key) = key {
+      self.again = Some((self.first.clone(), retried));
+      self.first.caller_key = Some(key);
+    }
+
+    self
   }
 
   /// The client's builder as this wire holds it: no proxy, and the address carrying the call.
@@ -65,7 +112,8 @@ impl Wire {
 
     Self {
       base: format!("http://127.0.0.1:{port}"),
-      token: token.into(),
+      first: Carried::bearer(token.into()),
+      again: None,
       client,
     }
   }
@@ -87,7 +135,30 @@ impl Wire {
 
   async fn call(&self, method: Method, route: &str, body: Option<&Value>) -> Result<Answered, String> {
     let url = format!("{}{route}", self.base);
-    let mut request = self.client.request(method, &url).bearer_auth(&self.token);
+    let answered = self.sent(&self.first, method.clone(), &url, body).await?;
+
+    match &self.again {
+      Some((again, retried)) if refused(answered.status) => {
+        retried.say();
+
+        self.sent(again, method, &url, body).await
+      }
+      _ => Ok(answered),
+    }
+  }
+
+  async fn sent(
+    &self,
+    carried: &Carried,
+    method: Method,
+    url: &str,
+    body: Option<&Value>,
+  ) -> Result<Answered, String> {
+    let mut request = self.client.request(method, url).bearer_auth(&carried.bearer);
+
+    if let Some(key) = &carried.caller_key {
+      request = request.header(CALLER_KEY, key);
+    }
 
     if let Some(body) = body {
       let bytes = serde_json::to_vec(body).map_err(|why| why.to_string())?;

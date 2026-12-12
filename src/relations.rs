@@ -10,6 +10,7 @@ use async_trait::async_trait;
 use serde_json::{Value, json};
 
 use crate::config::given;
+use crate::identity::{self, ACCOUNT_SERVICE};
 use crate::wire::Wire;
 
 /// The relation an account that read a room is written with on the room.
@@ -139,23 +140,36 @@ impl AccountService {
 /// The relations the environment names: the account service's where it names one, else none answered.
 pub fn from_environment() -> std::sync::Arc<dyn Relations> {
   match AccountService::from_environment() {
-    Some(service) => std::sync::Arc::new(ServiceRelations::new(service)),
+    Some(service) => std::sync::Arc::new(ServiceRelations::new(service).keyed(identity::data_root())),
     None => std::sync::Arc::new(Unnamed),
   }
 }
 
-/// The account service's relation routes, under its token.
+/// The account service's relation routes, under its token, naming the unit's key beside it where one is held.
 pub struct ServiceRelations {
   service: AccountService,
+  data_root: Option<PathBuf>,
 }
 
 impl ServiceRelations {
   pub fn new(service: AccountService) -> Self {
-    Self { service }
+    Self {
+      service,
+      data_root: None,
+    }
+  }
+
+  /// The same, naming the unit's key the data root holds.
+  #[must_use]
+  pub fn keyed(mut self, data_root: Option<PathBuf>) -> Self {
+    self.data_root = data_root;
+    self
   }
 
   fn wire(&self) -> Result<Wire, String> {
-    Ok(Wire::new(self.service.address.clone(), self.service.token()?))
+    let wire = Wire::new(self.service.address.clone(), self.service.token()?);
+
+    Ok(wire.naming_caller(identity::key(self.data_root.as_deref()), &ACCOUNT_SERVICE))
   }
 }
 

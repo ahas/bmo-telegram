@@ -86,9 +86,10 @@ carries none is refused.
   `account-unavailable`, `unchangeable` and `platform`.
 - **A profile picture** is the one answer that is not JSON: its bytes, typed by `Content-Type`. Where none is
   kept, the answer is 404 `not-found`.
-- **Auth.** Every route takes `Authorization: Bearer <token>` with the service's token and answers 401 without
-  it.
-- **No caller is named** in a route, a body or a section. Sends and fetches answer every caller the same way.
+- **Auth.** Every route takes `Authorization: Bearer <token>` with the service's token, or with the key of a unit
+  the account service allows (`docs/boundary-api.md`, 「Who may call」), and answers 401 without either.
+- **No caller is named** in a route, a body or a section. Sends and fetches answer every admitted caller the same
+  way.
 - **Retrying.** A caller offers a request again only when the connection was refused. A request that reached the
   service is never made twice; a caller answered `not-ready` decides itself whether to ask again after
   `Retry-After`.

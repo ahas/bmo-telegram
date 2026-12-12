@@ -2,6 +2,7 @@
 //! keeps every hand-over and says when one came, and a router served on the loopback. The sends' own stand-ins
 //! are in `speaking`.
 
+pub mod account;
 pub mod node;
 pub mod relations;
 pub mod speaking;

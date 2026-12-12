@@ -10,14 +10,18 @@ use clap::{Parser, Subcommand};
 
 use bmo_chat::{ChatProvider, ChatReceiver, ChatReceiverLink};
 use bmo_telegram::accounts::{Accounts, OwnNumbers};
+use bmo_telegram::admission::KeyedCallers;
 use bmo_telegram::agency::Agency;
 use bmo_telegram::config::Config;
 use bmo_telegram::file_ids::FileIds;
+use bmo_telegram::identity;
 use bmo_telegram::kept_avatars::KeptAvatars;
 use bmo_telegram::lines::Lines;
 use bmo_telegram::people::People;
 use bmo_telegram::person_rooms::PersonRooms;
 use bmo_telegram::provider::TelegramProvider;
+use bmo_telegram::receiver_link::ReceiverLinks;
+use bmo_telegram::relations::AccountService;
 use bmo_telegram::routes::service;
 use bmo_telegram::seam::{Seam, Standing};
 use bmo_telegram::seen::Seen;
@@ -178,10 +182,18 @@ async fn serve() -> Result<(), String> {
   );
   // The link reads the provider's declaration at each typing mark and presence change, and drops one whose
   // capability the provider does not declare now.
-  let link = ChatReceiverLink::new(config.receiver_url.as_str(), config.receiver_token.as_str())
-    .with_road(bmo_app_transport::apply)
-    .declared_by(&provider);
-  let receiver: Arc<dyn ChatReceiver> = Arc::new(link);
+  let data_root = identity::data_root();
+  let linked = |token: &str| {
+    ChatReceiverLink::new(config.receiver_url.as_str(), token)
+      .with_road(bmo_app_transport::apply)
+      .declared_by(&provider)
+  };
+  // Under the unit's key first, with the receiver's token behind it; the token alone where no key is held.
+  let links = match identity::key(data_root.as_deref()) {
+    Some(key) => ReceiverLinks::new(linked(&key), Some(linked(&config.receiver_token))),
+    None => ReceiverLinks::new(linked(&config.receiver_token), None),
+  };
+  let receiver: Arc<dyn ChatReceiver> = Arc::new(links);
   let seam = Arc::new(Seam {
     receiver: receiver.clone(),
     seen,
@@ -201,7 +213,18 @@ async fn serve() -> Result<(), String> {
 
   let on = config.port.clone()?;
   let listener = tokio::net::TcpListener::bind(("127.0.0.1", on)).await.map_err(|why| why.to_string())?;
-  let app = service(provider.clone(), standing, &config.token);
+  let callers = AccountService::from_environment().map(|account| Arc::new(KeyedCallers::new(account)));
+
+  if let (Some(callers), Some(data_root)) = (callers.clone(), data_root) {
+    tokio::spawn(async move {
+      match callers.declare(&data_root).await {
+        Ok(declared) => println!("telegram: {declared} relations declared to the account service"),
+        Err(why) => eprintln!("telegram: the relations are not declared: {why}"),
+      }
+    });
+  }
+
+  let app = service(provider.clone(), standing, &config.token, callers);
 
   println!("telegram: serving on 127.0.0.1:{on}");
 

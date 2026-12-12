@@ -5,6 +5,7 @@
 
 pub mod accounts;
 pub mod acts;
+pub mod admission;
 pub mod agency;
 pub mod albums;
 pub mod avatar;
@@ -16,6 +17,7 @@ pub mod echoes;
 pub mod file_ids;
 pub mod files;
 pub mod gather;
+pub mod identity;
 pub mod kept_avatars;
 pub mod kinds;
 pub mod lines;
@@ -28,6 +30,7 @@ pub mod policy;
 pub mod provider;
 pub mod reader;
 pub mod reading;
+pub mod receiver_link;
 pub mod relations;
 pub mod renumbered;
 pub mod routes;

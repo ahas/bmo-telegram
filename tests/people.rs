@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use axum::Router;
+use axum::http::StatusCode;
 use axum::response::Json;
 use axum::routing::{get, post};
 use bmo_chat::{
@@ -338,6 +339,67 @@ async fn the_node_caller_token_is_presented_bare_or_with_the_sk_bmo_prefix() {
     node.run(NODE, ACCOUNT, "true", None, BTreeMap::new()).await.expect("the run ends");
     assert_eq!(presented.lock().unwrap().last().cloned(), Some(format!("Bearer {token}")));
   }
+}
+
+/// Every call on the node service goes under the unit's key first and, refused 401 or 403, once more under the caller
+/// token; another answer stands, and with no key the call is as it was.
+#[tokio::test]
+async fn the_node_service_is_called_under_the_unit_s_key_first() {
+  let presented = Arc::new(Mutex::new(Vec::<String>::new()));
+  let answering = Arc::new(Mutex::new(StatusCode::OK));
+  let heard = presented.clone();
+  let under_key = answering.clone();
+  let port = support::serve(Router::new().fallback(move |headers: axum::http::HeaderMap| {
+    let (heard, under_key) = (heard.clone(), under_key.clone());
+
+    async move {
+      let authorization = headers.get("authorization").and_then(|value| value.to_str().ok());
+      let authorization = authorization.unwrap_or_default().to_owned();
+      let status = if authorization == "Bearer unit-key" {
+        *under_key.lock().unwrap()
+      } else {
+        StatusCode::OK
+      };
+
+      heard.lock().unwrap().push(authorization);
+      (status, Json(json!({ "shell": "sh", "exitCode": 0 })))
+    }
+  }))
+  .await;
+  let root = tempfile::tempdir().unwrap();
+  let file = root.path().join("telegram-node.token");
+
+  std::fs::create_dir_all(root.path().join("env/identity")).unwrap();
+  std::fs::write(root.path().join("env/identity/telegram.token"), "unit-key\n").unwrap();
+  std::fs::write(&file, "caller-token\n").unwrap();
+
+  let node =
+    NodeService::new(&format!("http://127.0.0.1:{port}"), file.clone()).keyed(Some(root.path().to_owned()));
+  let calls = || async {
+    let run = node.run(NODE, ACCOUNT, "true", None, BTreeMap::new()).await.map(|_| ());
+    let up = node.upload(NODE, ACCOUNT, "/file", b"bytes".to_vec(), "sum").await;
+    let down = node.download(NODE, ACCOUNT, "/file").await.map(|_| ());
+
+    (run.is_ok(), up.is_ok(), down.is_ok(), std::mem::take(&mut *presented.lock().unwrap()))
+  };
+  let (key, token) = ("Bearer unit-key".to_owned(), "Bearer caller-token".to_owned());
+
+  for status in [StatusCode::UNAUTHORIZED, StatusCode::FORBIDDEN] {
+    *answering.lock().unwrap() = status;
+
+    let twice = [&key, &token, &key, &token, &key, &token].map(String::clone).to_vec();
+
+    assert_eq!(calls().await, (true, true, true, twice), "{status}");
+  }
+
+  *answering.lock().unwrap() = StatusCode::OK;
+  assert_eq!(calls().await, (true, true, true, vec![key.clone(); 3]));
+
+  *answering.lock().unwrap() = StatusCode::INTERNAL_SERVER_ERROR;
+  assert_eq!(calls().await, (false, false, false, vec![key.clone(); 3]));
+
+  std::fs::remove_file(root.path().join("env/identity/telegram.token")).unwrap();
+  assert_eq!(calls().await, (true, true, true, vec![token.clone(); 3]));
 }
 
 #[test]

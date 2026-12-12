@@ -1,19 +1,20 @@
 //! The service as one router (docs/boundary-api.md, 「Routes served」): bmo-chat's provider routes and this
-//! repository's own `/status`, `/history` and `/messages`, all under the service's token. The binary and the
-//! service's tests stand on this one assembly.
+//! repository's own `/status`, `/history` and `/messages`, all under the service's token or the key of a unit the
+//! account service allows. The binary and the service's tests stand on this one assembly.
 
 use std::sync::Arc;
 
 use axum::Router;
-use axum::extract::{Query, Request, State};
+use axum::extract::{Extension, Query, Request, State};
 use axum::http::header::AUTHORIZATION;
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, post};
-use bmo_chat::{ChatHealth, ChatProvider, ErrorCode, WireError, provider_router};
+use bmo_chat::{Admission, ChatHealth, ChatProvider, ErrorCode, WireError, provider_router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::admission::{Denial, KeyedCallers, MESSAGES, PROVIDER, relation_of};
 use crate::provider::{ReadAnswer, TelegramProvider};
 use crate::seam::Standing;
 
@@ -24,26 +25,41 @@ const WRONG_TOKEN: &str = "the token is missing or wrong";
 const DEFAULT_MAX: usize = 50;
 const LARGEST_MAX: usize = 200;
 
-/// What the service's own routes stand on: the provider, where the residents' parts stand, and the token.
+/// What the service's own routes stand on: the provider, where the residents' parts stand, the token and the units
+/// admitted under their keys.
 pub struct Served {
   provider: Arc<TelegramProvider>,
   standing: Arc<Standing>,
   token: String,
+  callers: Option<Arc<KeyedCallers>>,
 }
 
-/// The service's routes over `provider`, where the residents' parts stand in `standing`, under `token`.
-pub fn service(provider: Arc<TelegramProvider>, standing: Arc<Standing>, token: &str) -> Router {
+/// The service's routes over `provider`, where the residents' parts stand in `standing`, under `token` and, where
+/// `callers` names an account service, the keys it allows.
+pub fn service(
+  provider: Arc<TelegramProvider>,
+  standing: Arc<Standing>,
+  token: &str,
+  callers: Option<Arc<KeyedCallers>>,
+) -> Router {
+  let mut admission = Admission::token(token);
+
+  if let Some(callers) = &callers {
+    admission = admission.with_callers(callers.clone());
+  }
+
   let own = Arc::new(Served {
     provider: provider.clone(),
     standing,
     token: token.to_owned(),
+    callers,
   });
   let protocol: Arc<dyn ChatProvider> = provider;
 
-  provider_router(protocol, token).merge(own_routes(own))
+  provider_router(protocol, admission).merge(own_routes(own))
 }
 
-/// The repository's own routes, under the service's token like every other route of it.
+/// The repository's own routes, admitted as every other route of the service is.
 fn own_routes(served: Arc<Served>) -> Router {
   Router::new()
     .route("/status", get(status))
@@ -57,15 +73,43 @@ fn failure(code: ErrorCode, error: impl Into<String>) -> Response {
   WireError::new(code, error).into_response()
 }
 
-async fn authorized(State(served): State<Arc<Served>>, request: Request, next: Next) -> Response {
-  let expected = format!("Bearer {}", served.token);
-  let given = request.headers().get(AUTHORIZATION).and_then(|value| value.to_str().ok());
+/// The key a unit's call to one of the repository's own routes was admitted under, for the route to ask about the
+/// person it reads for.
+#[derive(Clone)]
+struct CallerKey(Arc<str>);
 
-  if given == Some(expected.as_str()) {
-    next.run(request).await
-  } else {
-    failure(ErrorCode::Unauthorized, WRONG_TOKEN.to_owned())
+fn denied(denial: Denial) -> Response {
+  match denial {
+    Denial::Forbidden => failure(ErrorCode::Forbidden, "the key's unit may not make this call"),
+    Denial::Unchecked => {
+      failure(ErrorCode::NotReady, "the account service did not answer, so the key was not judged")
+    }
   }
+}
+
+async fn authorized(State(served): State<Arc<Served>>, mut request: Request, next: Next) -> Response {
+  let bearer = request
+    .headers()
+    .get(AUTHORIZATION)
+    .and_then(|value| value.to_str().ok())
+    .and_then(|value| value.strip_prefix("Bearer "));
+
+  if bearer == Some(served.token.as_str()) {
+    return next.run(request).await;
+  }
+
+  let (Some(key), Some(callers)) = (bearer.map(Arc::<str>::from), &served.callers) else {
+    return failure(ErrorCode::Unauthorized, WRONG_TOKEN.to_owned());
+  };
+  let object = if request.uri().path() == "/status" { PROVIDER } else { MESSAGES };
+
+  if let Err(denial) = callers.holds(&key, relation_of(request.method()), object).await {
+    return denied(denial);
+  }
+
+  request.extensions_mut().insert(CallerKey(key));
+
+  next.run(request).await
 }
 
 // An answer of one part of the service: where it stands, and why it stands down where it does.
@@ -90,7 +134,11 @@ struct MessagesQuery {
 /// One chat's recent messages for the account the call names, where the relation store says it may read the room,
 /// read through an account that read the room, without a room standing for it and nothing sent into the chat; or,
 /// where the chat is named by its title, the rooms that name could mean among those, so the caller picks.
-async fn messages(State(served): State<Arc<Served>>, Query(asked): Query<MessagesQuery>) -> Response {
+async fn messages(
+  State(served): State<Arc<Served>>,
+  caller: Option<Extension<CallerKey>>,
+  Query(asked): Query<MessagesQuery>,
+) -> Response {
   let chat = asked.chat.trim();
 
   if chat.is_empty() {
@@ -100,6 +148,13 @@ async fn messages(State(served): State<Arc<Served>>, Query(asked): Query<Message
   let Some(account) = asked.account_id else {
     return failure(ErrorCode::BadRequest, "accountId is required".to_owned());
   };
+
+  if let (Some(Extension(CallerKey(key))), Some(callers)) = (caller, &served.callers)
+    && let Err(denial) = callers.acts_for(&key, account).await
+  {
+    return denied(denial);
+  }
+
   let max = asked.max.unwrap_or(DEFAULT_MAX).clamp(1, LARGEST_MAX);
 
   match served.provider.read_messages(account, chat, max, asked.since).await {
