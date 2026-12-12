@@ -509,11 +509,6 @@ impl TelegramProvider {
     .await
   }
 
-  /// Whether the receiving side reads a room the bot is not in through an account (docs/telegram.md, 「The rooms」).
-  pub fn read_by_receiver(&self, room: i64) -> bool {
-    self.accounts.read_through(room).is_some()
-  }
-
   /// A room the bot is not in, under `title`, as the receiving side's reading of it makes it (docs/telegram.md, 「The
   /// rooms」): read through an account, the account's own number as its identity, both voices and no person of a
   /// one-to-one; otherwise read-only, no identity, its own voice alone and the person of a one-to-one, `person`.

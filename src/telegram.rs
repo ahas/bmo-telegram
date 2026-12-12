@@ -309,25 +309,6 @@ impl Telegram {
     }
   }
 
-  /// A room of the person's account the bot is not in, as the protocol shapes it under `title` (docs/telegram.md,
-  /// 「The rooms」). Where the receiving side reads it, it can be answered in the avatar: it takes the person's own
-  /// voice and the avatar's, and no person of a one-to-one is named, since the person in it speaks with the
-  /// account's person. Otherwise it is read-only: the person's own voice alone, and no number of the provider's
-  /// own, so its identity is null.
-  pub fn account_room_of(&self, chat_id: i64, title: Option<String>, read: bool) -> ProviderRoom {
-    if read {
-      return ProviderRoom {
-        private_to: None,
-        ..self.room_of(chat_id, title, vec![ChatVoice::HumanReader, ChatVoice::HumanAvatar])
-      };
-    }
-
-    ProviderRoom {
-      identity: None,
-      ..self.room_of(chat_id, title, vec![ChatVoice::HumanReader])
-    }
-  }
-
   /// Every room the provider has seen.
   pub fn seen_rooms(&self) -> Vec<i64> {
     self.seen.sighted().rooms.into_iter().collect()
