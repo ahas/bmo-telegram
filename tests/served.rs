@@ -13,13 +13,13 @@ use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, post};
 use bmo_chat::{ChatAvatarKind, ChatProvider, ChatReceiver, ChatReceiverLink};
 use bmo_telegram::accounts::Accounts;
-use bmo_telegram::admission::{KeyedCallers, designed};
+use bmo_telegram::admission::{Denial, KeyedCallers, PROVIDER, designed};
 use bmo_telegram::file_ids::FileIds;
 use bmo_telegram::kept_avatars::KeptAvatars;
 use bmo_telegram::person_rooms::{FIRST_ROOM, PersonRooms};
 use bmo_telegram::policy::POLICY;
 use bmo_telegram::provider::TelegramProvider;
-use bmo_telegram::relations::{OWNER as OWNER_RELATION, Tuple, VIEWER, room_object};
+use bmo_telegram::relations::{AccountService, OWNER as OWNER_RELATION, Tuple, VIEWER, room_object};
 use bmo_telegram::routes::service;
 use bmo_telegram::seam::{Seam, Standing};
 use bmo_telegram::seen::Seen;
@@ -1302,4 +1302,38 @@ async fn the_relations_are_declared_under_the_unit_s_key() {
 
   assert_eq!(key, "unit-key");
   assert_eq!(body["relations"].as_array().map(Vec::len), Some(lines.len()));
+}
+
+#[tokio::test]
+async fn a_caller_is_checked_under_the_unit_s_key_and_once_more_without_it_where_that_is_refused() {
+  let account = AccountStandIn::holding(designed().unwrap());
+  let root = tempdir().expect("a temporary folder");
+
+  std::fs::create_dir_all(root.path().join("env/identity")).unwrap();
+  std::fs::write(root.path().join("env/identity/telegram.token"), "unit-key\n").unwrap();
+
+  let service = AccountService {
+    address: account.address().await,
+    token: Some("web-token".to_owned()),
+    token_file: None,
+  };
+  let callers = KeyedCallers::new(service).keyed(Some(root.path().to_owned()));
+
+  for (refusing, presented) in [
+    (None, vec!["unit-key"]),
+    (Some(401), vec!["unit-key", ""]),
+    (Some(403), vec!["unit-key", ""]),
+  ] {
+    *account.refusing.lock().unwrap() = refusing;
+    account.presented.lock().unwrap().clear();
+
+    assert_eq!(callers.holds(RECEIVER_KEY, "editor", PROVIDER).await, Ok(()), "{refusing:?}");
+    assert_eq!(*account.presented.lock().unwrap(), presented, "{refusing:?}");
+  }
+
+  *account.refusing.lock().unwrap() = Some(500);
+  account.presented.lock().unwrap().clear();
+
+  assert_eq!(callers.holds(RECEIVER_KEY, "editor", PROVIDER).await, Err(Denial::Unchecked));
+  assert_eq!(*account.presented.lock().unwrap(), ["unit-key"]);
 }

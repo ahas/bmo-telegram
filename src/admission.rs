@@ -1,15 +1,15 @@
 //! Who may call this service beside its own token (docs/boundary-api.md, 「Who may call」): a unit under a key of
 //! its own, whose relation the account service answers, and the relations of `relations.toml` declared to it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use axum::http::Method;
-use bmo_chain::{Chain, Designed, identity_key, read_designed};
+use bmo_chain::{Chain, Designed, Verdict, identity_key, read_designed};
 use bmo_chat::{Call, Callers};
 
-use crate::identity::NAMESPACE;
+use crate::identity::{self, NAMESPACE};
 use crate::relations::AccountService;
 
 /// The unit's own relations, built into the binary.
@@ -47,11 +47,21 @@ pub enum Denial {
 /// The units that call under a key of their own, as the account service answers for them.
 pub struct KeyedCallers {
   service: AccountService,
+  data_root: Option<PathBuf>,
 }
 
 impl KeyedCallers {
   pub fn new(service: AccountService) -> Self {
-    Self { service }
+    Self {
+      service,
+      data_root: None,
+    }
+  }
+
+  /// The same asks naming the unit's key under `data_root` beside the token.
+  pub fn keyed(mut self, data_root: Option<PathBuf>) -> Self {
+    self.data_root = data_root;
+    self
   }
 
   // The account service asked with its token as it stands at this call.
@@ -77,14 +87,31 @@ impl KeyedCallers {
     Ok(lines.len())
   }
 
-  /// Whether the unit behind `key` holds `relation` on `object`.
-  pub async fn holds(&self, key: &str, relation: &str, object: &str) -> Result<(), Denial> {
-    let verdict = match self.chain() {
-      Ok(chain) => chain.check_caller(key, relation, object, None).await,
-      Err(why) => Err(why),
+  // `POST /callers/check` under the unit's key and, where the account service refuses that, without it.
+  async fn verdict(&self, key: &str, relation: &str, object: &str) -> Result<Verdict, String> {
+    let own = identity::key(self.data_root.as_deref());
+    let keyed = own.is_some();
+    let verdict = self.chain()?.keyed(own).check_caller(key, relation, object, None).await;
+    // The chain client says a refusal's status in these words and no other way.
+    let refused = |why: &String| {
+      [401, 403]
+        .iter()
+        .any(|status| *why == format!("the account service answered {status} to the caller check"))
     };
 
     match verdict {
+      Err(why) if keyed && refused(&why) => {
+        identity::ACCOUNT_SERVICE.say();
+
+        self.chain()?.check_caller(key, relation, object, None).await
+      }
+      other => other,
+    }
+  }
+
+  /// Whether the unit behind `key` holds `relation` on `object`.
+  pub async fn holds(&self, key: &str, relation: &str, object: &str) -> Result<(), Denial> {
+    match self.verdict(key, relation, object).await {
       Ok(verdict) if verdict.holds => Ok(()),
       Ok(_) => Err(Denial::Forbidden),
       Err(why) => {

@@ -4,7 +4,7 @@
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::Json;
 use axum::routing::{post, put};
 use bmo_chain::Designed;
@@ -23,6 +23,10 @@ pub const OTHER_KEY: &str = "other-key";
 pub struct AccountStandIn {
   pub lines: Mutex<Vec<Designed>>,
   pub asked: Mutex<Vec<Value>>,
+  /// The `Caller-Key` each check named, empty where it named none.
+  pub presented: Mutex<Vec<String>>,
+  /// The status a check that names a `Caller-Key` is refused with.
+  pub refusing: Mutex<Option<u16>>,
   /// Each declaration: the `Caller-Key` it named and its body.
   pub declared: Mutex<Vec<(String, Value)>>,
 }
@@ -56,17 +60,28 @@ impl AccountStandIn {
 
   /// The callers judged by this stand-in, served on the loopback.
   pub async fn callers(self: &Arc<Self>) -> Arc<KeyedCallers> {
+    callers_at(self.address().await)
+  }
+
+  /// The stand-in served on the loopback.
+  pub async fn address(self: &Arc<Self>) -> String {
     let checked = self.clone();
     let declared = self.clone();
     let router = Router::new()
       .route(
         "/callers/check",
-        post(move |Json(asked): Json<Value>| async move {
+        post(move |headers: HeaderMap, Json(asked): Json<Value>| async move {
+          let own = headers.get("caller-key").and_then(|value| value.to_str().ok()).unwrap_or_default();
+          let refusing = *checked.refusing.lock().unwrap();
+          let refused = refusing
+            .filter(|_| !own.is_empty())
+            .and_then(|status| StatusCode::from_u16(status).ok());
           let verdict = checked.verdict(&asked);
 
+          checked.presented.lock().unwrap().push(own.to_owned());
           checked.asked.lock().unwrap().push(asked);
 
-          Json(verdict)
+          (refused.unwrap_or(StatusCode::OK), Json(verdict))
         }),
       )
       .route(
@@ -80,7 +95,7 @@ impl AccountStandIn {
         }),
       );
 
-    callers_at(format!("http://127.0.0.1:{}", serve(router).await))
+    format!("http://127.0.0.1:{}", serve(router).await)
   }
 }
 

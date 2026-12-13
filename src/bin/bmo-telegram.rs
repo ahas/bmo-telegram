@@ -213,7 +213,8 @@ async fn serve() -> Result<(), String> {
 
   let on = config.port.clone()?;
   let listener = tokio::net::TcpListener::bind(("127.0.0.1", on)).await.map_err(|why| why.to_string())?;
-  let callers = AccountService::from_environment().map(|account| Arc::new(KeyedCallers::new(account)));
+  let callers = AccountService::from_environment()
+    .map(|account| Arc::new(KeyedCallers::new(account).keyed(identity::data_root())));
 
   if let (Some(callers), Some(data_root)) = (callers.clone(), data_root) {
     tokio::spawn(async move {
