@@ -97,7 +97,8 @@ same file names.
 Every call on another unit goes under this unit's key, `env/identity/telegram.token` under the data root
 (`BMO_DATA_DIR`, else `~/.local/share/bmo/data`), which the deployment makes. A unit that refuses it 401 or 403
 is asked once more as each section below states for a call without a key, and that answer stands; the service
-says so once for each unit, naming no credential. Where no key is held, the call is made that way alone.
+says so once for each unit, naming no credential. Where no key is held, the call is made that way alone. The
+declaration of `relations.toml` needs the key and is not repeated without it.
 
 ## Calls made on the receiver
 
