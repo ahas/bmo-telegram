@@ -9,12 +9,12 @@
 import bigInt from "big-integer";
 
 import { CatchUp, telegramSource } from "./catchup";
-import { fileIdOf, messageFileKind, messageHasPhoto, pictureOf, readerFileOf, seconds } from "./media";
+import { fileIdOf, messageFileKind, messageHasPhoto, pictureOf, readerFileOf, readerMark } from "./media";
 import { deletionsOf, reactionsOf, SeenMessages } from "./aftermath";
 import { providerMessageId } from "./numbering";
 import { quotedPassageOf } from "./quote";
 import { mtproto, mtprotoEvents, mtprotoSessions } from "./mtproto";
-import { fill, POLICY } from "./policy";
+import { POLICY } from "./policy";
 import { RoomTells, startHearing, systemClock } from "./presence";
 import { accountListed, ReadCounts, readUpTo } from "./reads";
 import { base64Of, handedMessage, roomFacts } from "./service";
@@ -34,42 +34,6 @@ export interface ReaderDeps {
   service: Service;
   sends: OwnSends;
   albums: AlbumNames;
-}
-
-const kinds = POLICY.kinds;
-
-// The mark a wordless message from another bot is handed over under, in the words the bot account's
-// reading uses for the same kinds.
-export function readerMark(message: Api.Message, carriesPhoto: boolean): string {
-  if (carriesPhoto) {
-    return fill(kinds.photo, { caption: "" });
-  }
-
-  const { Api } = mtproto();
-  const attributes = message.document?.attributes ?? [];
-  const sticker = attributes.find((one): one is Api.DocumentAttributeSticker => one instanceof Api.DocumentAttributeSticker);
-
-  if (sticker !== undefined) {
-    return fill(kinds.sticker, { emoji: ` ${sticker.alt}`, set: "" });
-  }
-
-  const video = attributes.find((one): one is Api.DocumentAttributeVideo => one instanceof Api.DocumentAttributeVideo);
-
-  if (video !== undefined) {
-    const duration = seconds(Math.round(video.duration));
-
-    if (video.roundMessage === true) {
-      return fill(kinds.video_note, { duration });
-    }
-
-    return attributes.some((one) => one instanceof Api.DocumentAttributeAnimated)
-      ? fill(kinds.gif, { duration })
-      : fill(kinds.video, { duration, caption: "" });
-  }
-
-  const name = attributes.find((one): one is Api.DocumentAttributeFilename => one instanceof Api.DocumentAttributeFilename);
-
-  return fill(kinds.document, { name: ` ${name?.fileName ?? kinds.unnamed_file}`, caption: "" });
 }
 
 // The sticker a message is, in the bot account's reading's shape as far as the account can tell it: its emoji,

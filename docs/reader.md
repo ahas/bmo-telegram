@@ -244,7 +244,8 @@ missed, so the resident keeps the account's update sequences itself and asks Tel
   and a fill reaching it would hand it over again. The walk's progress is left as it stands.
 - **What a line out of the history says.** A picture says so, whether or not it was captioned; a message that
   is only words is handed over exactly as it was said. Every line with words or a picture is handed over,
-  whoever said it, the account's own under the account's own number.
+  whoever said it, the account's own under the account's own number. A fill also hands over a file or a sticker
+  sent without words, under the mark the live reading gives it and without its bytes.
 
 ## Typing and presence
 

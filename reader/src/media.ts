@@ -5,7 +5,7 @@
 
 import { accountMessageId } from "./numbering";
 import { mtproto } from "./mtproto";
-import { POLICY } from "./policy";
+import { fill, POLICY } from "./policy";
 
 import type { Api, TelegramClient } from "telegram";
 import type { MessageFile } from "./service";
@@ -45,6 +45,40 @@ export function seconds(total: number | undefined): string {
   }
 
   return ` ${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
+// The mark a wordless message is handed over under, in the words the bot account's reading uses for the same
+// kinds.
+export function readerMark(message: Api.Message, carriesPhoto: boolean): string {
+  if (carriesPhoto) {
+    return fill(POLICY.kinds.photo, { caption: "" });
+  }
+
+  const { Api } = mtproto();
+  const attributes = message.document?.attributes ?? [];
+  const sticker = attributes.find((one): one is Api.DocumentAttributeSticker => one instanceof Api.DocumentAttributeSticker);
+
+  if (sticker !== undefined) {
+    return fill(POLICY.kinds.sticker, { emoji: ` ${sticker.alt}`, set: "" });
+  }
+
+  const video = attributes.find((one): one is Api.DocumentAttributeVideo => one instanceof Api.DocumentAttributeVideo);
+
+  if (video !== undefined) {
+    const duration = seconds(Math.round(video.duration));
+
+    if (video.roundMessage === true) {
+      return fill(POLICY.kinds.video_note, { duration });
+    }
+
+    return attributes.some((one) => one instanceof Api.DocumentAttributeAnimated)
+      ? fill(POLICY.kinds.gif, { duration })
+      : fill(POLICY.kinds.video, { duration, caption: "" });
+  }
+
+  const name = attributes.find((one): one is Api.DocumentAttributeFilename => one instanceof Api.DocumentAttributeFilename);
+
+  return fill(POLICY.kinds.document, { name: ` ${name?.fileName ?? POLICY.kinds.unnamed_file}`, caption: "" });
 }
 
 function documentFileName(document: Api.Document): string | undefined {

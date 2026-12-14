@@ -100,9 +100,9 @@ describe("a room's walk", () => {
     ]);
   });
 
-  test("a fill hands over lines as Telegram's wire gives them, a quote and a plain one", async () => {
+  test("a fill hands over lines as Telegram's wire gives them: a quote, a plain one and a wordless sticker", async () => {
     const { Api } = mtproto();
-    const line = (id: number, header?: Record<string, unknown>) =>
+    const line = (id: number, header?: Record<string, unknown>, fields: Record<string, unknown> = {}) =>
       offTheWire(
         new Api.Message({
           id,
@@ -111,9 +111,26 @@ describe("a room's walk", () => {
           message: `words ${id}`,
           date: 1_700_000_000 + id,
           ...(header === undefined ? {} : { replyTo: new Api.MessageReplyHeader(header as never) }),
+          ...fields,
         } as never),
       );
-    const lines = [line(32, { replyToMsgId: 30, quote: true, quoteText: "the chosen part" }), line(31)];
+    const sticker = new Api.MessageMediaDocument({
+      document: new Api.Document({
+        id: 900n as never,
+        accessHash: 2n as never,
+        fileReference: Buffer.from([]),
+        date: 1,
+        mimeType: "application/x-tgsticker",
+        size: 20n as never,
+        dcId: 2,
+        attributes: [new Api.DocumentAttributeSticker({ alt: "💭", stickerset: new Api.InputStickerSetEmpty() })],
+      } as never),
+    });
+    const lines = [
+      line(32, { replyToMsgId: 30, quote: true, quoteText: "the chosen part" }),
+      line(31),
+      line(29, undefined, { message: "", media: sticker }),
+    ];
     const client = {
       getEntity: async (peer: number) => ({ id: peer }),
       getDialogs: async () => [],
@@ -126,14 +143,17 @@ describe("a room's walk", () => {
 
     const outcome = await fillNamedRoom({ client, peers, service, store: new ReaderStore(":memory:") }, chatId, 0);
 
-    expect(outcome).toEqual({ handed: 2, kept: 2, reachedTop: false });
+    expect(outcome).toEqual({ handed: 3, kept: 3, reachedTop: false });
     expect(
       service.handed.map((one) =>
-        one.kind === "message" ? [one.messageId, one.message.replyToMessageId, one.message.context?.quotedPassage ?? null] : null,
+        one.kind === "message"
+          ? [one.messageId, one.message.text, one.message.replyToMessageId, one.message.context?.quotedPassage ?? null]
+          : null,
       ),
     ).toEqual([
-      [32, 30, "the chosen part"],
-      [31, null, null],
+      [32, "words 32", 30, "the chosen part"],
+      [31, "words 31", null, null],
+      [29, "[Sticker 💭]", null, null],
     ]);
   });
 

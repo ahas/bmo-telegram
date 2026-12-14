@@ -4,7 +4,7 @@
 // same way, under the numbers the live reading gives its messages.
 
 import { basicGroup, providerMessageId } from "./numbering";
-import { peerOf } from "./media";
+import { messageHasPhoto, peerOf, readerMark } from "./media";
 import { mtproto } from "./mtproto";
 import { fill, POLICY } from "./policy";
 import { quotedPassageOf } from "./quote";
@@ -154,6 +154,7 @@ async function handLine(
   const { peers, service } = deps;
   const hasPhoto = message.photo !== undefined && message.photo !== null;
   const text = message.message ?? "";
+  const wordlessFile = text === "" && !hasPhoto && message.document !== undefined;
   const senderId = senderIdOf(message, peers);
   let senderName = senderId === null ? "unknown" : names.get(senderId);
 
@@ -181,7 +182,7 @@ async function handLine(
       senderId,
       senderName: senderName ?? "unknown",
       sentAt: message.date,
-      text: historyMessageText(hasPhoto, text),
+      text: wordlessFile ? readerMark(message, messageHasPhoto(message)) : historyMessageText(hasPhoto, text),
       replyToMessageId: replyTo === null ? null : number(replyTo),
       context: quotedPassage === null ? {} : { quotedPassage },
       room: roomFacts(chatId, peers.botId),
@@ -289,12 +290,11 @@ export async function walkNamedRoom(deps: HistoryDeps, chatId: number, options: 
   return await walkRoom(deps, await namedRoom(deps, chatId), options);
 }
 
-/** A room's recent past, every line said since `sinceMs` (epoch milliseconds), newest first, handed over as
- * history under the number the live reading gives it, so the receiver keeps only the lines it lacks. Only a room
- * the account numbers as the live reading does is filled: a supergroup or a channel, a one-to-one, or a basic group
- * whose people are the account's; any other is refused before its past is read, as is a room the service does not
- * name. The
- * walk's progress is left as it stands. */
+/** A room's recent past, every line said since `sinceMs` (epoch milliseconds), newest first, a file sent without
+ * words among them, handed over as history under the number the live reading gives it, so the receiver keeps only
+ * the lines it lacks. Only a room the account numbers as the live reading does is filled: a supergroup or a
+ * channel, a one-to-one, or a basic group whose people are the account's; any other is refused before its past is
+ * read, as is a room the service does not name. The walk's progress is left as it stands. */
 export async function fillNamedRoom(deps: HistoryDeps, chatId: number, sinceMs: number): Promise<HistoryOutcome> {
   await namedRoom(deps, chatId);
 
@@ -316,7 +316,7 @@ export async function fillNamedRoom(deps: HistoryDeps, chatId: number, sinceMs: 
       break;
     }
 
-    if (!(message instanceof mtproto().Api.Message) || !sayable(message)) {
+    if (!(message instanceof mtproto().Api.Message) || (!sayable(message) && message.document === undefined)) {
       continue;
     }
 
