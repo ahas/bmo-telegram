@@ -4,16 +4,17 @@
 
 import type { Api } from "telegram";
 
-export function quotedPassageOf(header: Api.TypeMessageReplyHeader | undefined): string | null {
-  if (header === undefined || header.className !== "MessageReplyHeader") {
+// An optional field Telegram leaves out is read off the wire as null, the header itself among them.
+export function quotedPassageOf(header: Api.TypeMessageReplyHeader | null | undefined): string | null {
+  if (header?.className !== "MessageReplyHeader") {
     return null;
   }
 
   const { quote, quoteText, replyToMsgId, replyToPeerId } = header;
 
-  if (quote !== true || replyToMsgId === undefined || replyToPeerId !== undefined) {
+  if (quote !== true || replyToMsgId == null || replyToPeerId != null) {
     return null;
   }
 
-  return quoteText === undefined || quoteText === "" ? null : quoteText;
+  return quoteText || null;
 }

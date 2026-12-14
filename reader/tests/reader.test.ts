@@ -14,7 +14,7 @@ import { entitiesOf, messageUpdate } from "../src/catchup";
 import { SeenMessages } from "../src/aftermath";
 import { handsOver, ingest, updateHand } from "../src/reader";
 import { OwnSends } from "../src/sends";
-import { keptService, OWNER_ID } from "./support";
+import { keptService, offTheWire, OWNER_ID } from "./support";
 
 import type { TelegramClient } from "telegram";
 import type { NewMessageEvent } from "telegram/events";
@@ -149,6 +149,45 @@ describe("ingest", () => {
       [providerMessageId(roomId, 321), providerMessageId(roomId, 305), null],
       [providerMessageId(roomId, 322), providerMessageId(roomId, 305), null],
       [providerMessageId(roomId, 323), providerMessageId(roomId, 305), null],
+    ]);
+  });
+
+  test("another bot's messages as Telegram's wire gives them cross: a plain one, a reply and a quote", async () => {
+    const { Api } = mtproto();
+    const { service, deps } = readerOf({ listened: true, people: false, tells: false });
+    const supergroup = -1_000_000_000_007;
+    const sender = new Api.User({ id: bigInt(9), firstName: "Other", bot: true } as never);
+    const read = (id: number, header?: Record<string, unknown>): NewMessageEvent => {
+      const message = offTheWire(
+        new Api.Message({
+          id,
+          peerId: new Api.PeerChannel({ channelId: bigInt(7) }),
+          fromId: new Api.PeerUser({ userId: bigInt(9) }),
+          message: `words ${id}`,
+          date: 1_700_000_000,
+          ...(header === undefined ? {} : { replyTo: new Api.MessageReplyHeader(header as never) }),
+        } as never),
+      );
+
+      Object.assign(message, { getSender: async () => sender, getChat: async () => sender });
+
+      return { message, chatId: bigInt(supergroup) } as unknown as NewMessageEvent;
+    };
+
+    await ingest(deps, client, read(330));
+    await ingest(deps, client, read(331, { replyToMsgId: 305 }));
+    await ingest(deps, client, read(332, { replyToMsgId: 305, quote: true, quoteText: "the chosen part" }));
+
+    expect(
+      service.handed.map((one) =>
+        one.kind === "message"
+          ? [one.messageId, one.message.text, one.message.replyToMessageId, one.message.context?.quotedPassage ?? null]
+          : null,
+      ),
+    ).toEqual([
+      [330, "words 330", null, null],
+      [331, "words 331", 305, null],
+      [332, "words 332", 305, "the chosen part"],
     ]);
   });
 

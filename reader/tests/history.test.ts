@@ -15,7 +15,7 @@ import {
 import { providerMessageId } from "../src/numbering";
 import { mtproto } from "../src/mtproto";
 import { ReaderStore } from "../src/store";
-import { BOT_ID, keptService, OWNER_ID } from "./support";
+import { BOT_ID, keptService, offTheWire, OWNER_ID } from "./support";
 import { gatherOneToOnes } from "../src/history";
 
 import type { TelegramClient } from "telegram";
@@ -97,6 +97,43 @@ describe("a room's walk", () => {
     ).toEqual([
       [providerMessageId(-5000000002, 22), providerMessageId(-5000000002, 10), "the chosen part"],
       [providerMessageId(-5000000002, 21), providerMessageId(-5000000002, 10), null],
+    ]);
+  });
+
+  test("a fill hands over lines as Telegram's wire gives them, a quote and a plain one", async () => {
+    const { Api } = mtproto();
+    const line = (id: number, header?: Record<string, unknown>) =>
+      offTheWire(
+        new Api.Message({
+          id,
+          peerId: new Api.PeerChannel({ channelId: 2n as never }),
+          fromId: new Api.PeerUser({ userId: 9n as never }),
+          message: `words ${id}`,
+          date: 1_700_000_000 + id,
+          ...(header === undefined ? {} : { replyTo: new Api.MessageReplyHeader(header as never) }),
+        } as never),
+      );
+    const lines = [line(32, { replyToMsgId: 30, quote: true, quoteText: "the chosen part" }), line(31)];
+    const client = {
+      getEntity: async (peer: number) => ({ id: peer }),
+      getDialogs: async () => [],
+      iterMessages: async function* () {
+        yield* lines;
+      },
+    } as unknown as TelegramClient;
+    const chatId = -1_000_000_000_002;
+    const service = keptService({ kept: true, rooms: [{ chatId, oldestMessageId: null, oldestSentAt: null }] });
+
+    const outcome = await fillNamedRoom({ client, peers, service, store: new ReaderStore(":memory:") }, chatId, 0);
+
+    expect(outcome).toEqual({ handed: 2, kept: 2, reachedTop: false });
+    expect(
+      service.handed.map((one) =>
+        one.kind === "message" ? [one.messageId, one.message.replyToMessageId, one.message.context?.quotedPassage ?? null] : null,
+      ),
+    ).toEqual([
+      [32, 30, "the chosen part"],
+      [31, null, null],
     ]);
   });
 

@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { mtproto } from "../src/mtproto";
 import { readerHandler } from "../src/routes";
 
 import type { Clock } from "../src/presence";
@@ -35,6 +36,15 @@ export function sweepScratch(): void {
 export interface KeptService extends Service {
   handed: Inbound[];
   changed: { pictures: AvatarPicture[]; gone: AvatarGone[] }[];
+}
+
+/** A message as the account reads it off Telegram's wire, where every optional field left out is null. */
+export function offTheWire<T extends { getBytes(): Buffer }>(object: T): T {
+  mtproto();
+
+  const { BinaryReader } = require("telegram/extensions") as typeof import("telegram/extensions");
+
+  return new BinaryReader(object.getBytes()).tgReadObject() as T;
 }
 
 /** A service that keeps every hand-over, names the rooms it is given, and has seen what it is told. */
