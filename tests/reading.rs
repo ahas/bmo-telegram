@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use bmo_chat::{ChatFileKind, ChatVoice, MessageOrigin, RoomFacts};
+use bmo_chat::{ChatFileKind, ChatVoice, MessageOrigin, MessagePlace, RoomFacts};
 use bmo_telegram::albums::{AlbumNames, KEPT};
 use bmo_telegram::file_ids::FileIds;
 use bmo_telegram::files::audio_type;
@@ -293,6 +293,69 @@ fn the_other_kinds_are_kept_as_placeholders_and_the_bots_own_service_messages_ar
   );
 
   assert!(matches!(read(&message(&pinned_by_bot), ME, true), Reading::Nothing));
+}
+
+// A message of a shared place as the Bot API sends it: a venue's carries `location` beside `venue`.
+fn placed(kind: &str) -> String {
+  format!(
+    r#"{{ "message_id": 8, "date": 5, "chat": {{ "id": -5, "type": "group" }}, "from": {{ "id": 9, "is_bot": false, "first_name": "Tester" }}, {kind} }}"#
+  )
+}
+
+fn point(latitude: f64, longitude: f64, live: bool) -> MessagePlace {
+  MessagePlace {
+    latitude,
+    longitude,
+    live,
+    title: None,
+    address: None,
+  }
+}
+
+#[test]
+fn a_shared_place_is_handed_over_beside_its_placeholder() {
+  let spot = r#""location": { "latitude": 37.5, "longitude": 127 }"#;
+  let moving = r#""location": { "latitude": 37.5, "longitude": 127, "live_period": 60 }"#;
+  let venue = format!(r#"{spot}, "venue": {{ "title": "Cafe", "address": "1 Main St", {spot} }}"#);
+  let named = MessagePlace {
+    title: Some("Cafe".into()),
+    address: Some("1 Main St".into()),
+    ..point(37.5, 127.0, false)
+  };
+  let venue_text = fill(
+    &kinds().venue,
+    &[("title", "Cafe"), ("address", "1 Main St"), ("latitude", "37.5"), ("longitude", "127")],
+  );
+  let spot_text = fill(&kinds().location, &[("latitude", "37.5"), ("longitude", "127"), ("live", "")]);
+  let moving_text = fill(
+    &kinds().location,
+    &[("latitude", "37.5"), ("longitude", "127"), ("live", kinds().location_live.as_str())],
+  );
+  let cases = [
+    (spot, spot_text, point(37.5, 127.0, false)),
+    (moving, moving_text, point(37.5, 127.0, true)),
+    (venue.as_str(), venue_text, named),
+  ];
+
+  for (kind, text, place) in cases {
+    let Reading::Said(handed) = read(&message(&placed(kind)), ME, true) else {
+      panic!("{kind} is said");
+    };
+
+    assert_eq!(handed.text, text);
+    assert_eq!(handed.context.place, Some(place));
+    assert_eq!(handed.context.spoken_text, None);
+  }
+}
+
+#[test]
+fn an_edit_of_a_live_location_carries_where_the_sender_is_now() {
+  let json =
+    placed(r#""edit_date": 9, "location": { "latitude": 37.6, "longitude": 127.1, "live_period": 60 }"#);
+  let raw: Value = serde_json::from_str(&json).unwrap();
+  let handed = read_edit(&message(&json), &raw, ME).said.unwrap();
+
+  assert_eq!(handed.context.place, Some(point(37.6, 127.1, true)));
 }
 
 #[test]

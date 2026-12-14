@@ -6,6 +6,7 @@
 import { resolveEntity, senderIdOf, senderNameOf } from "./history";
 import { peerOf, seconds } from "./media";
 import { mtproto } from "./mtproto";
+import { placeMark, placeOf } from "./place";
 import { fill, POLICY } from "./policy";
 
 import type { Api, TelegramClient } from "telegram";
@@ -46,6 +47,10 @@ export function placeholderOf(message: Api.Message): string {
   const caption = text === "" ? "" : ` ${text}`;
 
   if (message.photo !== undefined && message.photo !== null) return fill(POLICY.kinds.photo, { caption });
+
+  const place = placeOf(message);
+
+  if (place !== null) return placeMark(place);
 
   const document = message.document;
 

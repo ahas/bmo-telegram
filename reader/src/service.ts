@@ -34,6 +34,16 @@ export interface HandedContext {
   metadata?: unknown;
   carriesFile?: boolean;
   tag?: string;
+  place?: MessagePlace;
+}
+
+/** A place a message shares (bmo-chat's `docs/contract.md`, 「Context」). */
+export interface MessagePlace {
+  latitude: number;
+  longitude: number;
+  live: boolean;
+  title?: string;
+  address?: string;
 }
 
 /** What the service says of reading a room: whether the receiver listens to it, whether a person's words in it

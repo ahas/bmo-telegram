@@ -8,7 +8,7 @@ use bmo_chat::{
 use serde_json::{Map, Value};
 
 use crate::VIA;
-use crate::kinds::{Message, User, describe, forwarded_from, is_image_file};
+use crate::kinds::{Message, User, describe, forwarded_from, is_image_file, place};
 use crate::policy::POLICY;
 
 /// The largest number a room is told apart by without losing a digit.
@@ -89,6 +89,7 @@ fn context(message: &Message) -> InboundChatContext {
       .and_then(|replied| replied.from.as_ref())
       .map(|from| from.id),
     quoted_passage: quoted_passage(message),
+    place: place(message),
     ..InboundChatContext::default()
   }
 }

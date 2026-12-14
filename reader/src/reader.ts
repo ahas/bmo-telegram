@@ -12,6 +12,7 @@ import { CatchUp, telegramSource } from "./catchup";
 import { fileIdOf, messageFileKind, messageHasPhoto, pictureOf, readerFileOf, readerMark } from "./media";
 import { deletionsOf, reactionsOf, SeenMessages } from "./aftermath";
 import { providerMessageId } from "./numbering";
+import { placeMark, placeOf } from "./place";
 import { quotedPassageOf } from "./quote";
 import { mtproto, mtprotoEvents, mtprotoSessions } from "./mtproto";
 import { POLICY } from "./policy";
@@ -186,8 +187,9 @@ export async function ingest(deps: ReaderDeps, client: Client, event: NewMessage
   const document = message.document;
   const file = document === undefined || document === null ? null : readerFileOf(document);
   const carriesPhoto = file?.svg !== true && messageHasPhoto(message);
+  const place = placeOf(message);
 
-  if (text === "" && !carriesPhoto && file === null) {
+  if (text === "" && !carriesPhoto && file === null && place === null) {
     return;
   }
 
@@ -199,6 +201,7 @@ export async function ingest(deps: ReaderDeps, client: Client, event: NewMessage
     ...(quotedPassage === null ? {} : { quotedPassage }),
     ...(text === "" ? {} : { spokenText: text }),
     metadata: metadataOf(message, text),
+    ...(place === null ? {} : { place }),
   };
   const handed = handedMessage({
     chatId,
@@ -207,7 +210,7 @@ export async function ingest(deps: ReaderDeps, client: Client, event: NewMessage
     senderId,
     senderName: sender.firstName ?? sender.username ?? String(senderId),
     sentAt: message.date,
-    text: text === "" ? readerMark(message, carriesPhoto) : text,
+    text: text !== "" ? text : place !== null ? placeMark(place) : readerMark(message, carriesPhoto),
     replyToMessageId:
       replyHeader instanceof Api.MessageReplyHeader && replyHeader.replyToMsgId !== null && replyHeader.replyToMsgId !== undefined
         ? providerMessageId(chatId, replyHeader.replyToMsgId)

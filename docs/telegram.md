@@ -196,7 +196,8 @@ Telegram does.
 - **What a message carries beyond words** is handed over as a placeholder in the text, the platform's English
   name of the kind with its particulars (a photo, a location, a poll, a sticker with its emoji and set, a
   forwarded message's origin, a member joining or leaving, a pin, a call), with the words typed under it as
-  the context's `spokenText`. The placeholders are this repository's policy (`policy/telegram.toml`).
+  the context's `spokenText`. A location, a live one or a venue also goes as the context's `place`. The
+  placeholders are this repository's policy (`policy/telegram.toml`).
 - **A passage a reply quotes** is handed over as the context's `quotedPassage`, beside the number of the message
   it answers, where the sender chose the passage (the Bot API's `quote` with `is_manual`) and the reply answers a
   message of the room it stands in (`reply_to_message` is there). A quote Telegram added by itself, and a reply

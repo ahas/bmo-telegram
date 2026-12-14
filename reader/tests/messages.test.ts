@@ -71,6 +71,14 @@ describe("one chat's recent messages", () => {
     expect((await recentMessages(lines, peers, { chatId: 55, max: 1, since: null })).map((one) => one.messageId)).toEqual([12]);
   });
 
+  test("a shared place comes back as its placeholder", () => {
+    const { Api } = mtproto();
+    const geo = new Api.GeoPoint({ lat: 37.5, long: 127, accessHash: bigInt(1) } as never);
+    const shared = new Api.Message({ id: 1, message: "", date: 1, media: new Api.MessageMediaGeo({ geo }) } as never);
+
+    expect(placeholderOf(shared)).toBe("[Location] latitude 37.5, longitude 127 https://maps.google.com/?q=37.5,127");
+  });
+
   test("a picture comes back as its placeholder, captioned or not", () => {
     const { Api } = mtproto();
     const plain = new Api.Message({ id: 1, message: "", date: 1, media: new Api.MessageMediaPhoto({ photo: new Api.Photo({ id: bigInt(1), accessHash: bigInt(2), fileReference: Buffer.from([]), date: 1, sizes: [], dcId: 2 } as never) }) } as never);

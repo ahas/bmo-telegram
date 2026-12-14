@@ -28,6 +28,9 @@ export interface ReaderPolicy {
     audio: string;
     document: string;
     unnamed_file: string;
+    location: string;
+    location_live: string;
+    venue: string;
   };
 }
 

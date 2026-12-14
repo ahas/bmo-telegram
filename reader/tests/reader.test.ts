@@ -283,6 +283,38 @@ describe("ingest", () => {
     ]);
   });
 
+  test("a location, a live one and a venue cross under their placeholders with the place beside them", async () => {
+    const { Api } = mtproto();
+    const { service, deps } = readerOf({ listened: true, people: true, tells: false });
+    const geo = new Api.GeoPoint({ lat: 37.5, long: 127, accessHash: bigInt(1) } as never);
+    const sender = new Api.User({ id: bigInt(55), firstName: "Person" } as never);
+    const read = async (id: number, media: unknown) => {
+      const message = offTheWire(
+        new Api.Message({ id, peerId: new Api.PeerUser({ userId: bigInt(55) }), message: "", date: 1_700_000_000, media } as never),
+      );
+
+      Object.assign(message, { getSender: async () => sender, getChat: async () => sender });
+      await ingest(deps, client, { message, chatId: bigInt(55) } as unknown as NewMessageEvent);
+    };
+
+    await read(901, new Api.MessageMediaGeo({ geo }));
+    await read(902, new Api.MessageMediaGeoLive({ geo, period: 60 }));
+    await read(903, new Api.MessageMediaVenue({ geo, title: "Cafe", address: "1 Main St", provider: "", venueId: "", venueType: "" }));
+    await read(904, new Api.MessageMediaGeo({ geo: new Api.GeoPointEmpty() }));
+
+    const link = "https://maps.google.com/?q=37.5,127";
+
+    expect(
+      service.handed.map((one) =>
+        one.kind === "message" ? [one.messageId, one.message.text, one.message.context.place, one.message.context.spokenText] : null,
+      ),
+    ).toEqual([
+      [901, `[Location] latitude 37.5, longitude 127 ${link}`, { latitude: 37.5, longitude: 127, live: false }, undefined],
+      [902, `[Location] latitude 37.5, longitude 127, shared live ${link}`, { latitude: 37.5, longitude: 127, live: true }, undefined],
+      [903, `[Venue] Cafe, 1 Main St ${link}`, { latitude: 37.5, longitude: 127, live: false, title: "Cafe", address: "1 Main St" }, undefined],
+    ]);
+  });
+
   test("a one-to-one's lines keep the account's own numbers, and nothing of the chat with the provider's bot goes", async () => {
     const { service, deps } = readerOf({ listened: true, people: true, tells: false });
     const inChat = (chatId: number, id: number): NewMessageEvent => {

@@ -78,7 +78,8 @@ hands the line on under the account's `accountId` (`docs/boundary-api.md`, 「Th
 - **A sender is named** by their first name, and where they have none, by their handle, and where they have none,
   by their number.
 - **A wordless message** is handed over under the placeholder of its kind, from `policy/telegram.toml`, the
-  same words the bot account's reading uses; the words a message carried go as `spokenText`.
+  same words the bot account's reading uses; the words a message carried go as `spokenText`. A location, a live
+  one or a venue read live also goes as the context's `place`.
 - **A passage a reply quotes** goes as the context's `quotedPassage` in a live message and in a line of the
   history walk, beside the answered message's number, where the reply header carries the `quote` flag, which
   Telegram sets only for a passage the sender chose, with its `quoteText`, and names no other chat's peer. A

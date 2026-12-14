@@ -4,6 +4,7 @@
 //! placeholders are the policy's. Nothing here fetches anything; a file's content is gathered in
 //! `crate::gather`.
 
+use bmo_chat::MessagePlace;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -226,6 +227,27 @@ pub fn forwarded_from(origin: Option<&Origin>) -> String {
   }
 }
 
+/// The place a message shares: its venue's, or else its location's.
+pub fn place(message: &Message) -> Option<MessagePlace> {
+  if let Some(venue) = &message.venue {
+    return Some(MessagePlace {
+      latitude: venue.location.latitude,
+      longitude: venue.location.longitude,
+      live: false,
+      title: Some(venue.title.clone()),
+      address: Some(venue.address.clone()),
+    });
+  }
+
+  message.location.as_ref().map(|location| MessagePlace {
+    latitude: location.latitude,
+    longitude: location.longitude,
+    live: location.live_period.is_some(),
+    title: None,
+    address: None,
+  })
+}
+
 /// The text a message of any kind is handed over as, or none for a kind that carries nothing worth keeping.
 pub fn describe(message: &Message) -> Option<String> {
   let caption = message.caption.as_ref().map_or_else(String::new, |caption| format!(" {caption}"));
@@ -235,6 +257,18 @@ pub fn describe(message: &Message) -> Option<String> {
   }
   if message.photo.is_some() {
     return Some(fill(&kinds().photo, &[("caption", &caption)]));
+  }
+  // A venue message carries `location` too, so the venue is read first.
+  if let Some(venue) = &message.venue {
+    return Some(fill(
+      &kinds().venue,
+      &[
+        ("title", &venue.title),
+        ("address", &venue.address),
+        ("latitude", &venue.location.latitude.to_string()),
+        ("longitude", &venue.location.longitude.to_string()),
+      ],
+    ));
   }
   if let Some(Location {
     latitude,
@@ -250,17 +284,6 @@ pub fn describe(message: &Message) -> Option<String> {
         ("latitude", &latitude.to_string()),
         ("longitude", &longitude.to_string()),
         ("live", live),
-      ],
-    ));
-  }
-  if let Some(venue) = &message.venue {
-    return Some(fill(
-      &kinds().venue,
-      &[
-        ("title", &venue.title),
-        ("address", &venue.address),
-        ("latitude", &venue.location.latitude.to_string()),
-        ("longitude", &venue.location.longitude.to_string()),
       ],
     ));
   }
