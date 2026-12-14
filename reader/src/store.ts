@@ -1,9 +1,12 @@
 // The resident's own store, a SQLite file in the program's folder: how far the history walk of each room has
 // come, whether the account's one-to-ones were gathered for their first walk, which profile picture is held for
-// each room and person, and how far the account's updates were handed over, so what came while the resident was
-// away is caught up. Nothing else reads it; the pictures go to the service, which serves them.
+// each room and person, how far the account's updates were handed over, so what came while the resident was away
+// is caught up, and the account's own messages waiting on their read counts. Nothing else reads it; the pictures go
+// to the service, which serves them.
 
 import { Database } from "bun:sqlite";
+
+import type { KeptChat } from "./reads";
 
 export type AvatarKind = "room" | "person";
 
@@ -60,6 +63,24 @@ export class ReaderStore {
     this.db.run("CREATE TABLE IF NOT EXISTS common_updates (id INTEGER PRIMARY KEY CHECK (id = 1), pts INTEGER NOT NULL, qts INTEGER NOT NULL, date INTEGER NOT NULL)");
     this.db.run("CREATE TABLE IF NOT EXISTS albums (chat_id INTEGER NOT NULL, grp TEXT NOT NULL, first INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (chat_id, grp))");
     this.db.run("CREATE TABLE IF NOT EXISTS channel_updates (chat_id INTEGER PRIMARY KEY, pts INTEGER NOT NULL, top_id INTEGER NOT NULL DEFAULT 0)");
+    this.db.run("CREATE TABLE IF NOT EXISTS reads (chat_id INTEGER PRIMARY KEY, up_to INTEGER NOT NULL, own TEXT NOT NULL, at INTEGER NOT NULL)");
+  }
+
+  /** The chats kept for their read counts, the one kept longest ago first. */
+  keptReads(): KeptChat[] {
+    const rows = this.db.query("SELECT chat_id, up_to, own FROM reads ORDER BY at").all() as { chat_id: number; up_to: number; own: string }[];
+
+    return rows.map((row) => ({ chatId: row.chat_id, upTo: row.up_to, own: JSON.parse(row.own) as KeptChat["own"] }));
+  }
+
+  keepReads(chat: KeptChat): void {
+    this.db
+      .query("INSERT INTO reads (chat_id, up_to, own, at) VALUES (?, ?, ?, ?) ON CONFLICT (chat_id) DO UPDATE SET up_to = excluded.up_to, own = excluded.own, at = excluded.at")
+      .run(chat.chatId, chat.upTo, JSON.stringify(chat.own), Date.now());
+  }
+
+  dropReads(chatId: number): void {
+    this.db.query("DELETE FROM reads WHERE chat_id = ?").run(chatId);
   }
 
   /** How far the account's own update sequence was handed over; null before it was first set down. */

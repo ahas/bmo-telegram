@@ -166,7 +166,7 @@ export async function openAccount(
     me: peers.me,
     routes: {
       client: () => client,
-      owner: heldOwnerAccount(() => client, peers, sends),
+      owner: heldOwnerAccount(() => client, peers, sends, reading.sent),
       rooms,
       contacts,
       start: (account, asked) =>

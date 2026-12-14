@@ -321,6 +321,29 @@ describe("updateHand", () => {
     ).toEqual([[-1007, 31, "Other", "caught up", "live"]]);
   });
 
+  test("the account's own message is kept for its count only once it was handed over", async () => {
+    const { Api } = mtproto();
+    const service = { ...keptService(), listened: async () => ({ listened: true, people: true, tells: true }) };
+    const handedBefore: number[] = [];
+    const deps = { peers: { me: OWNER_ID, botId }, service, sends: new OwnSends(), albums: new AlbumNames() };
+    const reads = { sent: () => void handedBefore.push(service.handed.length), read: async () => {} };
+    const hand = updateHand(deps, {} as TelegramClient, new SeenMessages(), { update: async () => {} }, reads);
+    const owner = new Api.User({ id: bigInt(OWNER_ID), firstName: "Owner", self: true, accessHash: bigInt(1) } as never);
+    const channel = new Api.Channel({ id: bigInt(7), title: "Room", accessHash: bigInt(2), photo: new Api.ChatPhotoEmpty(), date: 0 } as never);
+    const message = new Api.Message({
+      id: 33,
+      out: true,
+      peerId: new Api.PeerChannel({ channelId: bigInt(7) }),
+      fromId: new Api.PeerUser({ userId: bigInt(OWNER_ID) }),
+      message: "from the phone",
+      date: 1_700_000_000,
+    } as never);
+
+    await hand(messageUpdate(message), entitiesOf([owner], [channel]));
+
+    expect(handedBefore).toEqual([1]);
+  });
+
   test("the account's own message is kept for its count, and its chat read up to it goes to the counts alone", async () => {
     const { Api } = mtproto();
     const heard: string[] = [];

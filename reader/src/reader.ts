@@ -25,6 +25,7 @@ import type { AlbumNames } from "./albums";
 import type { Entities, UpdateStore } from "./catchup";
 import type { TestDc } from "./config";
 import type { Peers } from "./media";
+import type { ReadStore } from "./reads";
 import type { OwnSends } from "./sends";
 import type { HandedContext, RoomReading, Service } from "./service";
 
@@ -317,10 +318,26 @@ export async function connectAccount(account: { apiId: number; apiHash: string; 
   return client;
 }
 
+// Whether the account's messages of a chat are counted: not in the chat with the provider's bot, which is the
+// bot's, nor in the account's own chat, which holds no reader.
+function countsReads(peers: Peers, chatId: number): boolean {
+  return chatId !== peers.botId && chatId !== peers.me;
+}
+
+/** A message one of the resident's sends went out as into `chatId`, kept for its read count: Telegram pushes the
+ * session that sent it nothing of it. */
+export function keepSent(reads: Pick<ReadCounts, "sent">, peers: Peers, chatId: number, message: { id: number; date: number }): void {
+  if (countsReads(peers, chatId)) reads.sent(chatId, message.id, { senderId: peers.me, sentAt: message.date * 1000 }, true);
+}
+
 /** Every new message the connected account reads handed on, and what happens to messages afterwards, each update
- * taken in its sequence's order and what the account missed caught up (docs/reader.md, 「Catching up」). What it
- * returns stops the catching up. */
-export function startReader(deps: ReaderDeps, client: Client, store: UpdateStore): { stop(): void } {
+ * taken in its sequence's order and what the account missed caught up (docs/reader.md, 「Catching up」). `sent`
+ * takes each message the resident's own sends go out as, and `stop` ends the catching up. */
+export function startReader(
+  deps: ReaderDeps,
+  client: Client,
+  store: UpdateStore & ReadStore,
+): { sent(chatId: number, message: { id: number; date: number }): void; stop(): void } {
   // What the resident saw of each message, so a deletion or a reaction the account names by its own number finds
   // the message in a room that numbers it apart (docs/reader.md, 「What it hands over」).
   const seen = new SeenMessages();
@@ -333,6 +350,7 @@ export function startReader(deps: ReaderDeps, client: Client, store: UpdateStore
     tells: (chatId) => tells.of(chatId),
     listed: accountListed(client, deps.peers.me),
     tell: (heard) => deps.service.reads(heard),
+    store,
   });
   const hand = updateHand(deps, client, seen, hearing, reads);
   const catchUp = new CatchUp({
@@ -348,7 +366,13 @@ export function startReader(deps: ReaderDeps, client: Client, store: UpdateStore
   }, new (mtprotoEvents().Raw)({}));
   catchUp.start();
 
-  return { stop: () => catchUp.stop() };
+  return {
+    sent: (chatId, message) => keepSent(reads, deps.peers, chatId, message),
+    stop: () => {
+      catchUp.stop();
+      reads.stop();
+    },
+  };
 }
 
 /** One update handed on, pushed or caught up alike: a new message, made into the event the client would make of
@@ -373,23 +397,20 @@ export function updateHand(
       event._setClient(client);
 
       const message = event.message;
+      const chatId = event.chatId === undefined ? null : Number(event.chatId.toString());
+      const stamp = {
+        senderId: message.out === true ? deps.peers.me : Number(message.senderId?.toString() ?? 0),
+        sentAt: message.date * 1000,
+      };
 
-      if (event.chatId !== undefined) {
-        const chatId = Number(event.chatId.toString());
-        const stamp = {
-          senderId: message.out === true ? deps.peers.me : Number(message.senderId?.toString() ?? 0),
-          sentAt: message.date * 1000,
-        };
-
-        seen.remember(message.id, chatId, stamp);
-
-        // The chat with the provider's bot is the bot's, and the account's own chat holds no reader.
-        if (message.out === true && chatId !== deps.peers.botId && chatId !== deps.peers.me) {
-          reads.sent(chatId, message.id, stamp);
-        }
-      }
+      if (chatId !== null) seen.remember(message.id, chatId, stamp);
 
       await ingest(deps, client, event);
+
+      // Kept only once handed over: the receiving side drops the count of a message it does not hold yet.
+      if (chatId !== null && message.out === true && countsReads(deps.peers, chatId)) {
+        reads.sent(chatId, message.id, stamp);
+      }
 
       return;
     }

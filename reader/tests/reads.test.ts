@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
+import { providerMessageId } from "../src/numbering";
+import { keepSent } from "../src/reader";
 import { keptPerChat, ReadCounts, readUpTo } from "../src/reads";
+import { ReaderStore } from "../src/store";
 import { OWNER_ID } from "./support";
 
 import type { Listed, ReadsHeard } from "../src/reads";
@@ -16,10 +19,11 @@ const stamp = (id: number) => ({ senderId: OWNER_ID, sentAt: SENT_AT + id * 1000
 
 /** Counts over a service that keeps what it is told, rooms telling where `tells` says, and readers as `listed`
  * lists them, each asking noted. */
-function counts(options: { tells?: boolean; listed?: (chatId: number, messageId: number) => Listed } = {}) {
+function counts(options: { tells?: boolean; listed?: (chatId: number, messageId: number) => Listed; store?: ReaderStore } = {}) {
   const told: ReadsHeard[] = [];
   const asked: number[] = [];
   const reads = new ReadCounts({
+    store: options.store,
     tells: async () => options.tells ?? true,
     listed: async (chatId, messageId) => {
       asked.push(messageId);
@@ -207,5 +211,97 @@ describe("the account's own messages read", () => {
     await Promise.all([first, second]);
 
     expect(told.map((heard) => heard.reads.map((one) => one.messageId))).toEqual([[70], [71]]);
+  });
+
+  test("kept while a count of the chat runs, under a number read already, are counted and not let go", async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const told: ReadsHeard[] = [];
+    const reads = new ReadCounts({
+      tells: async () => true,
+      listed: async () => "message",
+      tell: async (heard) => {
+        told.push(heard);
+        await held;
+      },
+    });
+
+    sentInto(reads, PERSON, [91]);
+
+    const first = reads.read(PERSON, 92);
+
+    await Bun.sleep(0);
+    reads.sent(PERSON, 92, stamp(92));
+    release();
+    await first;
+
+    expect(told.map((heard) => heard.reads.map((one) => one.messageId))).toEqual([[91], [92]]);
+  });
+
+  test("heard of twice are kept and counted once, one heard late taking its number's place", async () => {
+    const { reads, told, asked } = counts({ listed: () => 3 });
+
+    sentInto(reads, GROUP, [101, 102, 103, 104, 105, 106]);
+    sentInto(reads, GROUP, [100]);
+    await reads.read(GROUP, 106);
+    sentInto(reads, GROUP, [100, 106]);
+    await reads.read(GROUP, 106);
+
+    expect(asked).toEqual([102, 103, 104, 105, 106, 102, 103, 104, 105, 106]);
+    expect(told.map((heard) => heard.reads.map((one) => [one.messageId, one.readers]))).toEqual([
+      [[100, 1], [101, 1], [102, 3], [103, 3], [104, 3], [105, 3], [106, 3]],
+    ]);
+  });
+
+  test("after the resident restarted are counted from its store, one read but not told as it starts", async () => {
+    const store = new ReaderStore(":memory:");
+    const before = counts({ store }).reads;
+
+    sentInto(before, PERSON, [110, 111]);
+    before.stop();
+
+    const after = counts({ store });
+
+    await after.reads.read(PERSON, 110);
+    await after.reads.read(PERSON, 111);
+
+    expect(after.told.flatMap((heard) => heard.reads.map((one) => one.messageId))).toEqual([110, 111]);
+
+    const refused = new ReadCounts({
+      store,
+      tells: async () => true,
+      listed: async () => "message",
+      tell: async () => {
+        throw new Error("the receiver is down");
+      },
+      log: () => {},
+    });
+
+    refused.sent(PERSON, 112, stamp(112));
+    await refused.read(PERSON, 112);
+    refused.stop();
+
+    const again = counts({ store });
+
+    await again.reads.read(PERSON, 112);
+
+    expect(again.told).toEqual([{ roomId: PERSON, reads: [{ messageId: 112, readers: 1 }] }]);
+    store.close();
+  });
+
+  test("sent by the resident are kept as the send answers, but in the bot's chat and the account's own", async () => {
+    const { reads, told } = counts();
+    const peers = { me: OWNER_ID, botId: 77 };
+    const chats = [PERSON, BASIC, 77, OWNER_ID];
+
+    for (const chatId of chats) keepSent(reads, peers, chatId, { id: 120, date: SENT_AT / 1000 });
+    for (const chatId of chats) await reads.read(chatId, 120);
+
+    expect(told).toEqual([
+      { roomId: PERSON, reads: [{ messageId: 120, readers: 1 }] },
+      { roomId: BASIC, reads: [{ messageId: providerMessageId(BASIC, 120), readers: 1 }] },
+    ]);
   });
 });

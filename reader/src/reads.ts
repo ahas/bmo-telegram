@@ -1,14 +1,14 @@
 // How many people have read the account's own messages (docs/reader.md, 「Read counts」). Telegram tells an account
 // only how far its own messages in a chat were read: in a one-to-one the other side read every one up to a number,
 // in a group somebody did, and a small group lists who read a recent message when asked. So each of the account's
-// own messages the resident saw go out is kept by its chat, and once the chat is read up to it, it is counted: read
-// by one in a one-to-one, and in a group by the readers Telegram lists for it but the account, by one where Telegram
-// lists none.
+// own messages the resident sent or saw go out is kept by its chat, and once the chat is read up to it, it is counted:
+// read by one in a one-to-one, and in a group by the readers Telegram lists for it but the account, by one where
+// Telegram lists none.
 
 import { chatIdOfPeer } from "./aftermath";
 import { resolveEntity } from "./history";
 import { mtproto } from "./mtproto";
-import { basicGroup } from "./numbering";
+import { basicGroup, providerMessageId } from "./numbering";
 
 import type { TelegramClient } from "telegram";
 import type { Stamp } from "./aftermath";
@@ -43,14 +43,33 @@ export interface ReadsDeps {
   // The readers Telegram lists for one of the account's messages in a group.
   listed(chatId: number, messageId: number): Promise<Listed>;
   tell(heard: ReadsHeard): Promise<void>;
+  // Where the messages are also kept, so one read after the resident restarted is counted too.
+  store?: ReadStore;
   log?: (line: string) => void;
 }
 
-interface Own {
+/** One of the account's own messages kept for its count. */
+export interface Own {
   id: number;
   stamp: Stamp;
   // The count last told, or null for none yet.
   told: number | null;
+  // Whether the resident's own send answered its number, which the receiving side then holds it under.
+  answered: boolean;
+}
+
+/** What is kept of one chat. */
+export interface KeptChat {
+  chatId: number;
+  upTo: number;
+  own: Own[];
+}
+
+export interface ReadStore {
+  // Every chat kept, the one kept longest ago first.
+  keptReads(): KeptChat[];
+  keepReads(chat: KeptChat): void;
+  dropReads(chatId: number): void;
 }
 
 interface Chat {
@@ -81,16 +100,39 @@ export function readUpTo(update: { className: string; peer?: unknown; channelId?
 /** The account's own messages kept by chat, each counted and told as its chat is read up to it. */
 export class ReadCounts {
   private readonly chats = new Map<number, Chat>();
+  private stopped = false;
 
-  constructor(private readonly deps: ReadsDeps) {}
+  /** The chats the store kept taken up, a message read but not told yet counted at once. */
+  constructor(private readonly deps: ReadsDeps) {
+    for (const { chatId, upTo, own } of deps.store?.keptReads() ?? []) this.chats.set(chatId, { own, upTo, lists: true, counting: null, again: false });
 
-  /** One of the account's own messages gone out into `chatId`, under the account's number for it; one the chat
-   * was read past already, as one caught up after the read, is counted at once. */
-  sent(chatId: number, id: number, stamp: Stamp): void {
+    for (const [chatId, chat] of [...this.chats]) {
+      if (chat.own.some((one) => one.told === null && one.id <= chat.upTo)) void this.read(chatId, chat.upTo);
+    }
+  }
+
+  /** Nothing more kept in the store, which may be closed after. */
+  stop(): void {
+    this.stopped = true;
+  }
+
+  /** One of the account's own messages gone out into `chatId`, under the account's number for it, kept once however
+   * often it is heard of; one the chat was read past already, as one caught up after the read, is counted at once. */
+  sent(chatId: number, id: number, stamp: Stamp, answered = false): void {
     const chat = this.chatOf(chatId);
+    const held = chat.own.find((one) => one.id === id);
 
-    chat.own.push({ id, stamp, told: null });
+    if (held !== undefined) {
+      held.answered ||= answered;
+      this.keep(chatId, chat);
+
+      return;
+    }
+
+    chat.own.push({ id, stamp, told: null, answered });
+    chat.own.sort((a, b) => a.id - b.id);
     chat.own.splice(0, Math.max(0, chat.own.length - keptPerChat));
+    this.keep(chatId, chat);
 
     if (id <= chat.upTo) void this.read(chatId, chat.upTo);
   }
@@ -102,6 +144,7 @@ export class ReadCounts {
     const chat = this.chatOf(chatId);
 
     chat.upTo = Math.max(chat.upTo, maxId);
+    this.keep(chatId, chat);
 
     if (chat.counting !== null) {
       chat.again = true;
@@ -115,6 +158,7 @@ export class ReadCounts {
 
         try {
           await this.count(chatId, chat);
+          this.keep(chatId, chat);
         } catch (error) {
           (this.deps.log ?? console.error)(`resident reads of chat ${chatId} were not told: ${error instanceof Error ? error.message : String(error)}`);
         }
@@ -136,32 +180,39 @@ export class ReadCounts {
     if (this.chats.size > keptChats) {
       const oldest = this.chats.keys().next().value;
 
-      if (oldest !== undefined) this.chats.delete(oldest);
+      if (oldest !== undefined) {
+        this.chats.delete(oldest);
+        if (!this.stopped) this.deps.store?.dropReads(oldest);
+      }
     }
 
     return chat;
   }
 
+  private keep(chatId: number, chat: Chat): void {
+    if (!this.stopped && this.chats.get(chatId) === chat) this.deps.store?.keepReads({ chatId, upTo: chat.upTo, own: chat.own });
+  }
+
   private async count(chatId: number, chat: Chat): Promise<void> {
     const upTo = chat.upTo;
     const read = chat.own.filter((one) => one.id <= upTo);
+    // A group's newest messages read are asked for their readers each time, as more people read them; any older
+    // one is counted once, and a one-to-one's for good.
+    const asked = chatId < 0 ? read.slice(-askedPerRead) : [];
+    const due = read.filter((one) => one.told === null || (chat.lists && asked.includes(one)));
 
-    if (read.length === 0) return;
-
-    const unread = (one: Own): boolean => one.id > upTo;
+    if (due.length === 0) return;
 
     if (!(await this.deps.tells(chatId))) {
-      chat.own = chat.own.filter(unread);
+      // Only what was looked at is let go: a message kept meanwhile waits for its own count.
+      chat.own = chat.own.filter((one) => !read.includes(one));
 
       return;
     }
 
-    // A group's newest messages read are asked for their readers each time, as more people read them; any older
-    // one is counted once, and a one-to-one's for good.
-    const asked = chatId < 0 ? read.slice(-askedPerRead) : [];
     const counted: [Own, number][] = [];
 
-    for (const one of read) {
+    for (const one of due) {
       let readers: number | null = null;
 
       if (chat.lists && asked.includes(one)) {
@@ -186,13 +237,12 @@ export class ReadCounts {
 
       for (const [one, readers] of counted) one.told = readers;
     }
-
-    chat.own = chat.own.filter((one) => unread(one) || (chat.lists && asked.includes(one)));
   }
 }
 
+// A basic group's line is named by the number the resident's send answered, and one only seen go out by its stamp.
 function messageReads(chatId: number, one: Own, readers: number): MessageReads {
-  return basicGroup(chatId) ? { stamp: one.stamp, readers } : { messageId: one.id, readers };
+  return basicGroup(chatId) && !one.answered ? { stamp: one.stamp, readers } : { messageId: providerMessageId(chatId, one.id), readers };
 }
 
 /** The readers Telegram lists for one of the account's messages, read on the account, the account left out. */

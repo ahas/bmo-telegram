@@ -333,6 +333,7 @@ async function heldLine(client: TelegramClient, entity: Awaited<ReturnType<typeo
 // A message a send answered: its number and the words Telegram holds for it.
 interface SentMessage {
   id: number;
+  date: number;
   message?: string;
 }
 
@@ -396,7 +397,7 @@ async function quoting(
   });
   const result = await account.invoke(request);
 
-  if (result instanceof Api.UpdateShortSentMessage) return { id: result.id, message };
+  if (result instanceof Api.UpdateShortSentMessage) return { id: result.id, date: result.date, message };
 
   const sent = account._getResponseMessage(request, result, peer) as SentMessage | undefined;
 
@@ -406,8 +407,14 @@ async function quoting(
 }
 
 /** The account as this process's own connection to it, asked for at each send; every message a send
- * goes out as is noted in `sends`, so the live reading does not hand it over again. */
-export function heldOwnerAccount(client: () => TelegramClient | null, peers: Peers, sends: OwnSends): OwnerAccount {
+ * goes out as is noted in `sends`, so the live reading does not hand it over again, and handed to `went` with the
+ * room it went into. */
+export function heldOwnerAccount(
+  client: () => TelegramClient | null,
+  peers: Peers,
+  sends: OwnSends,
+  went: (chatId: number, message: { id: number; date: number }) => void,
+): OwnerAccount {
   const account: OwnerAccount = {
     // The markup where there is one, and the plain words where the account refuses it.
     // A quote goes as the account's own reply to the message with the passage, its place and its marks in it.
@@ -435,6 +442,8 @@ export function heldOwnerAccount(client: () => TelegramClient | null, peers: Pee
         throw place === null ? error : quoteRefusal(error);
       }
 
+      went(words.chatId, sent);
+
       return { id: sent.id, text: sent.message ?? "" };
     },
 
@@ -461,6 +470,8 @@ export function heldOwnerAccount(client: () => TelegramClient | null, peers: Pee
           workers: 1,
         });
 
+        went(album.chatId, sent);
+
         return [{ id: sent.id, text: sent.message ?? "" }];
       }
 
@@ -474,7 +485,11 @@ export function heldOwnerAccount(client: () => TelegramClient | null, peers: Pee
         replyTo,
         forceDocument: options.forceDocument,
         supportsStreaming: options.supportsStreaming,
-      })) as unknown as ({ id: number; message?: string } | undefined)[];
+      })) as unknown as (SentMessage | undefined)[];
+
+      for (const one of sent) {
+        if (one !== undefined) went(album.chatId, one);
+      }
 
       return album.files.map((_, at) => ({ id: sent[at]?.id ?? null, text: sent[at]?.message ?? "" }));
     },

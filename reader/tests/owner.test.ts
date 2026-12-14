@@ -103,7 +103,7 @@ function accountHolding(lines: Record<number, { out: boolean; message: string }>
     },
   } as unknown as TelegramClient;
 
-  return { account: heldOwnerAccount(() => client, { me: OWNER_ID, botId: BOT_ID }, new OwnSends()), edits };
+  return { account: heldOwnerAccount(() => client, { me: OWNER_ID, botId: BOT_ID }, new OwnSends(), () => {}), edits };
 }
 
 describe("the owner's own line edited", () => {
@@ -174,6 +174,7 @@ describe("a reply that quotes a passage", () => {
 
   // The account over a client that holds one line, answering a request as `answer` says and keeping each.
   function quoter(answer: (request: { message: string; replyTo?: { quoteText?: string } }) => string | null) {
+    const went: [number, number, number][] = [];
     const requests: { message: string; entities: unknown; replyTo: Record<string, unknown> }[] = [];
     const plain: unknown[] = [];
     const client = {
@@ -183,7 +184,7 @@ describe("a reply that quotes a passage", () => {
       sendMessage: async (_entity: unknown, asked: unknown) => {
         plain.push(asked);
 
-        return { id: 920, message: "went" };
+        return { id: 920, date: 1_700_000_001, message: "went" };
       },
       invoke: async (request: { message: string; entities: unknown; replyTo: Record<string, unknown> }) => {
         requests.push(request);
@@ -194,17 +195,21 @@ describe("a reply that quotes a passage", () => {
 
         return {};
       },
-      _getResponseMessage: () => ({ id: 921, message: "went quoting" }),
+      _getResponseMessage: () => ({ id: 921, date: 1_700_000_002, message: "went quoting" }),
     } as unknown as TelegramClient;
+    const account = heldOwnerAccount(() => client, { me: OWNER_ID, botId: BOT_ID }, new OwnSends(), (chatId, message) => {
+      went.push([chatId, message.id, message.date]);
+    });
 
-    return { account: heldOwnerAccount(() => client, { me: OWNER_ID, botId: BOT_ID }, new OwnSends()), requests, plain };
+    return { account, requests, plain, went };
   }
   const words = (quote: string | null) => ({ chatId: OWNER_ID, text: "an answer", markup: null, silent: true, replyToMessageId: 30, quote });
 
   test("goes as one request naming the message, the passage, its place and its marks", async () => {
-    const { account, requests, plain } = quoter(() => null);
+    const { account, requests, plain, went } = quoter(() => null);
 
     expect(await account.say(words("second part"))).toEqual({ id: 921, text: "went quoting" });
+    expect(went).toEqual([[OWNER_ID, 921, 1_700_000_002]]);
     expect(plain).toEqual([]);
     expect(requests.length).toBe(1);
     expect(requests[0]?.message).toBe("an answer");
@@ -213,9 +218,10 @@ describe("a reply that quotes a passage", () => {
   });
 
   test("is an ordinary reply where it quotes nothing", async () => {
-    const { account, requests, plain } = quoter(() => null);
+    const { account, requests, plain, went } = quoter(() => null);
 
     expect(await account.say(words(null))).toEqual({ id: 920, text: "went" });
+    expect(went).toEqual([[OWNER_ID, 920, 1_700_000_001]]);
     expect(requests).toEqual([]);
     expect(plain.length).toBe(1);
   });
@@ -269,7 +275,7 @@ describe("a line named by its stamp", () => {
       },
     } as unknown as TelegramClient;
 
-    return { account: heldOwnerAccount(() => client, { me: OWNER_ID, botId: BOT_ID }, new OwnSends()), asked };
+    return { account: heldOwnerAccount(() => client, { me: OWNER_ID, botId: BOT_ID }, new OwnSends(), () => {}), asked };
   };
   const stamp = (senderId: number, words: string) => ({ chatId: OWNER_ID, senderId, sentAt: second * 1000, words: wordsHash(words) });
 
