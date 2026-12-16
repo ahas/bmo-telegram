@@ -246,11 +246,34 @@ pub fn read(message: &Message, me: i64, listened: bool) -> Reading {
   }
 }
 
-/// What the receiver keeps of a message as the platform sent it: its words, their formatting, its sticker and
-/// the file it carries, in that order, each as Telegram wrote it.
+// The URL buttons of an inline keyboard, row by row, every other button left out.
+fn buttons_of(raw: &Value) -> Vec<Value> {
+  raw
+    .get("reply_markup")
+    .and_then(|markup| markup.get("inline_keyboard"))
+    .and_then(Value::as_array)
+    .map(|rows| {
+      rows
+        .iter()
+        .filter_map(Value::as_array)
+        .flatten()
+        .filter_map(|button| {
+          let text = button.get("text").and_then(Value::as_str)?;
+          let url = button.get("url").and_then(Value::as_str)?;
+
+          Some(serde_json::json!({ "text": text, "url": url }))
+        })
+        .collect()
+    })
+    .unwrap_or_default()
+}
+
+/// What the receiver keeps of a message as the platform sent it: its words, their formatting, its sticker,
+/// the file it carries and the URL buttons of its inline keyboard, in that order, each as Telegram wrote it.
 pub fn metadata(raw: &Value) -> Option<Value> {
   let present =
     |keys: &[&str]| keys.iter().find_map(|key| raw.get(*key).filter(|value| !value.is_null())).cloned();
+  let buttons = buttons_of(raw);
   let mut kept = Map::new();
 
   kept.insert("text".to_owned(), present(&["text", "caption"]).unwrap_or(Value::Null));
@@ -263,6 +286,9 @@ pub fn metadata(raw: &Value) -> Option<Value> {
     "attachment".to_owned(),
     present(&["audio", "voice", "video", "video_note", "animation", "document"]).unwrap_or(Value::Null),
   );
+  if !buttons.is_empty() {
+    kept.insert("buttons".to_owned(), Value::Array(buttons));
+  }
 
   raw.is_object().then_some(Value::Object(kept))
 }

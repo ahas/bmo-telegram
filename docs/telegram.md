@@ -212,7 +212,9 @@ Telegram does.
   Telegram says was done on behalf of a chat, by an anonymous administrator, carries no `by` either: its
   sender is a stand-in Telegram writes for the chat, and nobody the room knows.
 - **Telegram's own payload** for a message of a listened room crosses as `metadata`: its words, their
-  formatting, its sticker and the file it carries, each as Telegram wrote it and in that order.
+  formatting, its sticker, the file it carries and the URL buttons of its inline keyboard, each as Telegram
+  wrote it and in that order. The buttons go as `buttons` of `{text, url}` in row order, only the keyboard's
+  URL buttons, and the field is left out where the message has none.
 - **Every time crosses in epoch milliseconds, as the protocol states times.** Telegram's own `date` counts
   seconds, so the reading multiplies it once, and nothing further down divides it. Every file a message carried
   crosses with its kind as far as Telegram says it: a picture, a video, a round video, an animation, an audio

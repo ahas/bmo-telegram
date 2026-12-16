@@ -481,6 +481,29 @@ fn the_metadata_keeps_the_order_telegram_wrote() {
 }
 
 #[test]
+fn the_metadata_keeps_an_inline_keyboards_url_buttons_in_row_order() {
+  let message: Value = serde_json::from_str(
+    r#"{"text":"pick","reply_markup":{"inline_keyboard":[[{"text":"Docs","url":"https://example.test/docs"},{"text":"Callback","callback_data":"x"}],[{"text":"Site","url":"https://example.test"}]]}}"#,
+  )
+  .unwrap();
+
+  assert_eq!(
+    serde_json::to_string(&metadata(&message).unwrap()).unwrap(),
+    r#"{"text":"pick","entities":[],"sticker":null,"attachment":null,"buttons":[{"text":"Docs","url":"https://example.test/docs"},{"text":"Site","url":"https://example.test"}]}"#
+  );
+
+  let callbacks: Value = serde_json::from_str(
+    r#"{"text":"pick","reply_markup":{"inline_keyboard":[[{"text":"Callback","callback_data":"x"}]]}}"#,
+  )
+  .unwrap();
+
+  assert_eq!(
+    serde_json::to_string(&metadata(&callbacks).unwrap()).unwrap(),
+    r#"{"text":"pick","entities":[],"sticker":null,"attachment":null}"#
+  );
+}
+
+#[test]
 fn every_message_of_a_group_is_named_by_the_first_read() {
   let mut albums = AlbumNames::default();
 
