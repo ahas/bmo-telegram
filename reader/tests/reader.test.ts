@@ -283,6 +283,71 @@ describe("ingest", () => {
     ]);
   });
 
+  test("formatting, links and inline URL buttons cross in the message's metadata, non-URL buttons left out", async () => {
+    const { Api } = mtproto();
+    const { service, deps } = readerOf({ listened: true, people: true, tells: false });
+    const message = new Api.Message({
+      id: 702,
+      out: false,
+      message: "bold italic under strike spoil code pre link url quote folded",
+      date: 1_700_000_000,
+      entities: [
+        new Api.MessageEntityBold({ offset: 0, length: 4 }),
+        new Api.MessageEntityItalic({ offset: 5, length: 6 }),
+        new Api.MessageEntityUnderline({ offset: 12, length: 5 }),
+        new Api.MessageEntityStrike({ offset: 18, length: 6 }),
+        new Api.MessageEntitySpoiler({ offset: 25, length: 5 }),
+        new Api.MessageEntityCode({ offset: 31, length: 4 }),
+        new Api.MessageEntityPre({ offset: 36, length: 3, language: "ts" }),
+        new Api.MessageEntityTextUrl({ offset: 40, length: 4, url: "https://example.com/link" }),
+        new Api.MessageEntityUrl({ offset: 45, length: 3 }),
+        new Api.MessageEntityBlockquote({ offset: 49, length: 5 }),
+        new Api.MessageEntityBlockquote({ offset: 55, length: 6, collapsed: true }),
+      ],
+      replyMarkup: new Api.ReplyInlineMarkup({
+        rows: [
+          new Api.KeyboardButtonRow({
+            buttons: [
+              new Api.KeyboardButtonUrl({ text: "Open", url: "https://example.com/open" }),
+              new Api.KeyboardButtonCallback({ text: "Act", data: Buffer.from([1]) }),
+            ],
+          }),
+          new Api.KeyboardButtonRow({
+            buttons: [new Api.KeyboardButtonUrl({ text: "Docs", url: "https://example.com/docs" })],
+          }),
+        ],
+      }),
+    } as never);
+    const sender = new Api.User({ id: bigInt(55), firstName: "Person" } as never);
+
+    Object.assign(message, { getSender: async () => sender, getChat: async () => sender });
+    await ingest(deps, client, { message, chatId: bigInt(roomId) } as unknown as NewMessageEvent);
+
+    expect(service.handed.map((one) => (one.kind === "message" ? one.message.context?.metadata : null))).toEqual([
+      {
+        text: "bold italic under strike spoil code pre link url quote folded",
+        entities: [
+          { type: "bold", offset: 0, length: 4 },
+          { type: "italic", offset: 5, length: 6 },
+          { type: "underline", offset: 12, length: 5 },
+          { type: "strikethrough", offset: 18, length: 6 },
+          { type: "spoiler", offset: 25, length: 5 },
+          { type: "code", offset: 31, length: 4 },
+          { type: "pre", offset: 36, length: 3, language: "ts" },
+          { type: "text_link", offset: 40, length: 4, url: "https://example.com/link" },
+          { type: "url", offset: 45, length: 3 },
+          { type: "blockquote", offset: 49, length: 5 },
+          { type: "expandable_blockquote", offset: 55, length: 6 },
+        ],
+        buttons: [
+          { text: "Open", url: "https://example.com/open" },
+          { text: "Docs", url: "https://example.com/docs" },
+        ],
+        sticker: null,
+      },
+    ]);
+  });
+
   test("a location, a live one and a venue cross under their placeholders with the place beside them", async () => {
     const { Api } = mtproto();
     const { service, deps } = readerOf({ listened: true, people: true, tells: false });

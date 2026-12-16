@@ -12,6 +12,7 @@ import { CatchUp, telegramSource } from "./catchup";
 import { fileIdOf, messageFileKind, messageHasPhoto, pictureOf, readerFileOf, readerMark } from "./media";
 import { deletionsOf, reactionsOf, SeenMessages } from "./aftermath";
 import { providerMessageId } from "./numbering";
+import { metadataOf } from "./metadata";
 import { placeMark, placeOf } from "./place";
 import { quotedPassageOf } from "./quote";
 import { mtproto, mtprotoEvents, mtprotoSessions } from "./mtproto";
@@ -35,43 +36,6 @@ export interface ReaderDeps {
   service: Service;
   sends: OwnSends;
   albums: AlbumNames;
-}
-
-// The sticker a message is, in the bot account's reading's shape as far as the account can tell it: its emoji,
-// its set's name where Telegram names one, and whether it is an animated scene or a video; null for none.
-function stickerOf(message: Api.Message): Record<string, unknown> | null {
-  const { Api } = mtproto();
-  const document = message.document;
-  const sticker = document?.attributes.find((one): one is Api.DocumentAttributeSticker => one instanceof Api.DocumentAttributeSticker);
-
-  if (document === undefined || document === null || sticker === undefined) {
-    return null;
-  }
-
-  const mime = document.mimeType.toLowerCase();
-
-  return {
-    emoji: sticker.alt,
-    ...(sticker.stickerset instanceof Api.InputStickerSetShortName ? { set_name: sticker.stickerset.shortName } : {}),
-    is_animated: mime === "application/x-tgsticker",
-    is_video: mime === "video/webm",
-  };
-}
-
-// Telegram's own words, the custom emoji among their marks and the sticker the message is, as the bot account's
-// reading keeps them, so a room draws the sticker where it can.
-function metadataOf(message: Api.Message, text: string): unknown {
-  const { Api } = mtproto();
-
-  return {
-    text,
-    entities: (message.entities ?? []).flatMap((entity) =>
-      entity instanceof Api.MessageEntityCustomEmoji
-        ? [{ type: "custom_emoji", offset: entity.offset, length: entity.length, custom_emoji_id: String(entity.documentId) }]
-        : [],
-    ),
-    sticker: stickerOf(message),
-  };
 }
 
 // The file a message from another bot carries, gathered and handed over once it is had, or why not, under the

@@ -5,6 +5,7 @@
 
 import { basicGroup, providerMessageId } from "./numbering";
 import { messageHasPhoto, peerOf, readerMark } from "./media";
+import { metadataOf } from "./metadata";
 import { mtproto } from "./mtproto";
 import { fill, POLICY } from "./policy";
 import { quotedPassageOf } from "./quote";
@@ -184,7 +185,10 @@ async function handLine(
       sentAt: message.date,
       text: wordlessFile ? readerMark(message, messageHasPhoto(message)) : historyMessageText(hasPhoto, text),
       replyToMessageId: replyTo === null ? null : number(replyTo),
-      context: quotedPassage === null ? {} : { quotedPassage },
+      context: {
+        ...(quotedPassage === null ? {} : { quotedPassage }),
+        metadata: metadataOf(message, text),
+      },
       room: roomFacts(chatId, peers.botId),
     }),
   });

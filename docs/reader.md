@@ -84,9 +84,13 @@ hands the line on under the account's `accountId` (`docs/boundary-api.md`, 「Th
   history walk, beside the answered message's number, where the reply header carries the `quote` flag, which
   Telegram sets only for a passage the sender chose, with its `quoteText`, and names no other chat's peer. A
   quote Telegram added by itself, and a reply to a message of another chat, stay a reply to the whole message.
-- **Telegram's own words, the custom emoji among their marks and the sticker a message is** go as the context's
-  `metadata`, the sticker in the bot account's reading's shape as far as the account can tell it: its emoji, its
-  set's name where Telegram names it, and whether it is animated or a video; `null` where the message is none.
+- **Telegram's own words, their formatting, links, inline URL buttons and the sticker a message is** go as the
+  context's `metadata`: `text`; `entities` in the Bot API's shape (`bold`, `italic`, `underline`, `strikethrough`,
+  `spoiler`, `code`, `pre` with its language, `text_link` with its URL, `url`, `blockquote` or
+  `expandable_blockquote`, and `custom_emoji`); `buttons` as `{text, url}` in row order for the inline keyboard's
+  URL buttons alone, omitted where there are none; and the sticker in the bot account's reading's shape as far as
+  the account can tell it: its emoji, its set's name where Telegram names it, and whether it is animated or a
+  video; `null` where the message is none.
 - **What happens to a message afterwards** is handed over too, as the protocol's reaction changes and deletions:
   a message deleted, and a message's reactions as the account sees them, every person it lists with the emoji
   they have on it. A supergroup or a channel numbers its messages for everyone, and a one-to-one's band room holds
@@ -245,8 +249,10 @@ missed, so the resident keeps the account's update sequences itself and asks Tel
   and a fill reaching it would hand it over again. The walk's progress is left as it stands.
 - **What a line out of the history says.** A picture says so, whether or not it was captioned; a message that
   is only words is handed over exactly as it was said. Every line with words or a picture is handed over,
-  whoever said it, the account's own under the account's own number. A fill also hands over a file or a sticker
-  sent without words, under the mark the live reading gives it and without its bytes.
+  whoever said it, the account's own under the account's own number. A line's `metadata` carries Telegram's own
+  words, their formatting, links and inline URL buttons as a live message's does (「What it hands over」). A fill
+  also hands over a file or a sticker sent without words, under the mark the live reading gives it and without
+  its bytes.
 
 ## Typing and presence
 

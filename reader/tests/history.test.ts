@@ -100,6 +100,40 @@ describe("a room's walk", () => {
     ]);
   });
 
+  test("a line out of the history carries the message's entities and links in its metadata", async () => {
+    const { Api } = mtproto();
+    const lines = [
+      new Api.Message({
+        id: 31,
+        message: "see the page",
+        date: 1_700_000_030,
+        entities: [new Api.MessageEntityTextUrl({ offset: 4, length: 8, url: "https://example.com/page" })],
+      } as never),
+    ];
+    const client = {
+      getEntity: async (peer: number) => ({ id: peer }),
+      getDialogs: async () => [],
+      iterMessages: async function* () {
+        yield* lines;
+      },
+    } as unknown as TelegramClient;
+    const service = keptService({ kept: true });
+    const store = new ReaderStore(":memory:");
+    const room = { chatId: -5000000002, oldestMessageId: 900, oldestSentAt: 1_700_000_050_000 };
+
+    await walkRoom({ client, peers, service, store, pause: async () => undefined }, room);
+
+    expect(
+      service.handed.map((one) => (one.kind === "message" ? one.message.context?.metadata : null)),
+    ).toEqual([
+      {
+        text: "see the page",
+        entities: [{ type: "text_link", offset: 4, length: 8, url: "https://example.com/page" }],
+        sticker: null,
+      },
+    ]);
+  });
+
   test("a fill hands over lines as Telegram's wire gives them: a quote, a plain one and a wordless sticker", async () => {
     const { Api } = mtproto();
     const line = (id: number, header?: Record<string, unknown>, fields: Record<string, unknown> = {}) =>
