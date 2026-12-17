@@ -2,7 +2,7 @@
 # The Cargo suite is the workspace's; the bun suite is the person's program's, in `reader/`.
 
 testbed = 0
-name = "telegram"
+name = "bmo-telegram"
 
 [test]
 languages = ["cargo", "bun"]
