@@ -485,7 +485,12 @@ impl Telegram {
         let mut files = Vec::new();
 
         if let Some(picture) = &picture {
-          files.extend(self.gatherer.picture(chat_id, message_id, message.date, picture).await);
+          files.extend(
+            self
+              .gatherer
+              .picture(chat_id, message_id, message.date.saturating_mul(1000), picture)
+              .await,
+          );
         }
 
         if assets {

@@ -95,9 +95,9 @@ async fn account(reader: Option<ReaderClient>) -> Account {
   }
 }
 
-// A reader whose account hands over the bytes it is asked for.
-async fn reader_handing(bytes: &'static [u8]) -> ReaderClient {
-  let fetched = |name: &str| {
+// A reader whose account hands over the bytes it is asked for and records each request it receives.
+async fn reader_handing(bytes: &'static [u8]) -> (ReaderClient, Arc<std::sync::Mutex<Vec<Value>>>) {
+  fn fetched(name: &str, bytes: &[u8]) -> Value {
     let mut answer = serde_json::to_value(MessageFile {
       id: "document-9".to_owned(),
       name: name.to_owned(),
@@ -108,13 +108,28 @@ async fn reader_handing(bytes: &'static [u8]) -> ReaderClient {
     .unwrap();
 
     answer["outcome"] = json!("fetched");
-    Json(answer)
-  };
+    answer
+  }
+  let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+  let file_asked = asked.clone();
+  let picture_asked = asked.clone();
   let router = Router::new()
-    .route("/reader/file", post(move || async move { fetched("big.zip") }))
-    .route("/reader/picture", post(move || async move { fetched("photo") }));
+    .route(
+      "/reader/file",
+      post(move |Json(body): Json<Value>| {
+        file_asked.lock().unwrap().push(body);
+        async move { Json(fetched("big.zip", bytes)) }
+      }),
+    )
+    .route(
+      "/reader/picture",
+      post(move |Json(body): Json<Value>| {
+        picture_asked.lock().unwrap().push(body);
+        async move { Json(fetched("photo", bytes)) }
+      }),
+    );
 
-  ReaderClient::new(Wire::loopback(serve(router).await, "seam-token"))
+  (ReaderClient::new(Wire::loopback(serve(router).await, "seam-token")), asked)
 }
 
 #[tokio::test]
@@ -270,7 +285,7 @@ async fn a_file_past_the_bot_api_s_ceiling_is_asked_of_the_reader_and_with_none_
   assert_eq!(gathered["files"], json!([]));
   assert_eq!(gathered["gatherFailure"], POLICY.gathering.file_not_kept.as_str());
 
-  let mut read = account(Some(reader_handing(b"read by the account").await)).await;
+  let mut read = account(Some(reader_handing(b"read by the account").await.0)).await;
 
   read.telegram.message(read.receiver(), big("big-2")).await.unwrap();
   next(&mut read.heard).await;
@@ -310,6 +325,50 @@ async fn a_file_gathered_already_is_left_as_it_stands_and_one_changed_under_its_
   account.telegram.edited(account.receiver(), edit("newer-unique")).await.unwrap();
   next(&mut account.heard).await;
   assert_eq!(account.api.methods(), ["getFile"]);
+}
+
+#[tokio::test]
+async fn a_file_and_a_picture_past_the_bot_api_s_ceiling_are_asked_of_the_reader_in_milliseconds() {
+  let picture = png(&half_clear(2, 2));
+  let bytes: &'static [u8] = Box::leak(picture.into_boxed_slice());
+  let (reader, asked) = reader_handing(bytes).await;
+  let mut account = account(Some(reader)).await;
+
+  account
+    .telegram
+    .message(
+      account.receiver(),
+      message(
+        json!({ "document": { "file_id": "big-1", "file_unique_id": "big-1", "file_name": "big.mov",
+        "file_size": 20_000_001 } }),
+      ),
+    )
+    .await
+    .unwrap();
+  next(&mut account.heard).await;
+  next(&mut account.heard).await;
+
+  account
+    .telegram
+    .message(
+      account.receiver(),
+      message(
+        json!({ "photo": [{ "file_id": "photo-big", "file_unique_id": "big", "width": 2, "height": 2,
+        "file_size": 20_000_001 }] }),
+      ),
+    )
+    .await
+    .unwrap();
+  next(&mut account.heard).await;
+
+  let asked = asked.lock().unwrap().clone();
+
+  assert_eq!(asked.len(), 2);
+  for body in &asked {
+    assert_eq!(body["chatId"], ROOM);
+    assert_eq!(body["messageId"], 40);
+    assert_eq!(body["sentAt"], SENT_AT * 1000);
+  }
 }
 
 #[tokio::test]

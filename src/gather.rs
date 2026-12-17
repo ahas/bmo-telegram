@@ -307,7 +307,8 @@ impl Gatherer {
       let sent_at = raw
         .get("date")
         .and_then(Value::as_i64)
-        .ok_or("the message carries no date to find its file by on an account")?;
+        .ok_or("the message carries no date to find its file by on an account")?
+        .saturating_mul(1000);
       let fetched = self.through_reader(chat_id, message_id, sent_at).await?;
       let path = self
         .write(&fetched)
