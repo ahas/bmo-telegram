@@ -17,6 +17,7 @@ test = false
 [dependencies]
 # The provider's token and loopback port, read from the env file under the data root.
 dotenvy.workspace = true
+receiver-client.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

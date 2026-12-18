@@ -12,7 +12,7 @@ only through the node service's runs.
 - **A document is optional.** Where one is written, it states concise structural facts and goals only, as
   "feature A works through B"; an existing one that says far more may be cut down to that.
 - **No `bmo-*` dependency but the base libraries** `bmo-app-transport`, `bmo-chain`, `bmo-chat`,
-  `bmo-chat-client` and `bmo-ui`. Another unit is reached over HTTP on the road the transport gives it, as the
+  `bmo-chat-client` and `bmo-ui`, and the receiver's published client `receiver-client`, whose `ActingAccount` type the hosted tool reads the receiver's answer by. Another unit is reached over HTTP on the road the transport gives it, as the
   boundary states; a helper an old shared crate held is copied into a crate here. The person's program depends on
   no `@bmo/` package. The testbed's `dependencies` check fails on the first and `tests/repository.rs` on the second
   (`docs/checks.md`).

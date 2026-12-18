@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use receiver_client::ActingAccount;
 use serde_json::{Value, json};
 
 /// The protocol version this side speaks.
@@ -135,17 +136,12 @@ impl<'a> Session<'a> {
 
 /// The account a call is read for, out of the receiver's `GET /acting-account` answer for the turn's agent: the
 /// agent's own account, only where every word of the turn it answers is that person's own.
-pub fn acting_account(answer: &Value) -> Result<i64, String> {
-  if answer.get("personalTurn").and_then(Value::as_bool) != Some(true) {
+pub fn acting_account(answer: &ActingAccount) -> Result<i64, String> {
+  if answer.personal_round != Some(true) {
     return Err(NOT_PERSONAL.to_owned());
   }
 
-  match answer.get("account") {
-    Some(Value::Number(number)) => number.as_i64(),
-    Some(Value::String(text)) => text.trim().parse().ok(),
-    _ => None,
-  }
-  .ok_or_else(|| "the receiver answered no account for the turn's agent".to_owned())
+  Ok(answer.account)
 }
 
 /// The running provider as this process reaches it: its loopback port and the token its routes take, and the
@@ -284,13 +280,18 @@ async fn acting(service: &Service, agent: &str) -> Result<i64, String> {
 
   let answer = got(url, service.key.as_deref(), &service.receiver_token, "the receiver").await?;
   let status = answer.status().as_u16();
-  let body: Value = answer.json().await.unwrap_or(Value::Null);
 
   if !(200..300).contains(&status) {
+    let body: Value = answer.json().await.unwrap_or(Value::Null);
     let why = body.get("error").and_then(Value::as_str).unwrap_or("no reason given");
 
     return Err(format!("the receiver did not say whose turn this is ({status}): {why}"));
   }
+
+  let body: ActingAccount = answer
+    .json()
+    .await
+    .map_err(|why| format!("the receiver's answer about the turn does not read: {why}"))?;
 
   acting_account(&body)
 }

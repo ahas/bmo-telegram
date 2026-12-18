@@ -13,6 +13,7 @@ use axum::http::header::AUTHORIZATION;
 use axum::response::IntoResponse;
 use axum::routing::get;
 use messages_tool::{ENTRY, NOT_PERSONAL, PROTOCOL, Service, Session, acting_account, answer};
+use receiver_client::ActingAccount;
 use serde_json::{Value, json};
 use tempfile::tempdir;
 
@@ -75,7 +76,15 @@ fn provider(asked: Arc<std::sync::Mutex<Vec<(String, String, String)>>>) -> Rout
 
         let personal = query.get("supervisor").map(String::as_str) == Some("own");
 
-        axum::Json(json!({ "account": 7, "personalTurn": personal })).into_response()
+        let acting = ActingAccount {
+          supervisor: query.get("supervisor").cloned(),
+          account: 7,
+          administrator: false,
+          personal_round: Some(personal),
+          folders: None,
+        };
+
+        axum::Json(acting).into_response()
       }),
     )
 }
@@ -112,16 +121,21 @@ fn said(answer: &Value) -> &str {
   answer["content"][0]["text"].as_str().unwrap_or_default()
 }
 
+fn acting(account: i64, personal_round: Option<bool>) -> ActingAccount {
+  ActingAccount {
+    supervisor: Some("own".to_owned()),
+    account,
+    administrator: false,
+    personal_round,
+    folders: None,
+  }
+}
+
 #[test]
 fn only_a_turn_of_one_persons_own_words_names_an_account() {
-  assert_eq!(acting_account(&json!({ "account": 7, "personalTurn": true })), Ok(7));
-  assert_eq!(acting_account(&json!({ "account": "7", "personalTurn": true })), Ok(7));
-  assert_eq!(
-    acting_account(&json!({ "account": 7, "personalTurn": false })),
-    Err(NOT_PERSONAL.to_owned())
-  );
-  assert_eq!(acting_account(&json!({ "account": 7 })), Err(NOT_PERSONAL.to_owned()));
-  assert!(acting_account(&json!({ "personalTurn": true })).is_err());
+  assert_eq!(acting_account(&acting(7, Some(true))), Ok(7));
+  assert_eq!(acting_account(&acting(7, Some(false))), Err(NOT_PERSONAL.to_owned()));
+  assert_eq!(acting_account(&acting(7, None)), Err(NOT_PERSONAL.to_owned()));
 }
 
 #[test]
@@ -222,6 +236,37 @@ async fn a_turn_that_is_not_one_persons_own_asks_no_provider() {
   assert!(asked.lock().unwrap().is_empty(), "the provider was asked nothing");
 }
 
+// An answer of the receiver the type cannot read ends in an error, and the provider is asked nothing.
+#[tokio::test]
+async fn an_acting_answer_the_receiver_type_does_not_read_asks_no_provider() {
+  let asked = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+  let kept = asked.clone();
+  let router = Router::new()
+    .route(
+      "/acting-account",
+      get(|| async { axum::Json(json!({ "account": 7, "personalTurn": true })).into_response() }),
+    )
+    .route(
+      "/messages",
+      get(move || {
+        let kept = kept.clone();
+
+        async move {
+          kept.lock().unwrap().push("asked".to_owned());
+          axum::Json(json!({ "messages": [] }))
+        }
+      }),
+    );
+  let port = serve(router).await;
+  let root = data_root(port);
+  let answer = answer(&handed(root.path(), "55", "own")).await.expect("the call answers");
+
+  assert_eq!(answer["isError"], true);
+  assert_ne!(said(&answer), NOT_PERSONAL);
+  assert!(said(&answer).contains("does not read"), "{}", said(&answer));
+  assert!(asked.lock().unwrap().is_empty(), "the provider was asked nothing");
+}
+
 // The answer of a route that is not the shape the tool reads is a refusal, never a panic.
 #[tokio::test]
 async fn an_answer_the_tool_does_not_read_is_refused() {
@@ -266,7 +311,12 @@ async fn both_are_asked_under_agencys_key_first() {
         let answered = if bearer == "Bearer agency-key" { status } else { StatusCode::OK };
 
         kept.lock().unwrap().push(bearer.to_owned());
-        (answered, axum::Json(json!({ "account": 7, "personalTurn": true, "messages": [] })))
+        (
+          answered,
+          axum::Json(
+            json!({ "account": 7, "administrator": false, "personalRound": true, "messages": [] }),
+          ),
+        )
       }
     });
     let port = serve(router).await;

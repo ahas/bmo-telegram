@@ -23,6 +23,8 @@ bmo-app-transport = { path = "../../base/app-sdk/crates/transport" }
 # The account service's client: the unit's relations declared and a caller's key checked.
 bmo-chain = { path = "../../base/chat/chain" }
 bmo-chat = { path = "../../base/chat/provider" }
+# The receiver's published client: the type its `GET /acting-account` answers in.
+receiver-client = { path = "../receiver/crates/receiver-client" }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp", "tiff", "avif"] }
 mime_guess = "2.0.5"
 rand = "0.9.2"
