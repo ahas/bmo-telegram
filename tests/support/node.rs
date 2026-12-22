@@ -12,7 +12,7 @@ use async_trait::async_trait;
 use axum::Router;
 use bmo_chat::{ChatAccountWay, ChatMessengerAccount, ReceiverAccount};
 use bmo_telegram::accounts::Accounts;
-use bmo_telegram::node_service::{NodeRuns, RunEnd};
+use bmo_telegram::node_service::{NodeRuns, RunEnd, RunFailure};
 use bmo_telegram::own_numbers::OwnNumbers;
 use bmo_telegram::people::{People, PeopleConfig, ResidentState};
 use bmo_telegram::policy::POLICY;
@@ -40,6 +40,8 @@ pub struct StandInNode {
   // Every act asked, with the node it was asked on, in order.
   on: Mutex<Vec<(String, String)>>,
   pub uploads: Mutex<Vec<String>>,
+  // Whether a relay's run finds the node service's connection refused.
+  pub unreached: Mutex<bool>,
   queued: tokio::sync::Notify,
 }
 
@@ -139,7 +141,7 @@ impl NodeRuns for StandInNode {
     command: &str,
     _shell: Option<&str>,
     env: BTreeMap<String, String>,
-  ) -> Result<RunEnd, String> {
+  ) -> Result<RunEnd, RunFailure> {
     let said = if command == POLICY.people.shell_probe {
       "telegram".to_owned()
     } else if command.contains("mkdir") {
@@ -147,6 +149,10 @@ impl NodeRuns for StandInNode {
     } else {
       let act: Value = serde_json::from_str(env.get("TG_ACT").map(String::as_str).unwrap_or("{}")).unwrap();
       let name = act["act"].as_str().unwrap_or_default().to_owned();
+
+      if name == "relay" && *self.unreached.lock().unwrap() {
+        return Err(RunFailure::unsent("the connection was refused".to_owned()));
+      }
 
       self.on.lock().unwrap().push((name.clone(), node.to_owned()));
       self.acts.lock().unwrap().push((name, env.clone()));

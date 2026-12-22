@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 
 use crate::config::given;
 use crate::identity;
-use crate::node_service::{NodeRuns, NodeService};
+use crate::node_service::{NodeRuns, NodeService, RunFailure};
 use crate::policy::{POLICY, fill};
 use crate::wire::Answered;
 
@@ -481,12 +481,12 @@ impl People {
     account: i64,
     placed: &Placed,
     act: &Act,
-  ) -> Result<Value, String> {
+  ) -> Result<Value, RunFailure> {
     let id = self.run_id();
     let mut env = Self::environment(config, act, &placed.folder);
 
     if matches!(act, Act::SignIn) {
-      let sign_in = sign_in_of(&config.secrets, account)?;
+      let sign_in = sign_in_of(&config.secrets, account).map_err(RunFailure::unsent)?;
 
       env.insert("TG_SIGN_IN".to_owned(), serde_json::to_string(&sign_in).unwrap_or_default());
     }
@@ -501,7 +501,8 @@ impl People {
       self
         .runs
         .upload(node, account, &placed.under(&relative), whole.into_bytes(), &checksum)
-        .await?;
+        .await
+        .map_err(RunFailure::unsent)?;
       json!({ "id": id, "file": relative }).to_string()
     } else {
       whole
@@ -521,29 +522,36 @@ impl People {
     let file = match &answered {
       Some(answer) => answer.get("file").and_then(Value::as_str).map(str::to_owned),
       None if !ended.stdout_cut => {
-        return Err(format!(
+        return Err(RunFailure::unknown(format!(
           "the person's program ended with {:?} and answered nothing: {}",
           ended.exit_code,
           ended.stderr.trim()
-        ));
+        )));
       }
       None => Some(format!("answers/{id}.json")),
     };
     let Some(file) = file else {
-      return answered.ok_or_else(|| "the person's program answered nothing".to_owned());
+      return answered
+        .ok_or_else(|| RunFailure::unknown("the person's program answered nothing".to_owned()));
     };
-    let bytes = self.runs.download(node, account, &placed.under(&file)).await?;
+    let bytes = self
+      .runs
+      .download(node, account, &placed.under(&file))
+      .await
+      .map_err(RunFailure::unknown)?;
 
-    serde_json::from_slice::<Value>(&bytes)
-      .ok()
-      .filter(Value::is_object)
-      .ok_or_else(|| format!("the person's program answered nothing that reads: {}", ended.stderr.trim()))
+    serde_json::from_slice::<Value>(&bytes).ok().filter(Value::is_object).ok_or_else(|| {
+      RunFailure::unknown(format!(
+        "the person's program answered nothing that reads: {}",
+        ended.stderr.trim()
+      ))
+    })
   }
 
   /// One act of the program for `account` on `node`: its answer, whatever it says, or why no answer came.
-  pub async fn act(&self, account: i64, node: &str, act: &Act) -> Result<Value, String> {
-    let config = self.config()?;
-    let placed = self.placed(config, node, account).await?;
+  pub async fn act(&self, account: i64, node: &str, act: &Act) -> Result<Value, RunFailure> {
+    let config = self.config().map_err(RunFailure::unsent)?;
+    let placed = self.placed(config, node, account).await.map_err(RunFailure::unsent)?;
 
     self.act_with(config, node, account, &placed, act).await
   }
@@ -563,7 +571,7 @@ impl People {
   pub async fn sign_in(&self, account: i64, node: &str) -> Result<SignedIn, NotDone> {
     let lock = self.signing_lock(account);
     let _held = lock.lock().await;
-    let answer = self.act(account, node, &Act::SignIn).await.map_err(NotDone::Failed)?;
+    let answer = self.act(account, node, &Act::SignIn).await.map_err(|why| NotDone::Failed(why.why))?;
 
     if ok(&answer) {
       return Ok(SignedIn::Me(answer.get("me").and_then(Value::as_i64).unwrap_or_default()));
@@ -619,7 +627,7 @@ impl People {
     method: &str,
     path: &str,
     body: Option<&Value>,
-  ) -> Result<Relayed, String> {
+  ) -> Result<Relayed, RunFailure> {
     let act = Act::Relay {
       method: method.to_owned(),
       path: path.to_owned(),
@@ -641,7 +649,7 @@ impl People {
     match code(&answer).as_str() {
       "absent" => Ok(Relayed::Absent),
       "timeout" => Ok(Relayed::TimedOut),
-      _ => Err(failure_of(&answer)),
+      _ => Err(RunFailure::unknown(failure_of(&answer))),
     }
   }
 

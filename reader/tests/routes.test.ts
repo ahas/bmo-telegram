@@ -1,9 +1,13 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { providerMessageId } from "../src/numbering";
 import { BOT_ID, OWNER_ID, noHistory, servedRoutes } from "./support";
 
-import { LineUnmatched, MessageGone, NotOwnLine, QuoteRefused, TurnedDown } from "../src/owner";
+import { LineUnmatched, MessageGone, NotOwnLine, onceByKey, QuoteRefused, TurnedDown } from "../src/owner";
+import { ReaderStore } from "../src/store";
 
 import type { OwnerAccount } from "../src/owner";
 
@@ -262,5 +266,49 @@ describe("the account behind the routes", () => {
       200,
       { outcome: "not-connected", reason: "the account is not connected" },
     ]);
+  });
+});
+
+describe("a send named by a key", () => {
+  test("goes out in the account once, also after the store is opened again, and a failed one is made again", async () => {
+    const path = join(mkdtempSync(join(tmpdir(), "sent-")), "store.sqlite");
+    let sends = 0;
+    let failing = true;
+    const counting: OwnerAccount = {
+      ...owner,
+      say: async (words) => {
+        if (failing) throw new Error("the connection broke");
+
+        sends += 1;
+
+        return { id: 900 + sends, text: words.text };
+      },
+    };
+    const words = { chatId: 5, text: "words", markup: null, silent: false, replyToMessageId: null, quote: null, key: "41:0" };
+    const first = new ReaderStore(path);
+    const account = onceByKey(counting, first);
+
+    await expect(account.say(words)).rejects.toThrow("broke");
+    failing = false;
+
+    const [one, meanwhile] = await Promise.all([account.say(words), account.say(words)]);
+
+    expect([one, meanwhile, await account.say(words)]).toEqual(Array(3).fill({ id: 901, text: "words" }));
+    first.close();
+
+    const again = new ReaderStore(path);
+
+    expect(await onceByKey(counting, again).say(words)).toEqual({ id: 901, text: "words" });
+    expect(sends).toBe(1);
+    again.close();
+  });
+
+  test("crosses the route with a say and an album", async () => {
+    const before = ownerAsked.length;
+
+    await call("/account/say", { chatId: 5, text: "words", replyToMessageId: null, key: "42:0" });
+    await call("/account/album", { chatId: 5, files: [], replyToMessageId: null, key: "43:0" });
+
+    expect(ownerAsked.slice(before)).toMatchObject([{ key: "42:0" }, { key: "43:0" }]);
   });
 });

@@ -17,6 +17,7 @@ use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
+use crate::node_service::RunFailure;
 use crate::own_numbers::OwnNumbers;
 use crate::people::{Ensured, People, PumpAnswer, Pumped, Relayed, Request, ResidentState, SignedIn};
 use crate::reader::{ReaderClient, Transport};
@@ -950,11 +951,18 @@ struct Relay {
 
 #[async_trait]
 impl Transport for Relay {
-  async fn call(&self, method: &str, route: &str, body: Option<&Value>) -> Result<Answered, String> {
+  async fn call(&self, method: &str, route: &str, body: Option<&Value>) -> Result<Answered, RunFailure> {
     match self.people.relay(self.account, &self.node, method, route, body).await? {
       Relayed::Answered(answered) => Ok(answered),
-      Relayed::Absent => Err(format!("no resident of account {} answers on {}", self.account, self.node)),
-      Relayed::TimedOut => Err(format!("account {}'s resident did not answer in time", self.account)),
+      // The program's own ask swallows every error, so a resident that seems absent may have been reached.
+      Relayed::Absent => Err(RunFailure::unknown(format!(
+        "no resident of account {} answers on {}",
+        self.account, self.node
+      ))),
+      Relayed::TimedOut => Err(RunFailure::unknown(format!(
+        "account {}'s resident did not answer in time",
+        self.account
+      ))),
     }
   }
 }

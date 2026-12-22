@@ -12,11 +12,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::Router;
+use axum::http::StatusCode;
 use axum::response::Json;
 use axum::routing::post;
 use bmo_chat::{
-  ChatMention, ChatModeStanding, ChatProvider, ChatSend, ChatSendRequest, ChatSendResult, ChatSent,
-  ChatSticker, ChatVoice,
+  ChatMention, ChatModeStanding, ChatProvider, ChatRefusal, ChatSend, ChatSendRequest, ChatSendResult,
+  ChatSent, ChatSticker, ChatVoice,
 };
 use bmo_telegram::compose::{caption, mentioning, text_parts};
 use bmo_telegram::echoes::{Echoes, OwnerAct, WAITS_AT_MOST, numbered_for_everyone};
@@ -65,10 +66,24 @@ fn fake_reader(asked: Asked) -> Router {
 
         // A passage the account cannot quote is refused as a quote.
         if body["quote"] == "not in the message" {
-          return Json(json!({ "refused": "quote-refused", "error": "the message does not hold the passage" }));
+          return (
+            StatusCode::OK,
+            Json(json!({ "refused": "quote-refused", "error": "the message does not hold the passage" })),
+          );
         }
 
-        Json(json!({ "messageId": 899 + asked.len() as i64, "text": body["text"] }))
+        // Words saying so are cut off with no answer to tell whether they went, or find the account gone.
+        let words = body["text"].as_str().unwrap_or_default();
+
+        if words.contains("cut off") {
+          return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": "the connection broke" })));
+        }
+
+        if words.contains("lapses") {
+          return (StatusCode::OK, Json(json!({ "refused": "unavailable", "error": "the account is not connected" })));
+        }
+
+        (StatusCode::OK, Json(json!({ "messageId": 899 + asked.len() as i64, "text": body["text"] })))
       }),
     )
     .route(
@@ -178,6 +193,7 @@ fn fake_reader(asked: Asked) -> Router {
 // The provider over a Bot API stand-in and, where one is asked for, a fake reader: the provider, the bot
 // account it speaks and reads as, the stand-in, and what the reader was asked.
 struct Standing {
+  node: Arc<StandInNode>,
   provider: TelegramProvider,
   telegram: Arc<Telegram>,
   bot: Arc<BotSends>,
@@ -233,6 +249,7 @@ async fn standing(reader: Option<bool>) -> Standing {
   );
 
   Standing {
+    node,
     provider,
     telegram,
     bot,
@@ -283,6 +300,13 @@ fn standing_of(provider: &TelegramProvider, voice: ChatVoice) -> (ChatModeStandi
     .expect("the mode is declared");
 
   (mode.standing, mode.reason)
+}
+
+// The refusal of a send that certainly put nothing out.
+fn not_ready() -> ChatRefusal {
+  ChatRefusal::NotReady {
+    label: POLICY.telegram.label.clone(),
+  }
 }
 
 // A message the bot account reads in a room, from the owner's number.
@@ -575,7 +599,7 @@ async fn a_person_s_send_is_refused_while_their_account_is_not_connected_and_nev
 
   assert_eq!(
     down.provider.send(as_owner(SUPERGROUP, "hello")).await.unwrap(),
-    ChatSendResult::Refused(POLICY.mode_down("human-reader", Some("the account is not connected")))
+    ChatSendResult::Refused(not_ready())
   );
   assert!(down.bot.asked().is_empty());
   assert!(down.asked.lock().unwrap().is_empty());
@@ -688,7 +712,7 @@ async fn the_avatar_is_declared_active_only_while_the_owner_s_account_stands_and
 
   assert_eq!(
     down.provider.send(as_avatar(SUPERGROUP, "hello")).await.unwrap(),
-    ChatSendResult::Refused(POLICY.mode_down("human-avatar", Some("the account is not connected")))
+    ChatSendResult::Refused(not_ready())
   );
   assert_eq!(standing_of(&down.provider, ChatVoice::HumanAvatar), not_connected);
   assert_eq!(standing_of(&down.provider, ChatVoice::HumanReader), not_connected);
@@ -1297,4 +1321,58 @@ fn files_go_as_the_albums_telegram_takes_a_gif_alone_each_kind_up_to_the_ceiling
     ["Two lines\r\nhere", "  old\rmac  ", ""].map(|caption| caption_of(Some(caption))),
     ["Two lines\nhere", "old\nmac", ""]
   );
+}
+
+/// A send that certainly put nothing out is answered `not-ready`: the node service out of reach, and the account gone
+/// before the first part. Once a part has gone, or where a part may have, the send fails instead.
+#[tokio::test]
+async fn a_send_is_not_ready_only_where_nothing_of_it_can_have_gone() {
+  let up = standing(Some(true)).await;
+  let long = |end: &str| format!("{}{end}", "a ".repeat(3_000));
+
+  *up.node.unreached.lock().unwrap() = true;
+  assert_eq!(
+    up.provider.send(as_owner(SUPERGROUP, "hello")).await.unwrap(),
+    ChatSendResult::Refused(not_ready())
+  );
+  // The message answered is looked up before anything goes.
+  let mut answering = as_owner(SUPERGROUP, "hello");
+
+  answering.reply_to_message_id = Some(5);
+  assert_eq!(up.provider.send(answering).await.unwrap(), ChatSendResult::Refused(not_ready()));
+  assert!(up.asked.lock().unwrap().is_empty());
+  *up.node.unreached.lock().unwrap() = false;
+
+  assert_eq!(
+    up.provider.send(as_owner(SUPERGROUP, "it lapses")).await.unwrap(),
+    ChatSendResult::Refused(not_ready())
+  );
+
+  for end in ["cut off", "lapses"] {
+    assert!(up.provider.send(as_owner(SUPERGROUP, &long(end))).await.is_err(), "{end}");
+  }
+
+  assert!(up.provider.send(as_owner(SUPERGROUP, "cut off")).await.is_err());
+}
+
+/// Words that may have gone are known by their echo, handed over under the send's tag so the line is not a new one.
+#[tokio::test]
+async fn the_echo_of_words_cut_off_on_their_way_carries_the_send_s_tag() {
+  let up = standing(Some(true)).await;
+  let (receiver, _heard) = KeptReceiver::new();
+  let words = format!("{}cut off", "a ".repeat(3_000));
+  let mut request = as_owner(GROUP, &words);
+
+  request.tag = Some("41".to_owned());
+  assert!(up.provider.send(request).await.is_err());
+
+  let last = text_parts(&words, false).pop().unwrap().plain;
+
+  up.telegram.message(receiver.clone(), from_owner(GROUP, 7_001, &last)).await.unwrap();
+
+  assert_eq!(handed_ids(&receiver), [7_001]);
+  assert_eq!(receiver.held.lock().unwrap()[&(GROUP, 7_001)].context.tag.as_deref(), Some("41"));
+  let said = up.asked.lock().unwrap().clone();
+
+  assert_eq!([&said[0].1["key"], &said[1].1["key"]], [&json!("41:0"), &json!("41:1")]);
 }

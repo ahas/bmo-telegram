@@ -16,6 +16,7 @@ import { peerOf, resolveEntity } from "./peers";
 import type { Api, TelegramClient } from "telegram";
 import type { OwnSends } from "./sends";
 import type { Peers } from "./peers";
+import type { ReaderStore } from "./store";
 
 // One file sent in the account's voice.
 export interface OwnerFile {
@@ -33,6 +34,8 @@ export interface OwnerWords {
   silent: boolean;
   replyToMessageId: number | null;
   quote: string | null;
+  // What names this send, so that it goes out once however often it is asked.
+  key?: string;
 }
 
 // One album — or one file alone — on its way into a room in the account's voice, its caption plain and in the
@@ -43,6 +46,7 @@ export interface OwnerAlbum {
   caption: string;
   captionMarkup: string | null;
   replyToMessageId: number | null;
+  key?: string;
 }
 
 // One message a send went out as: the number the account gave it, where Telegram named it, and the words
@@ -501,6 +505,41 @@ export function heldOwnerAccount(
     pin: account.pin,
     edit: account.edit,
     line: account.line,
+  };
+}
+
+/** `account` with each named send going out once: one already answered is answered the same again, one still
+ * going is waited for, and one that failed leaves nothing behind. */
+export function onceByKey(account: OwnerAccount, store: ReaderStore): OwnerAccount {
+  const going = new Map<string, Promise<unknown>>();
+  const once = <T>(key: string | undefined, send: () => Promise<T>): Promise<T> => {
+    if (key === undefined) return send();
+
+    const answered = store.sentAnswer(key);
+
+    if (answered !== null) return Promise.resolve(answered as T);
+
+    const running = going.get(key);
+
+    if (running !== undefined) return running as Promise<T>;
+
+    const sending = send()
+      .then((answer) => {
+        store.keepSent(key, answer);
+
+        return answer;
+      })
+      .finally(() => going.delete(key));
+
+    going.set(key, sending);
+
+    return sending;
+  };
+
+  return {
+    ...account,
+    say: (words) => once(words.key, () => account.say(words)),
+    album: (album) => once(album.key, () => account.album(album)),
   };
 }
 

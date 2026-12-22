@@ -437,7 +437,8 @@ English lines of `policy/telegram.toml`, each the detail of a refusal by the cod
 | an act in a person's account on a number that names no line there (「The account's voice」) | `platform`, marked `gone` | `message_gone`, with the policy's `line_unknown` or the resident's words |
 | a sticker the configured set does not carry | `platform` | `sticker_missing` |
 | a sticker where no set is configured | `platform` | `sticker_unset` |
-| a send asked to be spoken in a mode that is not running, a person's voice or the avatar's that names no messenger account, or whose account cannot be reached, among them, or one the provider does not read by | `account-unavailable` | `mode_down`, with the mode's reason, the account's or `mode_missing` |
+| a send asked to be spoken in a mode that is not running, a person's voice or the avatar's that names no messenger account, among them, or one the provider does not read by | `account-unavailable` | `mode_down`, with the mode's reason, the account's or `mode_missing` |
+| a send in a person's account that certainly put nothing out: its resident cannot be made to answer or has the account not connected, the message it answers cannot be looked up, or the node service was not reached | `not-ready` | none; the reason is written to the journal |
 | a start that names no account | `account-required` | `start_unnamed` |
 | a start that names an account and no messenger account of it | `account-unavailable` | `account_unnamed` |
 | a send in a person's account, in the person's voice or the avatar's, of a verb other than `text`, `photo`, `album`, `document`, `audio`, `typing`, `delete`, `reaction`, `pin` and `edit` | `platform` | `owner_verb` |
@@ -470,7 +471,8 @@ the bot's. A send that names no voice, or `bot-account`, goes as the bot's.
     refuses the markup; without a notification where `silent`. The first part answers `replyTo`. A part that
     does not go ends the send there. Each person the text's `mentions` name is written as a link to their own
     address, `tg://user?id=` and their number, before the text is divided, so Telegram shows the name as a
-    mention; in plain text only the name stands. The bot's send carries no mention and keeps the words.
+    mention; in plain text only the name stands. The bot's send carries no mention and keeps the words. A refusal
+    or an error once a part has gone fails the send, since part of it stands in the room.
   - **A quote** is the first part's `quotedPassage` of the message it answers, sent as a reply with the quote's
     text, its place in the message and its marks (「Quotes」).
   - **`photo`**, **`document`** and **`audio`**: the one file, a document kept whole as a file whatever its
@@ -536,9 +538,13 @@ the bot's. A send that names no voice, or `bot-account`, goes as the bot's.
     resident's words, and a reply to it is refused `unreachable`. In a room the ledger holds no line of the bot
     account's for, as one the bot account does not read, every number names a line of the account and resolves
     as it reads: by itself where it is positive, by turning back where it is not.
-- **While the account's resident is not connected** and cannot be started or signed in, or the send names no
-  messenger account, the send is refused `account-unavailable` with the policy's `mode_down`, naming the voice the send
-  asked for, and the account's reason. It is never sent by the bot instead, nor in another account.
+- **While the account's resident is not connected** and cannot be started or signed in, a send of words or files is
+  refused `not-ready`, so it may be made again as it is; a sign-in that needs the person, as for a code, is refused with its
+  own reason, and a send that names no messenger account is refused `account-unavailable` with the policy's
+  `mode_down`, naming the voice the send asked for. It is never sent by the bot instead, nor in another account.
+- **A send made again goes out once.** A send that carries a `tag` names each of its parts and albums to the
+  resident by the tag and its place, and the resident answers a name it already answered within a day without
+  sending again.
 - **The number a send answers** is the provider's number for the first message it went out as: the number
   everyone knows the line by where the room numbers for everyone, the account's own in a one-to-one's band room,
   and the account's number under the provider's numbering in a basic group the account is recorded as reading, so
@@ -558,7 +564,9 @@ the bot's. A send that names no voice, or `bot-account`, goes as the bot's.
   under that number with the send's `tag`, by which the receiving side knows the message it holds, and stands in the
   ledger as any line the bot account read, so an act on it finds the account's own line. An unpin, a pin Telegram
   wrote no service message for (the message was pinned already) and an edit to the words the line already said
-  show the bot account nothing, and are not noted. Anything from the account that comes while a send in it into
+  show the bot account nothing, and are not noted. A part of a text that may have gone though its send failed is
+  noted by its words with no number, so its echo is no new message either, and where it is the text's last part the
+  echo is handed over with the send's `tag`. Anything from the account that comes while a send in it into
   its room is still going waits for that send to end, gone out or failed, before it is matched, two minutes at the
   longest, as a supervisor's bot's send is waited on (「A bot for each supervisor」).
 

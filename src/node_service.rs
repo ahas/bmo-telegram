@@ -22,6 +22,32 @@ pub struct RunEnd {
   pub stderr: String,
 }
 
+/// Why a run came to no answer, and whether its command certainly never started.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{why}")]
+pub struct RunFailure {
+  pub why: String,
+  pub unsent: bool,
+}
+
+impl RunFailure {
+  /// A failure before anything was started.
+  pub fn unsent(why: String) -> Self {
+    Self { why, unsent: true }
+  }
+
+  /// A failure that leaves unknown whether the command ran.
+  pub fn unknown(why: String) -> Self {
+    Self { why, unsent: false }
+  }
+}
+
+impl From<RunFailure> for String {
+  fn from(failure: RunFailure) -> Self {
+    failure.why
+  }
+}
+
 /// The node service's runs and file transfer, as the road uses them, each for a person's account.
 #[async_trait]
 pub trait NodeRuns: Send + Sync {
@@ -33,7 +59,7 @@ pub trait NodeRuns: Send + Sync {
     command: &str,
     shell: Option<&str>,
     env: BTreeMap<String, String>,
-  ) -> Result<RunEnd, String>;
+  ) -> Result<RunEnd, RunFailure>;
   /// A file laid at `path` on `node`, its bytes checked against their SHA-256 there.
   async fn upload(
     &self,
@@ -87,12 +113,17 @@ impl NodeService {
 
   // A request sent under the unit's key and, where the node service refuses it, once more under the caller token,
   // whose answer stands; under the caller token alone where no key is held.
-  async fn sent(&self, request: reqwest::RequestBuilder) -> Result<reqwest::Response, String> {
-    let unreached = |why: reqwest::Error| format!("the node service did not answer: {why}");
+  async fn sent(&self, request: reqwest::RequestBuilder) -> Result<reqwest::Response, RunFailure> {
+    // A connection that was never made carried nothing to the node service.
+    let unreached = |why: reqwest::Error| RunFailure {
+      unsent: why.is_connect(),
+      why: format!("the node service did not answer: {why}"),
+    };
     let Some(key) = identity::key(self.data_root.as_deref()) else {
-      let answer = request.bearer_auth(self.token()?).send().await.map_err(unreached)?;
+      let token = self.token().map_err(RunFailure::unsent)?;
+      let answer = request.bearer_auth(token).send().await.map_err(unreached)?;
 
-      return Self::answered(answer).await;
+      return Self::answered(answer).await.map_err(RunFailure::unknown);
     };
     let again = self.token().ok().zip(request.try_clone());
     let mut answer = request.bearer_auth(key).send().await.map_err(unreached)?;
@@ -104,7 +135,7 @@ impl NodeService {
       answer = again.bearer_auth(token).send().await.map_err(unreached)?;
     }
 
-    Self::answered(answer).await
+    Self::answered(answer).await.map_err(RunFailure::unknown)
   }
 
   // The node service's answer read, or its error said with its status.
@@ -139,7 +170,7 @@ impl NodeRuns for NodeService {
     command: &str,
     shell: Option<&str>,
     env: BTreeMap<String, String>,
-  ) -> Result<RunEnd, String> {
+  ) -> Result<RunEnd, RunFailure> {
     let ask = RunAsk {
       account: account.to_string(),
       command,
@@ -153,7 +184,7 @@ impl NodeRuns for NodeService {
       .await?
       .json()
       .await
-      .map_err(|why| format!("the node service's run does not read: {why}"))
+      .map_err(|why| RunFailure::unknown(format!("the node service's run does not read: {why}")))
   }
 
   async fn upload(
@@ -178,7 +209,8 @@ impl NodeRuns for NodeService {
       .header("content-type", "application/octet-stream")
       .body(bytes);
 
-    self.sent(request).await.map(|_| ())
+    self.sent(request).await?;
+    Ok(())
   }
 
   async fn download(&self, node: &str, account: i64, path: &str) -> Result<Vec<u8>, String> {

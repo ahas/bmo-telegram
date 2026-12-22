@@ -29,7 +29,7 @@ use tokio::task::{JoinHandle, JoinSet};
 use crate::accounts::{Accounts, basic_group};
 use crate::kept_avatars::KeptAvatars;
 use crate::members::merged;
-use crate::owner::OwnerVoice;
+use crate::owner::{OwnerVoice, not_ready};
 use crate::people::{NotDone, node_of};
 use crate::policy::POLICY;
 use crate::reader::{ReaderClient, ReaderFetch, ReaderRead, ReaderRoom, ReaderStart};
@@ -459,7 +459,8 @@ impl TelegramProvider {
     let client = match self.account_client(Some(account), messenger).await {
       Ok((_, client)) => client,
       Err(NotDone::Refused(why)) => return Ok(refused(why)),
-      Err(NotDone::Failed(why)) => return Ok(refused(POLICY.mode_down(&wire_name(&voice), Some(&why)))),
+      // Nothing has been handed to the account yet, whatever stopped it.
+      Err(NotDone::Failed(why)) => return Ok(refused(not_ready(&why))),
     };
     let numbers_own = !basic_group(chat) || self.accounts.reads_basic(room, account);
     let echoes = self.telegram.echoes();

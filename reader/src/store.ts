@@ -1,7 +1,8 @@
 // The resident's own store, a SQLite file in the program's folder: how far the history walk of each room has
 // come, whether the account's one-to-ones were gathered for their first walk, which profile picture is held for
 // each room and person, how far the account's updates were handed over, so what came while the resident was away
-// is caught up, and the account's own messages waiting on their read counts. Nothing else reads it; the pictures go
+// is caught up, the account's own messages waiting on their read counts, and for a day what each named send was
+// answered. Nothing else reads it; the pictures go
 // to the service, which serves them.
 
 import { Database } from "bun:sqlite";
@@ -62,6 +63,7 @@ export class ReaderStore {
     );
     this.db.run("CREATE TABLE IF NOT EXISTS common_updates (id INTEGER PRIMARY KEY CHECK (id = 1), pts INTEGER NOT NULL, qts INTEGER NOT NULL, date INTEGER NOT NULL)");
     this.db.run("CREATE TABLE IF NOT EXISTS albums (chat_id INTEGER NOT NULL, grp TEXT NOT NULL, first INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (chat_id, grp))");
+    this.db.run("CREATE TABLE IF NOT EXISTS sent (key TEXT PRIMARY KEY, answer TEXT NOT NULL, at INTEGER NOT NULL)");
     this.db.run("CREATE TABLE IF NOT EXISTS channel_updates (chat_id INTEGER PRIMARY KEY, pts INTEGER NOT NULL, top_id INTEGER NOT NULL DEFAULT 0)");
     this.db.run("CREATE TABLE IF NOT EXISTS reads (chat_id INTEGER PRIMARY KEY, up_to INTEGER NOT NULL, own TEXT NOT NULL, at INTEGER NOT NULL)");
   }
@@ -125,6 +127,19 @@ export class ReaderStore {
     this.db.query("INSERT INTO albums (chat_id, grp, first, at) VALUES (?, ?, ?, ?) ON CONFLICT (chat_id, grp) DO NOTHING").run(chatId, group, first, at);
   }
 
+
+  /** What the send named `key` was answered within the last day; null where none was. */
+  sentAnswer(key: string, now: number = Date.now()): unknown {
+    const row = this.db.query("SELECT answer FROM sent WHERE key = ? AND at >= ?").get(key, now - 86_400_000) as { answer: string } | null;
+
+    return row === null ? null : JSON.parse(row.answer);
+  }
+
+  /** A named send's answer set down; those set down more than a day ago are let go. */
+  keepSent(key: string, answer: unknown, at: number = Date.now()): void {
+    this.db.query("DELETE FROM sent WHERE at < ?").run(at - 86_400_000);
+    this.db.query("INSERT OR REPLACE INTO sent (key, answer, at) VALUES (?, ?, ?)").run(key, JSON.stringify(answer), at);
+  }
 
   historyProgress(chatId: number): HistoryProgress | null {
     const row = this.db.query("SELECT reached_id, done_at FROM history WHERE chat_id = ?").get(chatId) as

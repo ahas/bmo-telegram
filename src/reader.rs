@@ -13,13 +13,14 @@ use serde_json::{Value, json};
 
 use crate::compose::Part;
 use crate::lines::Stamp;
+use crate::node_service::RunFailure;
 use crate::wire::Answered;
 
 /// How a request reaches a resident: a method, a route of the resident's and a JSON body, answered with the status
 /// and body the resident gave, or why no answer came.
 #[async_trait]
 pub trait Transport: Send + Sync {
-  async fn call(&self, method: &str, route: &str, body: Option<&Value>) -> Result<Answered, String>;
+  async fn call(&self, method: &str, route: &str, body: Option<&Value>) -> Result<Answered, RunFailure>;
 }
 
 // The members of a chat as the resident lists them.
@@ -128,12 +129,13 @@ pub struct OwnerEdited {
   pub edited: bool,
 }
 
-/// Why the resident did not carry a send at all.
+/// Why the resident did not carry a send, and whether the send certainly never reached the account.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("the resident did not carry {route}: {why}")]
 pub struct NotCarried {
   pub route: String,
   pub why: String,
+  pub unsent: bool,
 }
 
 impl ReaderClient {
@@ -148,7 +150,7 @@ impl ReaderClient {
     let answer = match self.wire.call("POST", route, Some(body)).await {
       Ok(answer) if answer.ok() => answer.body,
       Ok(answer) => return ReaderFetch::Unavailable(answer.reason()),
-      Err(why) => return ReaderFetch::Unavailable(why),
+      Err(why) => return ReaderFetch::Unavailable(why.why),
     };
     let reason = || answer.get("reason").and_then(Value::as_str).unwrap_or_default().to_owned();
 
@@ -349,6 +351,7 @@ impl ReaderClient {
     let not_carried = |why: String| NotCarried {
       route: route.to_owned(),
       why,
+      unsent: true,
     };
     let mut carried = Vec::with_capacity(files.len());
 
@@ -366,14 +369,19 @@ impl ReaderClient {
   }
 
   async fn as_owner(&self, route: &str, body: &Value) -> Result<AsOwner<Value>, NotCarried> {
-    let not_carried = |why: String| NotCarried {
+    let not_carried = |why: String, unsent: bool| NotCarried {
       route: route.to_owned(),
       why,
+      unsent,
     };
-    let answer = self.wire.call("POST", route, Some(body)).await.map_err(not_carried)?;
+    let answer = self
+      .wire
+      .call("POST", route, Some(body))
+      .await
+      .map_err(|failure| not_carried(failure.why, failure.unsent))?;
 
     if !answer.ok() {
-      return Err(not_carried(answer.reason()));
+      return Err(not_carried(answer.reason(), false));
     }
 
     Ok(match answer.body.get("refused").and_then(Value::as_str) {
@@ -395,9 +403,10 @@ impl ReaderClient {
     silent: bool,
     reply_to: Option<i64>,
     quote: Option<&str>,
+    key: Option<&str>,
   ) -> Result<AsOwner<OwnerSent>, NotCarried> {
     let body = json!({ "chatId": chat_id, "text": part.plain, "markup": part.markup, "silent": silent,
-      "replyToMessageId": reply_to, "quote": quote });
+      "replyToMessageId": reply_to, "quote": quote, "key": key });
     let sent = self.as_owner("/account/say", &body).await?;
 
     Ok(map_sent(sent, |answer| OwnerSent {
@@ -414,12 +423,13 @@ impl ReaderClient {
     files: &[FileItem],
     caption: &Part,
     reply_to: Option<i64>,
+    key: Option<&str>,
   ) -> Result<AsOwner<Vec<OwnerSent>>, NotCarried> {
     // The seam carries every file inline, as base64, so a file the service holds on its own disk is read whole
     // for this one call (docs/boundary-api.md, 「The resident's routes, called by the service」).
     let carried = self.carried("/account/album", files).await?;
     let body = json!({ "chatId": chat_id, "files": carried, "caption": caption.plain,
-      "captionMarkup": caption.markup, "replyToMessageId": reply_to });
+      "captionMarkup": caption.markup, "replyToMessageId": reply_to, "key": key });
     let sent = self.as_owner("/account/album", &body).await?;
 
     Ok(map_sent(sent, |answer| {

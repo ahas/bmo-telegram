@@ -14,7 +14,7 @@ import { FillUnnumbered, HistoryUnreadable, fillNamedRoom, fillableRoom, namedRo
 import { chatMembers } from "./members";
 import { recentMessages } from "./messages";
 import { accountStatus, renewalOf, standOnline } from "./online";
-import { heldOwnerAccount } from "./owner";
+import { heldOwnerAccount, onceByKey } from "./owner";
 import { systemClock } from "./clock";
 import { startReader } from "./reader";
 import { SessionRevoked, connectAccount } from "./connect";
@@ -159,7 +159,7 @@ export async function openAccount(
     me: peers.me,
     routes: {
       client: () => client,
-      owner: heldOwnerAccount(() => client, peers, sends, reading.sent),
+      owner: onceByKey(heldOwnerAccount(() => client, peers, sends, reading.sent), store),
       rooms,
       contacts,
       start: (account, asked) =>

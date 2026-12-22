@@ -138,12 +138,13 @@ function routes(deps: RoutesDeps): Record<string, (body: Body) => Promise<Respon
       const replyToMessageId = optional(body.replyToMessageId, isNumber);
       const markup = optional(body.markup, isText);
       const quote = optional(body.quote, isPassage);
+      const key = optional(body.key, isText);
 
-      if (!isNumber(body.chatId) || !isText(body.text) || replyToMessageId === undefined || markup === undefined || quote === undefined || (quote !== null && replyToMessageId === null)) {
-        return failure("bad-request", "chatId (number), text (string), a markup or null, a replyToMessageId or null and a quote (text, with a replyToMessageId) or null are required", 400);
+      if (!isNumber(body.chatId) || !isText(body.text) || key === undefined || replyToMessageId === undefined || markup === undefined || quote === undefined || (quote !== null && replyToMessageId === null)) {
+        return failure("bad-request", "chatId (number), text (string), a markup or null, a replyToMessageId or null, a quote (text, with a replyToMessageId) or null and a key or null are required", 400);
       }
 
-      const words = { chatId: body.chatId, text: body.text, markup, silent: body.silent === true, replyToMessageId, quote };
+      const words = { chatId: body.chatId, text: body.text, markup, silent: body.silent === true, replyToMessageId, quote, ...(key === null ? {} : { key }) };
 
       return await asOwner(async () => {
         const sent = await deps.owner.say(words);
@@ -157,9 +158,10 @@ function routes(deps: RoutesDeps): Record<string, (body: Body) => Promise<Respon
       const files = Array.isArray(body.files) ? (body.files as Body[]) : null;
 
       const captionMarkup = optional(body.captionMarkup, isText);
+      const key = optional(body.key, isText);
 
-      if (!isNumber(body.chatId) || files === null || !files.every((file) => isText(file.name) && isText(file.mime) && isText(file.bytes)) || replyToMessageId === undefined || captionMarkup === undefined) {
-        return failure("bad-request", "chatId (number), files ({ name, mime, bytes }), a captionMarkup or null and a replyToMessageId or null are required", 400);
+      if (!isNumber(body.chatId) || files === null || !files.every((file) => isText(file.name) && isText(file.mime) && isText(file.bytes)) || replyToMessageId === undefined || captionMarkup === undefined || key === undefined) {
+        return failure("bad-request", "chatId (number), files ({ name, mime, bytes }), a captionMarkup or null, a replyToMessageId or null and a key or null are required", 400);
       }
 
       const album = {
@@ -168,6 +170,7 @@ function routes(deps: RoutesDeps): Record<string, (body: Body) => Promise<Respon
         caption: isText(body.caption) ? body.caption : "",
         captionMarkup,
         replyToMessageId,
+        ...(key === null ? {} : { key }),
       };
 
       return await asOwner(async () => {

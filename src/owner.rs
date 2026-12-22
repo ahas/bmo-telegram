@@ -4,13 +4,14 @@
 //! typing mark, a delete, and the person's own reaction, pin and edit, the edit and the pin noted as well. The
 //! person's own words go as they are, the avatar's behind its prefix. The message a reply or an act names reaches
 //! the person's account under that account's own number, the bot account's numbers looked up by the line's stamp.
-//! What the person's account refuses comes back as the resident said it.
+//! What the person's account refuses comes back as the resident said it; a send that certainly put nothing out is
+//! answered `not-ready`, and one that may have gone is noted for its echo.
 
 use std::path::Path;
 
 use bmo_chat::{
-  AlbumItem, ChatMention, ChatRefusal, ChatSend, ChatSendRequest, ChatSendResult, ChatSent, ChatVoice,
-  FileItem, MissedPicture, MissedPictureReason,
+  AlbumItem, ChatFailure, ChatMention, ChatRefusal, ChatSend, ChatSendRequest, ChatSendResult, ChatSent,
+  ChatVoice, FileItem, MissedPicture, MissedPictureReason,
 };
 use telegram_dialect::ALBUM_LIMIT;
 use telegram_dialect::js;
@@ -143,6 +144,16 @@ const NOT_OWN: &str = "not-own";
 // The name the account refuses a quote by: the message does not hold the passage, or Telegram turned it down.
 const QUOTE_REFUSED: &str = "quote-refused";
 
+/// The refusal of a send in a person's account that certainly put nothing out, so it may be made again as it is;
+/// the refusal holds no reason, which goes to the journal.
+pub(crate) fn not_ready(why: &str) -> ChatRefusal {
+  eprintln!("telegram: nothing of a send in a person's account went out: {why}");
+
+  ChatRefusal::NotReady {
+    label: POLICY.telegram.label.clone(),
+  }
+}
+
 // One item of the person's album as a file: one handed over as it is, one named by an address read where a
 // picture of the bot's may be read from.
 async fn file_of(
@@ -261,20 +272,22 @@ impl OwnerVoice<'_> {
 
   // The person's account's number for the message a send answers, or the send refused where it names no line
   // there, rather than sent without the reference.
-  async fn answering(
-    &self,
-    chat_id: i64,
-    reply_to: Option<i64>,
-  ) -> Result<Result<Option<i64>, ChatSendResult>, NotCarried> {
+  async fn answering(&self, chat_id: i64, reply_to: Option<i64>) -> Result<Option<i64>, ChatSendResult> {
     let Some(reply_to) = reply_to else {
-      return Ok(Ok(None));
+      return Ok(None);
+    };
+    // The lookup sends nothing, so a send it stops has put nothing out.
+    let named = match self.named(chat_id, reply_to).await {
+      Ok(named) => named,
+      Err(why) => return Err(refused(not_ready(&why.to_string()))),
     };
 
-    Ok(match self.named(chat_id, reply_to).await? {
+    match named {
       Named::Held(own) => Ok(Some(own)),
       Named::Unnamed(why) => Err(refused(POLICY.refused(&why))),
+      Named::Refused(ChatRefusal::AccountUnavailable { detail, .. }) => Err(refused(not_ready(&detail))),
       Named::Refused(refusal) => Err(refused(refusal)),
-    })
+    }
   }
 
   // A message the send went out as, noted for its echo: the first of them with the send's tag where the room's numbers
@@ -283,6 +296,11 @@ impl OwnerVoice<'_> {
     let tag = self.tag.filter(|_| first && !self.numbers_own).map(str::to_owned);
 
     self.echoes.noted_for(OwnerAct::Said, chat_id, id, words, tag);
+  }
+
+  // What names one part or album of the send to the resident, which puts each name out once.
+  fn key(&self, place: impl std::fmt::Display) -> Option<String> {
+    self.tag.map(|tag| format!("{tag}:{place}"))
   }
 
   // The markdown in the parts it goes out in, behind the prefix where there is one.
@@ -375,7 +393,8 @@ impl OwnerVoice<'_> {
   /// it names a mention, behind the prefix where there is one, each in its markup and as its plain text where the account refuses the markup,
   /// the first answering the message named and quoting the passage of it named: the message the first part went
   /// out as. Where the account cannot quote the passage nothing has gone out, and the words go again as a whole
-  /// reply with the passage written into them as a markdown quote. A part that does not go ends the send there.
+  /// reply with the passage written into them as a markdown quote. A part that does not go ends the send there:
+  /// refused where nothing has gone out, and failed once a part has.
   pub async fn say(
     &self,
     chat_id: i64,
@@ -386,7 +405,7 @@ impl OwnerVoice<'_> {
     answering: Answering<'_>,
   ) -> Sent {
     let Answering { reply_to, quote } = answering;
-    let reply_to = match self.answering(chat_id, reply_to).await? {
+    let reply_to = match self.answering(chat_id, reply_to).await {
       Ok(reply_to) => reply_to,
       Err(refusal) => return Ok(refusal),
     };
@@ -394,7 +413,12 @@ impl OwnerVoice<'_> {
     let passage = quote.filter(|passage| !passage.is_empty() && reply_to.is_some());
 
     let said = quoted_or_written(&named, passage, |markdown, quote| async move {
-      self.parts_said(chat_id, &markdown, silent, fold, reply_to, quote).await
+      // The passage written into the words divides them anew, so its parts go under names of their own.
+      let written = passage.is_some() && quote.is_none();
+
+      self
+        .parts_said(chat_id, &markdown, silent, fold, Answering { reply_to, quote }, written)
+        .await
     })
     .await?;
 
@@ -409,16 +433,36 @@ impl OwnerVoice<'_> {
     markdown: &str,
     silent: bool,
     fold: bool,
-    reply_to: Option<i64>,
-    quote: Option<&str>,
-  ) -> Result<Said, NotCarried> {
+    answering: Answering<'_>,
+    written: bool,
+  ) -> Result<Said, ChatFailure> {
+    let parts = self.parts(markdown, fold);
     let mut first = None;
 
-    for part in self.parts(markdown, fold) {
-      let pinned = if first.is_none() { reply_to } else { None };
-      let quoted = quote.filter(|_| first.is_none());
+    for (at, part) in parts.iter().enumerate() {
+      let pinned = if first.is_none() { answering.reply_to } else { None };
+      let quoted = answering.quote.filter(|_| first.is_none());
+      let key = self.key(format_args!("{}{at}", if written { "w" } else { "" }));
+      let went = match self.reader.owner_say(self.chat, part, silent, pinned, quoted, key.as_deref()).await
+      {
+        Ok(went) => went,
+        Err(why) if why.unsent && first.is_none() => {
+          return Ok(Said::Went(refused(not_ready(&why.to_string()))));
+        }
+        Err(why) => {
+          // The part may have gone: its echo is known by its words, and where no part follows it tells the whole
+          // send went, so it carries the send's tag.
+          if !why.unsent {
+            let tag = self.tag.filter(|_| at + 1 == parts.len()).map(str::to_owned);
 
-      match self.reader.owner_say(self.chat, &part, silent, pinned, quoted).await? {
+            self.echoes.noted_for(OwnerAct::Said, chat_id, None, &part.plain, tag);
+          }
+
+          return Err(why.into());
+        }
+      };
+
+      match went {
         // The number the resident answered is the provider's own for the line where the room numbers per
         // account (docs/reader.md, 「Numbers」): the copy the sender keeps stands under it, and the echo note
         // matches such a room's lines by their words.
@@ -430,8 +474,16 @@ impl OwnerVoice<'_> {
         AsOwner::Refused { name, .. } if quoted.is_some() && name == QUOTE_REFUSED => {
           return Ok(Said::QuoteRefused);
         }
-        AsOwner::Refused { name, error } => {
+        AsOwner::Refused { name, error } if first.is_none() && name == UNAVAILABLE => {
+          return Ok(Said::Went(refused(not_ready(&error))));
+        }
+        AsOwner::Refused { name, error } if first.is_none() => {
           return Ok(Said::Went(refused(self.refusal(&name, &error))));
+        }
+        AsOwner::Refused { name, error } => {
+          return Err(
+            format!("the send stopped after part of it went out: {}", self.refusal(&name, &error)).into(),
+          );
         }
       }
     }
@@ -453,7 +505,7 @@ impl OwnerVoice<'_> {
     caption_field: Option<&str>,
     reply_to: Option<i64>,
   ) -> Sent {
-    let reply_to = match self.answering(chat_id, reply_to).await? {
+    let reply_to = match self.answering(chat_id, reply_to).await {
       Ok(reply_to) => reply_to,
       Err(refusal) => return Ok(refusal),
     };
@@ -484,7 +536,17 @@ impl OwnerVoice<'_> {
     {
       let (said, pinned) = if at == 0 { (&first_caption, reply_to) } else { (&bare, None) };
 
-      match self.reader.owner_album(self.chat, album, said, pinned).await? {
+      let key = self.key(at);
+      let went = match self.reader.owner_album(self.chat, album, said, pinned, key.as_deref()).await {
+        Ok(went) => went,
+        Err(why) if why.unsent && !went_any => return Ok(refused(not_ready(&why.to_string()))),
+        Err(why) => return Err(why.into()),
+      };
+
+      match went {
+        AsOwner::Refused { name, error } if !went_any && name == UNAVAILABLE => {
+          return Ok(refused(not_ready(&error)));
+        }
         AsOwner::Sent(went) => {
           went_any = true;
           self.speaker.spoke_in(chat_id);

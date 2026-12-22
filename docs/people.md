@@ -59,12 +59,12 @@ it reads and hands over, is `docs/reader.md`; the routes and the configuration i
   node, asks the list again at once — the call is the trigger — and is acted in once that list names it on the node the
   call names; an account the person has just set, or moved, is read, and acted in, by the very call that names it. A
   call for an account the list still does not hold, or while its resident on a node it left is still being stopped,
-  starts no resident and signs nothing in: a send or a start is refused `account-unavailable` saying so, and a listing
-  fails saying so.
+  starts no resident and signs nothing in: a send is refused `not-ready`, a start `account-unavailable` saying so,
+  and a listing fails saying so.
 - **A node is never stood in for.** Every call runs on the node the messenger account names, never on another
   node of the person's and never in another person's account. A send or a start that cannot run there, for
   whatever reason, the road not configured, the node service refusing or the node out of reach among them, is
-  refused `account-unavailable` saying why; a listing of rooms or contacts fails saying why (bmo-chat's `docs/contract.md`,
+  refused, a send `not-ready` and a start `account-unavailable` saying why; a listing of rooms or contacts fails saying why (bmo-chat's `docs/contract.md`,
   「The account a call is for」).
 - **A read of a room, not words said in anyone's name, goes through an account that read the room:** a room's
   members, its recent messages for the supervisor's road (`docs/tools.md`), and a picture or a file fetched again.

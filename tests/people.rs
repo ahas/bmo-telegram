@@ -22,7 +22,7 @@ use bmo_chat::{
 use bmo_telegram::accounts::{Accounts, Dispatch};
 use bmo_telegram::file_ids::FileIds;
 use bmo_telegram::kept_avatars::KeptAvatars;
-use bmo_telegram::node_service::{NodeRuns, NodeService, RunEnd};
+use bmo_telegram::node_service::{NodeRuns, NodeService, RunEnd, RunFailure};
 use bmo_telegram::people::{
   Ensured, NotDone, People, PeopleConfig, PumpAnswer, Relayed, Request, SignedIn,
 };
@@ -85,7 +85,7 @@ impl NodeRuns for Node {
     command: &str,
     shell: Option<&str>,
     env: BTreeMap<String, String>,
-  ) -> Result<RunEnd, String> {
+  ) -> Result<RunEnd, RunFailure> {
     let said = if command == POLICY.people.shell_probe {
       self.calls.lock().unwrap().push(format!("shell {node} {account}"));
       "telegram".to_owned()
@@ -338,6 +338,28 @@ async fn the_node_caller_token_is_presented_bare_or_with_the_sk_bmo_prefix() {
 
     node.run(NODE, ACCOUNT, "true", None, BTreeMap::new()).await.expect("the run ends");
     assert_eq!(presented.lock().unwrap().last().cloned(), Some(format!("Bearer {token}")));
+  }
+}
+
+/// A run that never reached the node service is known not to have started; one the node service answered an error is
+/// not.
+#[tokio::test]
+async fn a_run_is_known_unsent_only_where_no_connection_was_made() {
+  let folder = tempfile::tempdir().unwrap();
+  let file = folder.path().join("telegram-node.token");
+
+  std::fs::write(&file, "token\n").unwrap();
+
+  let answering =
+    support::serve(Router::new().fallback(|| async { StatusCode::INTERNAL_SERVER_ERROR })).await;
+  // A port that was bound and let go again, so nothing answers on it.
+  let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+
+  for (port, unsent) in [(closed, true), (answering, false)] {
+    let node = NodeService::new(&format!("http://127.0.0.1:{port}"), file.clone());
+    let failed = node.run(NODE, ACCOUNT, "true", None, BTreeMap::new()).await.unwrap_err();
+
+    assert_eq!(failed.unsent, unsent, "{failed}");
   }
 }
 
@@ -792,7 +814,9 @@ async fn a_call_that_cannot_run_is_refused_while_a_listing_fails() {
   );
 
   match provider.send(words(-77, ACCOUNT, Some(on_node()))).await.unwrap() {
-    ChatSendResult::Refused(refusal) => assert!(detail(&refusal).contains("not configured")),
+    ChatSendResult::Refused(refusal) => {
+      assert!(matches!(refusal, ChatRefusal::NotReady { .. }), "{refusal}")
+    }
     ChatSendResult::Sent(sent) => panic!("{sent:?}"),
   }
 
