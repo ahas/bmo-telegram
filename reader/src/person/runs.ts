@@ -6,8 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
-import { registrationFromEnvironment } from "../config";
-import { places } from "../config";
+import { places, registrationFromEnvironment } from "../config";
 import { lockHolder } from "../lock";
 import { POLICY, fill } from "../policy";
 import { readResidentFile } from "../resident";

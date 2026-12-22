@@ -8,6 +8,7 @@
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
+import { failure, json } from "./answers";
 import { registrationOf } from "./config";
 import { ReaderUnavailable } from "./owner";
 import { readerHandler } from "./routes";
@@ -69,14 +70,6 @@ export interface ResidentDeps {
 }
 
 type Body = Record<string, unknown>;
-
-function json(body: unknown, status = 200): Response {
-  return Response.json(body, { status });
-}
-
-function failure(code: string, error: string, status: number): Response {
-  return json({ code, error }, status);
-}
 
 // The answers a pump brings, each `id`, `status` and `body`; null where they are not that.
 function answersOf(value: unknown): RequestAnswer[] | null {

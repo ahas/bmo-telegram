@@ -5,6 +5,7 @@
 // line named by its stamp. Every route takes the resident's own token; the resident's own routes, its health,
 // registration, pump and stop, stand beside these (`resident.ts`).
 
+import { failure, json } from "./answers";
 import { fetchFile, fetchPicture } from "./media";
 import { ChatUnresolved, DEFAULT_MAX, LARGEST_MAX } from "./messages";
 import { providerMessageId } from "./numbering";
@@ -53,37 +54,16 @@ type Body = Record<string, unknown>;
 const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const isText = (value: unknown): value is string => typeof value === "string";
 
-function json(body: unknown, status = 200): Response {
-  return Response.json(body, { status });
-}
-
-function failure(code: string, error: string, status: number): Response {
-  return json({ code, error }, status);
-}
-
-// The message a send in the account's voice answers, as it crosses: null where none is named, undefined where
-// what was named is not a number.
-function replyOf(value: unknown): number | null | undefined {
+// A field a send in the account's voice may leave out: null where none is given, undefined where what was given
+// is not what `is` takes.
+function optional<T>(value: unknown, is: (value: unknown) => value is T): T | null | undefined {
   if (value === null || value === undefined) return null;
 
-  return isNumber(value) ? value : undefined;
+  return is(value) ? value : undefined;
 }
 
-// The markup a send in the account's voice carries: null where none is given, undefined where what was given
-// is not text.
-function markupOf(value: unknown): string | null | undefined {
-  if (value === null || value === undefined) return null;
-
-  return isText(value) ? value : undefined;
-}
-
-// The passage a send in the account's voice quotes: null where none is given, undefined where what was given is
-// not text or is empty.
-function quoteOf(value: unknown): string | null | undefined {
-  if (value === null || value === undefined) return null;
-
-  return isText(value) && value !== "" ? value : undefined;
-}
+// A passage a send quotes is text that is not empty.
+const isPassage = (value: unknown): value is string => isText(value) && value !== "";
 
 // A start as it crosses: a one-to-one with a contact, or a group of contacts under a title; null where it is
 // neither.
@@ -155,9 +135,9 @@ function routes(deps: RoutesDeps): Record<string, (body: Body) => Promise<Respon
     },
 
     "/account/say": async (body) => {
-      const replyToMessageId = replyOf(body.replyToMessageId);
-      const markup = markupOf(body.markup);
-      const quote = quoteOf(body.quote);
+      const replyToMessageId = optional(body.replyToMessageId, isNumber);
+      const markup = optional(body.markup, isText);
+      const quote = optional(body.quote, isPassage);
 
       if (!isNumber(body.chatId) || !isText(body.text) || replyToMessageId === undefined || markup === undefined || quote === undefined || (quote !== null && replyToMessageId === null)) {
         return failure("bad-request", "chatId (number), text (string), a markup or null, a replyToMessageId or null and a quote (text, with a replyToMessageId) or null are required", 400);
@@ -173,10 +153,10 @@ function routes(deps: RoutesDeps): Record<string, (body: Body) => Promise<Respon
     },
 
     "/account/album": async (body) => {
-      const replyToMessageId = replyOf(body.replyToMessageId);
+      const replyToMessageId = optional(body.replyToMessageId, isNumber);
       const files = Array.isArray(body.files) ? (body.files as Body[]) : null;
 
-      const captionMarkup = markupOf(body.captionMarkup);
+      const captionMarkup = optional(body.captionMarkup, isText);
 
       if (!isNumber(body.chatId) || files === null || !files.every((file) => isText(file.name) && isText(file.mime) && isText(file.bytes)) || replyToMessageId === undefined || captionMarkup === undefined) {
         return failure("bad-request", "chatId (number), files ({ name, mime, bytes }), a captionMarkup or null and a replyToMessageId or null are required", 400);
@@ -266,7 +246,7 @@ function routes(deps: RoutesDeps): Record<string, (body: Body) => Promise<Respon
     },
 
     "/account/edit": async (body) => {
-      const markup = markupOf(body.markup);
+      const markup = optional(body.markup, isText);
 
       if (!isNumber(body.chatId) || !isNumber(body.messageId) || !isText(body.text) || markup === undefined) {
         return failure("bad-request", "chatId and messageId (numbers), text and a markup or null are required", 400);

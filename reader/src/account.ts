@@ -10,10 +10,9 @@ import { startAvatarSweeper } from "./avatars";
 import { places } from "./config";
 import { contactLister, makeGroup, startChat } from "./contacts";
 import { roomLister } from "./dialogs";
-import { FillUnnumbered, HistoryUnreadable, fillNamedRoom, namedRoom, startHistory, walkRoom } from "./history";
+import { FillUnnumbered, HistoryUnreadable, fillNamedRoom, fillableRoom, namedRoom, startHistory, walkRoom } from "./history";
 import { chatMembers } from "./members";
 import { recentMessages } from "./messages";
-import { basicGroup } from "./numbering";
 import { accountStatus, renewalOf, standOnline } from "./online";
 import { heldOwnerAccount } from "./owner";
 import { systemClock } from "./presence";
@@ -43,13 +42,16 @@ export function folderSession(folder: string): string {
 export function handHistory(deps: HistoryDeps, run: (going: Promise<HistoryOutcome>) => void = logged): HandHistory {
   let busy = false;
 
-  const begin = async (chatId: number, checked: () => Promise<void>, walking: () => Promise<HistoryOutcome>): Promise<HandWalk> => {
+  // `checked` refuses a room that may not be read, and answers the walk or the fill of one that may.
+  const begin = async (chatId: number, checked: () => Promise<() => Promise<HistoryOutcome>>): Promise<HandWalk> => {
     if (busy) return { refused: "busy", error: "a walk by hand already goes on the account" };
 
     busy = true;
 
+    let going: () => Promise<HistoryOutcome>;
+
     try {
-      await checked();
+      going = await checked();
       await resolveEntity(deps.client, peerOf(chatId, deps.peers));
     } catch (error) {
       busy = false;
@@ -60,7 +62,7 @@ export function handHistory(deps: HistoryDeps, run: (going: Promise<HistoryOutco
       return { refused: "unresolved", error: error instanceof Error ? error.message : String(error) };
     }
 
-    run(walking().finally(() => {
+    run(going().finally(() => {
       busy = false;
     }));
 
@@ -68,27 +70,18 @@ export function handHistory(deps: HistoryDeps, run: (going: Promise<HistoryOutco
   };
 
   return {
-    walk: async (chatId, max) => {
-      let room: Awaited<ReturnType<typeof namedRoom>> | null = null;
+    walk: async (chatId, max) =>
+      await begin(chatId, async () => {
+        const room = await namedRoom(deps, chatId);
 
-      return await begin(
-        chatId,
-        async () => {
-          room = await namedRoom(deps, chatId);
-        },
-        async () => await walkRoom(deps, room!, max === null ? {} : { maxMessages: max }),
-      );
-    },
+        return async () => await walkRoom(deps, room, max === null ? {} : { maxMessages: max });
+      }),
     fill: async (chatId, days) =>
-      await begin(
-        chatId,
-        async () => {
-          await namedRoom(deps, chatId);
+      await begin(chatId, async () => {
+        const room = await fillableRoom(deps, chatId);
 
-          if (basicGroup(chatId) && !(await deps.service.listened(chatId)).people) throw new FillUnnumbered(chatId);
-        },
-        async () => await fillNamedRoom(deps, chatId, Date.now() - days * 86_400_000),
-      ),
+        return async () => await fillNamedRoom(deps, room, Date.now() - days * 86_400_000);
+      }),
   };
 }
 

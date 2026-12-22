@@ -2,7 +2,7 @@
 // shows the account in a group, a supergroup or a channel, and the person and the account of a one-to-one, each
 // under their Telegram number and the name the account shows for them. Nothing is kept.
 
-import { nameOf } from "./contacts";
+import { entryOf, nameOf } from "./contacts";
 import { ChatUnresolved } from "./messages";
 import { mtproto } from "./mtproto";
 import { peerOf, resolveEntity } from "./peers";
@@ -34,17 +34,6 @@ export function accountMembers(entries: readonly MemberEntry[], peers: Peers): A
 
     return [{ id, name: nameOf(entry) }];
   });
-}
-
-function entryOf(user: Api.User): MemberEntry {
-  return {
-    id: Number(user.id.toString()),
-    firstName: user.firstName ?? null,
-    lastName: user.lastName ?? null,
-    username: user.username ?? null,
-    self: user.self === true,
-    deleted: user.deleted === true,
-  };
 }
 
 /** Everyone the account lists in a chat, read off the live account. Telegram answers a one-to-one with its person

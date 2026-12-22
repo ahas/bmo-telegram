@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 
 import { mtproto } from "./mtproto";
 import { peerOf, resolveEntity } from "./peers";
+import { base64Of } from "./service";
 
 import type { Api, TelegramClient } from "telegram";
 import type { Entity } from "telegram/define";
@@ -202,7 +203,7 @@ export async function sweepAvatars(deps: AvatarDeps): Promise<AvatarSweep> {
   const gone: AvatarGone[] = [];
   const changed = (subject: AvatarSubject, change: AvatarChange): void => {
     if ("taken" in change) {
-      pictures.push({ kind: subject.kind, id: subject.subjectId, takenAt: change.taken.takenAt, bytes: Buffer.from(change.taken.bytes).toString("base64") });
+      pictures.push({ kind: subject.kind, id: subject.subjectId, takenAt: change.taken.takenAt, bytes: base64Of(change.taken.bytes) });
     } else {
       gone.push({ kind: subject.kind, id: subject.subjectId });
     }

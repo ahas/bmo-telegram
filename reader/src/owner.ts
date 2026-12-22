@@ -417,6 +417,15 @@ export function heldOwnerAccount(
   sends: OwnSends,
   went: (chatId: number, message: { id: number; date: number }) => void,
 ): OwnerAccount {
+  // The room reached and the account's own number for the line an act names; `MessageGone` where it holds none.
+  const actedOn = async (chatId: number, messageId: number, act: MessageAct) => {
+    const { client: account, entity } = await readerTarget(client(), peers, chatId, null);
+    const own = await heldLine(account, entity, chatId, messageId);
+
+    if (own === null) throw new MessageGone(act);
+
+    return { account, entity, own };
+  };
   const account: OwnerAccount = {
     // The markup where there is one, and the plain words where the account refuses it.
     // A quote goes as the account's own reply to the message with the passage, its place and its marks in it.
@@ -506,10 +515,7 @@ export function heldOwnerAccount(
 
     // Deleted for everyone in the room, as a person deleting their own message would ask.
     delete: async (chatId, messageId) => {
-      const { client: account, entity } = await readerTarget(client(), peers, chatId, null);
-      const own = await heldLine(account, entity, chatId, messageId);
-
-      if (own === null) throw new MessageGone("delete");
+      const { account, entity, own } = await actedOn(chatId, messageId, "delete");
 
       await account.deleteMessages(entity, [own], { revoke: true });
     },
@@ -517,10 +523,7 @@ export function heldOwnerAccount(
     // The account's own reaction, as a person reacting would put it on: the emoji alone, or none to take it off.
     // A reaction the message already carries from the account is Telegram's MESSAGE_NOT_MODIFIED, and no failure.
     react: async (chatId, messageId, emoji) => {
-      const { client: account, entity } = await readerTarget(client(), peers, chatId, null);
-      const own = await heldLine(account, entity, chatId, messageId);
-
-      if (own === null) throw new MessageGone("react to");
+      const { account, entity, own } = await actedOn(chatId, messageId, "react to");
 
       const { Api } = mtproto();
       const reaction = emoji === "" ? undefined : [new Api.ReactionEmoji({ emoticon: emoji })];
@@ -535,10 +538,7 @@ export function heldOwnerAccount(
     // Pinned for everyone in the room, never for the account alone, as a person pinning in the room would ask.
     // The request is made by hand: the client's own pin reads a message numbered 0 as every pin taken off.
     pin: async (chatId, messageId, on, silent) => {
-      const { client: account, entity } = await readerTarget(client(), peers, chatId, null);
-      const own = await heldLine(account, entity, chatId, messageId);
-
-      if (own === null) throw new MessageGone(on ? "pin" : "unpin");
+      const { account, entity, own } = await actedOn(chatId, messageId, on ? "pin" : "unpin");
 
       const { Api } = mtproto();
 

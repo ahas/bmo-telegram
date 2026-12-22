@@ -7,6 +7,7 @@ import { accountMessageId } from "./numbering";
 import { mtproto } from "./mtproto";
 import { fill, POLICY } from "./policy";
 import { peerOf } from "./peers";
+import { base64Of } from "./service";
 
 import type { Api, TelegramClient } from "telegram";
 import type { MessageFile } from "./service";
@@ -159,10 +160,15 @@ async function downloaded(client: TelegramClient, message: Api.Message): Promise
   return data;
 }
 
+// The picture of a message as the file it crosses as.
+function pictureFile(message: Api.Message, bytes: Uint8Array): MessageFile {
+  return { id: fileIdOf(message), name: `${message.id}.jpg`, mime: "image/jpeg", bytes: base64Of(bytes), kind: "photo" };
+}
+
 /** The picture a message the account read carries, or null where its bytes could not be had. */
 export async function pictureOf(client: TelegramClient, message: Api.Message): Promise<MessageFile | null> {
   try {
-    return { id: fileIdOf(message), name: `${message.id}.jpg`, mime: "image/jpeg", bytes: Buffer.from(await downloaded(client, message)).toString("base64"), kind: "photo" };
+    return pictureFile(message, await downloaded(client, message));
   } catch (error) {
     console.error(`resident: photo download for message ${message.id} failed:`, error);
 
@@ -187,9 +193,7 @@ export async function fetchPicture(
     if (message === "none") return { outcome: "unavailable", reason: "the message carries no picture" };
     if (message === null) return { outcome: "unavailable", reason: "the account found no such message" };
 
-    const bytes = await downloaded(client, message);
-
-    return { outcome: "fetched", id: fileIdOf(message), name: `${message.id}.jpg`, mime: "image/jpeg", bytes: Buffer.from(bytes).toString("base64"), kind: "photo" };
+    return { outcome: "fetched", ...pictureFile(message, await downloaded(client, message)) };
   } catch (error) {
     return { outcome: "unavailable", reason: error instanceof Error ? error.message : String(error) };
   }
@@ -221,7 +225,7 @@ export async function fetchFile(
       id: fileIdOf(message),
       name: readerFileOf(document).name,
       mime: document.mimeType,
-      bytes: Buffer.from(bytes).toString("base64"),
+      bytes: base64Of(bytes),
       kind: messageFileKind(document),
     };
   } catch (error) {

@@ -226,18 +226,28 @@ export async function namedRoom(deps: HistoryDeps, chatId: number): Promise<Hist
   return room;
 }
 
-/** A room's recent past, every line said since `sinceMs` (epoch milliseconds), newest first, a file sent without
- * words among them, handed over as history under the number the live reading gives it, so the receiver keeps only
- * the lines it lacks. Only a room the account numbers as the live reading does is filled: a supergroup or a
- * channel, a one-to-one, or a basic group whose people are the account's; any other is refused before its past is
- * read, as is a room the service does not name. The walk's progress is left as it stands. */
-export async function fillNamedRoom(deps: HistoryDeps, chatId: number, sinceMs: number): Promise<HistoryOutcome> {
-  await namedRoom(deps, chatId);
+declare const checked: unique symbol;
+
+/** A room whose recent past may be filled, as `fillableRoom` alone answers one. */
+export type FillableRoom = HistoryRoom & { readonly [checked]: true };
+
+/** The room under `chatId` where its recent past may be filled: one the service names, which the account numbers as
+ * the live reading does — a supergroup or a channel, a one-to-one, or a basic group whose people are the
+ * account's. Any other is refused before its past is read. */
+export async function fillableRoom(deps: HistoryDeps, chatId: number): Promise<FillableRoom> {
+  const room = await namedRoom(deps, chatId);
 
   if (basicGroup(chatId) && !(await deps.service.listened(chatId)).people) {
     throw new FillUnnumbered(chatId);
   }
 
+  return room as FillableRoom;
+}
+
+/** A room's recent past, every line said since `sinceMs` (epoch milliseconds), newest first, a file sent without
+ * words among them, handed over as history under the number the live reading gives it, so the receiver keeps only
+ * the lines it lacks. The walk's progress is left as it stands. */
+export async function fillNamedRoom(deps: HistoryDeps, { chatId }: FillableRoom, sinceMs: number): Promise<HistoryOutcome> {
   const entity = await resolveEntity(deps.client, peerOf(chatId, deps.peers));
   const names = new Map<number, string>();
   const since = Math.floor(sinceMs / 1000);

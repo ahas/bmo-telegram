@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   FillUnnumbered,
+  fillableRoom,
   fillNamedRoom,
   historyMessageText,
   historyRooms,
@@ -173,7 +174,8 @@ describe("a room's walk", () => {
     const chatId = -1_000_000_000_002;
     const service = keptService({ kept: true, rooms: [{ chatId, oldestMessageId: null, oldestSentAt: null }] });
 
-    const outcome = await fillNamedRoom({ client, peers, service, store: new ReaderStore(":memory:") }, chatId, 0);
+    const deps = { client, peers, service, store: new ReaderStore(":memory:") };
+    const outcome = await fillNamedRoom(deps, await fillableRoom(deps, chatId), 0);
 
     expect(outcome).toEqual({ handed: 3, kept: 3, reachedTop: false });
     expect(
@@ -299,7 +301,8 @@ describe("a room's recent past", () => {
     const service = { ...keptService({ rooms: named(chatId) }), listened: async () => ({ listened: true, people: true, tells: false }) };
     const store = new ReaderStore(":memory:");
 
-    const outcome = await fillNamedRoom({ client: linesClient(asked), peers, service, store }, chatId, since);
+    const deps = { client: linesClient(asked), peers, service, store };
+    const outcome = await fillNamedRoom(deps, await fillableRoom(deps, chatId), since);
 
     expect(outcome).toEqual({ handed: 2, kept: 2, reachedTop: false });
     // A room the account numbers apart is filled under the provider numbering, the same numbers its live
@@ -317,7 +320,8 @@ describe("a room's recent past", () => {
     const chatId = 5_000_000_123;
     const service = { ...keptService({ rooms: named(chatId) }), listened: async () => ({ listened: true, people: true, tells: false }) };
 
-    await fillNamedRoom({ client: linesClient([]), peers, service, store: new ReaderStore(":memory:") }, chatId, since);
+    const deps = { client: linesClient([]), peers, service, store: new ReaderStore(":memory:") };
+    await fillNamedRoom(deps, await fillableRoom(deps, chatId), since);
 
     expect(service.handed.map((one) => one.messageId)).toEqual([30, 29]);
   });
@@ -326,7 +330,8 @@ describe("a room's recent past", () => {
     const chatId = -1000000000003;
     const service = { ...keptService({ rooms: named(chatId) }), listened: async () => ({ listened: true, people: false, tells: false }) };
 
-    const outcome = await fillNamedRoom({ client: linesClient([]), peers, service, store: new ReaderStore(":memory:") }, chatId, since);
+    const deps = { client: linesClient([]), peers, service, store: new ReaderStore(":memory:") };
+    const outcome = await fillNamedRoom(deps, await fillableRoom(deps, chatId), since);
 
     expect(outcome.handed).toBe(2);
   });
@@ -336,7 +341,7 @@ describe("a room's recent past", () => {
     const asked: unknown[] = [];
     const service = { ...keptService({ rooms: named(chatId) }), listened: async () => ({ listened: true, people: false, tells: false }) };
 
-    await expect(fillNamedRoom({ client: linesClient(asked), peers, service, store: new ReaderStore(":memory:") }, chatId, since)).rejects.toBeInstanceOf(
+    await expect(fillableRoom({ client: linesClient(asked), peers, service, store: new ReaderStore(":memory:") }, chatId)).rejects.toBeInstanceOf(
       FillUnnumbered,
     );
     expect(asked).toEqual([]);
@@ -346,7 +351,7 @@ describe("a room's recent past", () => {
   test("a room the receiver does not name is refused", async () => {
     const asked: unknown[] = [];
 
-    await expect(fillNamedRoom({ client: linesClient(asked), peers, service: keptService(), store: new ReaderStore(":memory:") }, 5_000_000_123, since)).rejects.toBeInstanceOf(
+    await expect(fillableRoom({ client: linesClient(asked), peers, service: keptService(), store: new ReaderStore(":memory:") }, 5_000_000_123)).rejects.toBeInstanceOf(
       HistoryUnreadable,
     );
     expect(asked).toEqual([]);
