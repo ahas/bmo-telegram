@@ -20,7 +20,7 @@ words.
 | `tools/` | the hosted tool the deployment places: one chat's recent messages through the service, for a person's own turn and the rooms the relation store lets them view |
 | `policy/` | the provider's fixed numbers and English words: its limits, refusals and placeholders |
 | `tests/` | the checks that span the repository, and the service's tests |
-| `deploy/` | the service's unit a deployment links, and a retired unit every deployment takes off a machine that still has it |
+| `deploy/` | the service's unit a deployment links |
 | `docs/` | the canonical statements of what the provider does |
 
 At the root stand the Cargo workspace manifest, which is also the service's package, `testbed.toml` (the testbed's declaration of how this repository is tested, checked, built and

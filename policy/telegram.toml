@@ -13,7 +13,6 @@ label = "Telegram"
 # which a person's own account does too while the road to people's nodes stands (docs/people.md); a room's members
 # the bot account tells on its own. Finding people by name beyond the contacts it does not do.
 can = ["text", "photo", "album", "document", "audio", "voice", "sticker", "reaction", "pin", "typing", "edit", "delete", "replyTo", "quote", "fetchMedia", "avatars", "history", "roomList", "contactList", "memberList", "startChat", "startGroup", "peopleTyping", "presence", "readCounts"]
-# The modes an answer cannot be pinned to a message of: what the person's account read, the bot did not see.
 # How Telegram describes a message not there to act on — deleted, never sent, or past the time it could be
 # changed — read without regard to case. Asking again would get the same answer.
 gone_descriptions = ["message to \\w+ not found", "MESSAGE_ID_INVALID", "message can't be (edited|deleted)"]
@@ -63,8 +62,6 @@ password_wrong = "Telegram called the two-step password wrong; type the account'
 sign_in_missing = "The Telegram messenger account holds no {field}; type it into its {field} field."
 signed_out = "Telegram no longer authorizes the session on the node ({why}); the next call asks for a login code again."
 flood = "Telegram asks the person's account to wait {seconds} seconds before it acts again."
-unreachable = "The person's account holds no message under the number the reply names."
-not_theirs = "This room is another account's own one-to-one, so a person's account does not send into it."
 
 # The provider's own reasons, each the detail of a refusal (docs/telegram.md, 「Refusals」 says by which code).
 [refusals]
@@ -137,9 +134,6 @@ lasts_ms = 6000
 [gathering]
 # Why a file that could not be kept is handed over as not kept.
 file_not_kept = "The file could not be kept."
-# The largest body the seam takes in one hand-over. A gathered file crosses whole as base64 in JSON, a
-# third larger than its bytes, and the receiver keeps a file of up to 25 MiB, so the seam takes 48 MiB.
-seam_body_bytes = 50_331_648
 # A sound with no name of its own: a note somebody spoke, or a sound file they attached, with the extension
 # its type implies.
 voice_name = "voice"

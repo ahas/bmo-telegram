@@ -43,7 +43,7 @@ binaries = ["bmo-telegram", "messages-tool"]
 
 # The provider's deploy tree, and the data root it shares with the services that read its files. The env file
 # the service reads is linked into the release (docs/boundary-api.md, 「Configuration」); the service's unit
-# carries the bot mark, and the retired unit beside it the retire mark.
+# carries the bot mark.
 [deploy]
 root = "~/.local/share/bmo-telegram"
 link = "deploy"

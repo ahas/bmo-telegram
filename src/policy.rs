@@ -58,8 +58,6 @@ pub struct People {
   pub sign_in_missing: String,
   pub signed_out: String,
   pub flood: String,
-  pub unreachable: String,
-  pub not_theirs: String,
 }
 
 /// What the provider declares, and how it reads what Telegram answers.
@@ -129,7 +127,6 @@ pub struct Typing {
 #[serde(deny_unknown_fields)]
 pub struct Gathering {
   pub file_not_kept: String,
-  pub seam_body_bytes: usize,
   pub voice_name: String,
   pub sound_name: String,
   pub video_name: String,

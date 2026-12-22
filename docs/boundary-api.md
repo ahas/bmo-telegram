@@ -265,8 +265,6 @@ band room into the account's chat before it relays, and back where an answer nam
 | `POST /account/edit` | `chatId`, `messageId`, `text` (the plain words), `markup` (the dialect's HTML, or null) | `messageId`, the account's own number for the line, `text`, the words as Telegram now holds them, and `edited` (false where the line already said them); or `refused` (`unavailable`, `gone` where the account holds no line for the number named, `not-own` where the line is not the account's own, or `turned-down` with Telegram's own words) with `error` |
 | `POST /account/line` | `chatId`, `senderId`, `sentAt` (epoch milliseconds, whole seconds), `words` (the SHA-256 of the line's words, lowercase hex), `of` (how many lines of the room the service holds so), `place` (the line's place among them from zero, in number order) | `messageId`, the account's own number for the line at `place`, in number order, of those it holds from that sender at that second with those words; or `refused` (`unavailable`, or `gone` where it holds another number of them than `of`) with `error` |
 
-A body the resident takes may be as large as an album's files inline, up to 48 MiB.
-
 ### The requests the resident queues
 
 What the resident asks of the service waits in its queue and goes by `pump`; the service answers each with the
@@ -378,17 +376,3 @@ The two tokens the installer makes for this provider, `telegram.route` (`env/tel
 working, since every reader compares the whole value. Each is rotated to the new form by `bmo install --rotate
 telegram.route` or `bmo install --rotate telegram.node-caller`, which makes it anew, carries it into the settings
 files holding the old value and restarts the services reading it.
-
-## Statements about siblings
-
-- **The gate** still says this provider folds a reply's parts by its own code and is to ask `POST
-  /formats/decided`. bmo-chat's fixed protocol makes the fold decision the sender's and carries it to the
-  provider as the send's `fold`; the provider applies its dialect and asks no gate.
-- **The receiver** states every route under 「The chat protocol's receiver routes」, so no call here waits on a
-  route it does not serve, and names the person's account on every send in a person's voice
-  (`docs/people.md`, 「Which calls take it」).
-
-A reply in an account's own voice is named by the message's number, as the protocol carries it. The account must
-be able to point at one line under that number, once it is turned back where the room numbers per account or
-looked for by its stamp where it is the bot account's own; where it cannot, the send is refused `unreachable`
-rather than sent without the reference the caller asked for.

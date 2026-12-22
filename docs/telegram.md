@@ -628,5 +628,4 @@ A fold hides the body of a long message behind an expandable quote, its lead and
 open, so a room reads the gist and opens the rest. It is for long text only: a text past 600 UTF-16 units or
 more than eight lines folds where its send asks for a fold; a shorter text goes open however it was asked, since
 a quote that hides three sentences, or the whole message, helps nobody. A text that asked for no fold never
-folds. The dialect's own fold (the `fold` reading) answers null for a text too short, and the code's own fold,
-where nothing upstream decided, follows the same measure.
+folds. The dialect's own fold (the `fold` reading) answers null for a text too short.
