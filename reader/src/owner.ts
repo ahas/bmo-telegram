@@ -160,13 +160,16 @@ export interface OwnerSent {
   text: string;
 }
 
-// A line of the bot account's as the service names it: who sent it, when to the second in epoch milliseconds, and
-// the SHA-256 of its words.
+// A line of the bot account's as the service names it: who sent it, when to the second in epoch milliseconds, the
+// SHA-256 of its words, how many lines of the room the service holds so, and its place among them from zero in
+// number order.
 export interface LineStamp {
   chatId: number;
   senderId: number;
   sentAt: number;
   words: string;
+  place: number;
+  of: number;
 }
 
 /** The SHA-256 of a line's words, in lowercase hex, as the service reckons it too. */
@@ -215,10 +218,10 @@ export class MessageGone extends Error {
 // down. The service then sends the words as a whole reply with the passage written into them.
 export class QuoteRefused extends Error {}
 
-// A line the service names by its stamp that the account holds not exactly once.
+// A line the service names by its stamp that the account holds another number of times than the service does.
 export class LineUnmatched extends Error {
-  constructor(count: number) {
-    super(`the account holds ${count} lines from that sender at that second with those words`);
+  constructor(held: number, named: number) {
+    super(`the account holds ${held} lines from that sender at that second with those words, and the service ${named}`);
   }
 }
 
@@ -581,8 +584,8 @@ export function heldOwnerAccount(
       }
     },
 
-    // The room's lines of that second, newest first, the one from that sender with those words; the account's own
-    // lines are the owner's, under the number the bot account knows him by.
+    // Of the room's lines of that second from that sender with those words, the one at the stamp's place in number
+    // order; the account's own lines are the owner's, under the number the bot account knows him by.
     line: async (stamp) => {
       const { client: account, entity } = await readerTarget(client(), peers, stamp.chatId, null);
       const second = Math.floor(stamp.sentAt / 1000);
@@ -591,9 +594,9 @@ export function heldOwnerAccount(
         (line) => line.date === second && (line.out === true ? peers.me : Number(line.senderId?.toString())) === stamp.senderId && wordsHash(line.message ?? "") === stamp.words,
       );
 
-      if (matching.length !== 1) throw new LineUnmatched(matching.length);
+      if (matching.length !== stamp.of) throw new LineUnmatched(matching.length, stamp.of);
 
-      return matching[0]!.id;
+      return matching.map((line) => line.id).sort((a, b) => a - b)[stamp.place]!;
     },
   };
 

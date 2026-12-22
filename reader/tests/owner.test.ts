@@ -277,7 +277,7 @@ describe("a line named by its stamp", () => {
 
     return { account: heldOwnerAccount(() => client, { me: OWNER_ID, botId: BOT_ID }, new OwnSends(), () => {}), asked };
   };
-  const stamp = (senderId: number, words: string) => ({ chatId: OWNER_ID, senderId, sentAt: second * 1000, words: wordsHash(words) });
+  const stamp = (senderId: number, words: string, place = 0, of = 1) => ({ chatId: OWNER_ID, senderId, sentAt: second * 1000, words: wordsHash(words), place, of });
 
   test("the hash of a line's words is the one the service reckons", () => {
     expect(wordsHash("héllo there")).toBe("1702af18d505d036fbde1cdf11961be738378371e39204f212dcbbc6f306ab19");
@@ -295,13 +295,23 @@ describe("a line named by its stamp", () => {
     expect(asked[0]).toEqual({ offsetDate: second + 1, limit: 100 });
   });
 
-  test("names none where no line answers the stamp or more than one does", async () => {
-    const { account } = held([
-      { id: 812, date: second, out: false, senderId: BOT_ID, message: "twice" },
-      { id: 811, date: second, out: false, senderId: BOT_ID, message: "twice" },
-    ]);
+  const twice = [
+    { id: 1_000, date: second, out: false, senderId: BOT_ID, message: "twice" },
+    { id: 999, date: second, out: false, senderId: BOT_ID, message: "twice" },
+  ];
 
-    await expect(account.line(stamp(BOT_ID, "twice"))).rejects.toEqual(new LineUnmatched(2));
-    await expect(account.line(stamp(BOT_ID, "never said"))).rejects.toEqual(new LineUnmatched(0));
+  test("names among lines alike the one at the stamp's place in number order", async () => {
+    const { account } = held(twice);
+
+    expect(await account.line(stamp(BOT_ID, "twice", 0, 2))).toBe(999);
+    expect(await account.line(stamp(BOT_ID, "twice", 1, 2))).toBe(1_000);
+  });
+
+  test("names none where the account holds another number of lines alike than the service", async () => {
+    const { account } = held(twice);
+
+    await expect(account.line(stamp(BOT_ID, "twice", 0, 1))).rejects.toEqual(new LineUnmatched(2, 1));
+    await expect(account.line(stamp(BOT_ID, "never said"))).rejects.toEqual(new LineUnmatched(0, 1));
+    await expect(held(twice.slice(1)).account.line(stamp(BOT_ID, "twice", 0, 2))).rejects.toEqual(new LineUnmatched(1, 2));
   });
 });

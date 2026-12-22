@@ -263,7 +263,7 @@ band room into the account's chat before it relays, and back where an answer nam
 | `POST /account/reaction` | `chatId`, `messageId`, `emoji` (an empty one takes the account's reaction off) | an empty object once the reaction stands as the account's, or is taken off; or `refused` (`unavailable`, or `gone` where the account holds no line for the number named) with `error` |
 | `POST /account/pin` | `chatId`, `messageId`, `on` (boolean), `silent` (boolean) | `messageId`, the account's own number of the service message Telegram wrote for the pin, or null where it wrote none; or `refused` (`unavailable`, `gone` where the account holds no line for the number named, or `turned-down` with Telegram's own words) with `error` |
 | `POST /account/edit` | `chatId`, `messageId`, `text` (the plain words), `markup` (the dialect's HTML, or null) | `messageId`, the account's own number for the line, `text`, the words as Telegram now holds them, and `edited` (false where the line already said them); or `refused` (`unavailable`, `gone` where the account holds no line for the number named, `not-own` where the line is not the account's own, or `turned-down` with Telegram's own words) with `error` |
-| `POST /account/line` | `chatId`, `senderId`, `sentAt` (epoch milliseconds, whole seconds), `words` (the SHA-256 of the line's words, lowercase hex) | `messageId`, the account's own number for the one line of the room it holds from that sender at that second with those words; or `refused` (`unavailable`, or `gone` where it holds no such line or more than one) with `error` |
+| `POST /account/line` | `chatId`, `senderId`, `sentAt` (epoch milliseconds, whole seconds), `words` (the SHA-256 of the line's words, lowercase hex), `of` (how many lines of the room the service holds so), `place` (the line's place among them from zero, in number order) | `messageId`, the account's own number for the line at `place`, in number order, of those it holds from that sender at that second with those words; or `refused` (`unavailable`, or `gone` where it holds another number of them than `of`) with `error` |
 
 A body the resident takes may be as large as an album's files inline, up to 48 MiB.
 
@@ -328,7 +328,8 @@ account refuses it. Every number a reply or an act names reaches the resident as
 resident points at the account's own line for it once the number is the account's own: a provider number of a
 basic group it turns back by its own arithmetic (`docs/reader.md`, 「Numbers」). A number of the bot account's
 never comes this way raw: where the receiving side names one, the service first asks `/account/line` for the
-account's number by the line's stamp out of its ledger (`docs/telegram.md`, 「The account's voice」), and a reply
+account's number by the line's stamp and its place among the lines of that stamp out of its ledger
+(`docs/telegram.md`, 「The account's voice」), and a reply
 whose line cannot be pointed to is refused `unreachable` rather than sent without the reference the caller asked
 for. The service notes each message the send went out as, each edit and each pin's service message, under the
 account, the number and the words the resident answered, so that the bot account's sight of it is not handed to

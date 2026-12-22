@@ -526,9 +526,12 @@ the bot's. A send that names no voice, or `bot-account`, goes as the bot's.
     and the line was kept in a ledger in the provider's data folder (`docs/boundary-api.md`, 「Configuration」)
     with its stamp (its sender, the second it was sent in and the SHA-256 of its words, the words as an edit last
     left them) so a restart forgets none; such a number is looked for on the account by that stamp, among the
-    room's lines of that second, and names the one line from that sender with those words.
+    room's lines of that second. Lines alike by stamp, as the captionless photos of one album are, are told apart
+    by their order: the number names the account's line at the same place, in number order, as it holds among
+    the ledger's lines of that stamp.
   - A number the ledger holds as both the bot's and an account's, a number it does not hold in a room it holds a
-    line of the bot account's for, and a stamp the account holds no line or more than one line for, name no line:
+    line of the bot account's for, and a stamp the account holds another number of lines for than the ledger does,
+    name no line:
     an act on it is refused marked `gone`, with the policy's `message_gone` and the policy's `line_unknown` or the
     resident's words, and a reply to it is refused `unreachable`. In a room the ledger holds no line of the bot
     account's for, as one the bot account does not read, every number names a line of the account and resolves

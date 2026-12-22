@@ -60,7 +60,7 @@ const owner: OwnerAccount = {
   line: async (stamp) => {
     ownerAsked.push(stamp);
 
-    if (stamp.senderId !== 55) throw new LineUnmatched(0);
+    if (stamp.senderId !== 55) throw new LineUnmatched(0, stamp.of);
 
     return 900;
   },
@@ -217,13 +217,15 @@ describe("the account's routes", () => {
 
   test("answers the account's own number for a line named by its stamp, and names one it does not hold once gone", async () => {
     const before = ownerAsked.length;
-    const stamp = { chatId: 5, sentAt: 1_700_000_000_000, words: "ab12" };
+    const stamp = { chatId: 5, sentAt: 1_700_000_000_000, words: "ab12", place: 1, of: 2 };
 
-    expect((await call("/account/line", { chatId: 5, senderId: 55, sentAt: 1_700_000_000_000 }))[0]).toBe(400);
+    for (const missing of ["words", "place", "of"]) {
+      expect((await call("/account/line", { ...stamp, senderId: 55, [missing]: undefined }))[0]).toBe(400);
+    }
     expect(await call("/account/line", { ...stamp, senderId: 55 })).toEqual([200, { messageId: 900 }]);
     expect(await call("/account/line", { ...stamp, senderId: 56 })).toEqual([
       200,
-      { refused: "gone", error: "the account holds 0 lines from that sender at that second with those words" },
+      { refused: "gone", error: "the account holds 0 lines from that sender at that second with those words, and the service 2" },
     ]);
     expect(ownerAsked.slice(before)).toEqual([
       { ...stamp, senderId: 55 },

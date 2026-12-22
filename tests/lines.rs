@@ -61,11 +61,15 @@ fn a_number_of_the_bot_account_s_is_kept_with_its_stamp_and_an_older_one_of_the_
   );
   assert_eq!(
     again.line(GROUP, 7),
-    Line::Bots(Stamp {
-      sender_id: 55,
-      sent_at: 1_700_000_000_000,
-      words: words_hash("héllo there"),
-    })
+    Line::Bots {
+      stamp: Stamp {
+        sender_id: 55,
+        sent_at: 1_700_000_000_000,
+        words: words_hash("héllo there"),
+      },
+      place: 0,
+      of: 1,
+    }
   );
   assert_eq!(again.line(GROUP, 900), Line::Owners);
 }
@@ -116,7 +120,9 @@ fn an_edit_the_bot_account_reads_moves_the_words_of_a_line_it_holds_under_its_nu
   lines.edited(&read(GROUP, 7, 55, "new words"));
   lines.edited(&read(GROUP, 9, 42, "a line the account sent"));
 
-  assert!(matches!(lines.line(GROUP, 7), Line::Bots(stamp) if stamp.words == words_hash("new words")));
+  assert!(
+    matches!(lines.line(GROUP, 7), Line::Bots { stamp, .. } if stamp.words == words_hash("new words"))
+  );
   assert_eq!(lines.line(GROUP, 9), Line::Unknown);
 }
 
@@ -127,6 +133,54 @@ fn what_a_bot_api_call_answers_with_is_kept_where_it_is_a_message_or_several() {
   lines.answered(&json!([message(GROUP, 500, 777, "first"), message(GROUP, 501, 777, "second")]));
   lines.answered(&json!(true));
 
-  assert!(matches!(lines.line(GROUP, 500), Line::Bots(stamp) if stamp.sender_id == 777));
-  assert!(matches!(lines.line(GROUP, 501), Line::Bots(stamp) if stamp.words == words_hash("second")));
+  assert!(matches!(lines.line(GROUP, 500), Line::Bots { stamp, .. } if stamp.sender_id == 777));
+  assert!(
+    matches!(lines.line(GROUP, 501), Line::Bots { stamp, .. } if stamp.words == words_hash("second"))
+  );
+}
+
+// Where the line under a number stands among those of its stamp, and how many hold it.
+fn placed(lines: &Lines, room: i64, id: i64) -> (usize, usize) {
+  match lines.line(room, id) {
+    Line::Bots { place, of, .. } => (place, of),
+    other => panic!("a line of the bot account's: {other:?}"),
+  }
+}
+
+#[test]
+fn lines_of_one_stamp_are_placed_by_their_numbers_across_a_restart_and_an_edit_takes_one_out() {
+  let folder = tempdir().expect("a temporary folder");
+  let file = folder.path().join("lines.jsonl");
+  let kept = Lines::kept_in(file.clone());
+
+  // Learned out of order, the second of them under both numberings.
+  kept.bots(&read(GROUP, 8, 55, ""));
+  kept.bots(&read(GROUP, 7, 55, ""));
+  owner_record(&file, GROUP, 9);
+  kept.bots(&read(GROUP, 9, 55, ""));
+  drop(kept);
+
+  let again = Lines::kept_in(file);
+
+  assert_eq!(placed(&again, GROUP, 7), (0, 3));
+  assert_eq!(placed(&again, GROUP, 8), (1, 3));
+
+  again.edited(&read(GROUP, 7, 55, "a caption"));
+
+  assert_eq!(placed(&again, GROUP, 7), (0, 1));
+  assert_eq!(placed(&again, GROUP, 8), (0, 2));
+}
+
+#[test]
+fn a_line_of_another_room_second_or_sender_is_not_counted_with_one() {
+  let lines = Lines::in_memory();
+  let mut later = message(GROUP, 8, 55, "");
+  later["date"] = json!(1_700_000_001);
+
+  lines.bots(&read(GROUP, 7, 55, ""));
+  lines.answered(&later);
+  lines.bots(&read(GROUP, 9, 42, ""));
+  lines.bots(&read(OTHER_GROUP, 6, 55, ""));
+
+  assert_eq!(placed(&lines, GROUP, 7), (0, 1));
 }

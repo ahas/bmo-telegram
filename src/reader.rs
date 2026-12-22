@@ -527,11 +527,17 @@ impl ReaderClient {
     Ok(map_sent(sent, |answer| answer.get("messageId").and_then(Value::as_i64)))
   }
 
-  /// The person's account's own number for the one line of the room it holds with the stamp a line of the bot
-  /// account's was kept with.
-  pub async fn owner_line(&self, chat_id: i64, stamp: &Stamp) -> Result<AsOwner<Option<i64>>, NotCarried> {
+  /// The person's account's own number for a line of the room holding the stamp a line of the bot account's was
+  /// kept with: the one at `place` in number order, where the account holds exactly `of` such lines.
+  pub async fn owner_line(
+    &self,
+    chat_id: i64,
+    stamp: &Stamp,
+    place: usize,
+    of: usize,
+  ) -> Result<AsOwner<Option<i64>>, NotCarried> {
     let body = json!({ "chatId": chat_id, "senderId": stamp.sender_id, "sentAt": stamp.sent_at,
-      "words": stamp.words });
+      "words": stamp.words, "place": place, "of": of });
     let sent = self.as_owner("/account/line", &body).await?;
 
     Ok(map_sent(sent, |answer| answer.get("messageId").and_then(Value::as_i64)))

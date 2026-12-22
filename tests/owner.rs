@@ -161,12 +161,14 @@ fn fake_reader(connected: bool, asked: Asked) -> Router {
         }
       }),
     )
-    // The account holds one line of the bot's at any second, and one of a person's saying "hello there", both
-    // under 900.
+    // The account holds one line of the bot's at any second, one of a person's saying "hello there" and those
+    // saying nothing, all under 900.
     .route(
       "/account/line",
       post(move |Json(body): Json<Value>| async move {
-        let found = body["senderId"] == BOT || body["words"] == words_hash("hello there");
+        let found = body["senderId"] == BOT
+          || body["words"] == words_hash("hello there")
+          || body["words"] == words_hash("");
 
         line_asked.lock().unwrap().push(("line".to_owned(), body));
 
@@ -1024,7 +1026,7 @@ async fn a_reply_or_an_act_on_a_line_the_bot_account_numbered_reaches_the_owner_
     reply_to_message_id: Some(reply_to),
     ..as_owner(GROUP, "agreed")
   };
-  let stamp = |sender: i64, sent_at: i64, words: &str| json!({ "chatId": GROUP, "senderId": sender, "sentAt": sent_at * 1000, "words": words_hash(words) });
+  let stamp = |sender: i64, sent_at: i64, words: &str| json!({ "chatId": GROUP, "senderId": sender, "sentAt": sent_at * 1000, "words": words_hash(words), "place": 0, "of": 1 });
 
   up.telegram
     .message(receiver.clone(), from_person(GROUP, 7_200, 55, "hello there"))
@@ -1089,6 +1091,45 @@ async fn a_reply_or_an_act_on_a_line_the_bot_account_numbered_reaches_the_owner_
   assert_eq!(asked[3].1["messageId"], 900);
   assert_eq!(asked[5].1["replyToMessageId"], 900);
   assert_eq!(asked[6].1, stamp(55, 1_700_000_000, "the account never saw"));
+}
+
+/// Two lines the bot account cannot tell apart by stamp, as two captionless photos of one album are: each act on
+/// one names its place among them.
+#[tokio::test]
+async fn a_reply_or_an_act_on_one_of_lines_alike_asks_for_it_by_its_place_among_them() {
+  let up = standing(Some(true)).await;
+  let (receiver, _heard) = KeptReceiver::new();
+
+  for id in [7_300, 7_301] {
+    up.telegram.message(receiver.clone(), from_person(GROUP, id, 55, "")).await.unwrap();
+  }
+
+  up.asked.lock().unwrap().clear();
+
+  for (id, place) in [(7_301, 1), (7_300, 0)] {
+    let reply = ChatSendRequest {
+      account_id: Some(ACCOUNT),
+      messenger_account: Some(on_node()),
+      reply_to_message_id: Some(id),
+      ..as_owner(GROUP, "agreed")
+    };
+    let reaction = ChatSend::Reaction {
+      message_id: id,
+      emoji: "👍".to_owned(),
+    };
+
+    up.provider.send(reply).await.unwrap();
+    up.provider.send(act(GROUP, ChatVoice::HumanReader, reaction)).await.unwrap();
+    up.provider.send(act(GROUP, ChatVoice::HumanReader, pin(id, true))).await.unwrap();
+
+    let asked = std::mem::take(&mut *up.asked.lock().unwrap());
+    let lines: Vec<&Value> =
+      asked.iter().filter(|(route, _)| route == "line").map(|(_, body)| body).collect();
+    let line = json!({ "chatId": GROUP, "senderId": 55, "sentAt": 1_700_000_000_000_i64,
+      "words": words_hash(""), "place": place, "of": 2 });
+
+    assert_eq!(lines, [&line, &line, &line]);
+  }
 }
 
 /// A person's typing goes only in their own voice: the owner's in his account whatever account the send names, and

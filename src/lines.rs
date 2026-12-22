@@ -41,8 +41,13 @@ pub enum Line {
   /// A number that stands for a person's account as it is given: its own, or one the resident turns back into
   /// its own — a provider number of a room that numbers per account.
   Owners,
-  /// The bot account's number for a line, found on a person's account by its stamp.
-  Bots(Stamp),
+  /// The bot account's number for a line, found on a person's account by its stamp: `of` lines of the room hold
+  /// that stamp, and `place` of them, counted from zero, stand under a smaller number.
+  Bots {
+    stamp: Stamp,
+    place: usize,
+    of: usize,
+  },
   /// No line the provider can tell: a number under both numberings, or one it never learned in a room the bot
   /// account reads.
   Unknown,
@@ -234,7 +239,20 @@ impl Lines {
       }) => Line::Unknown,
       Some(Held {
         bots: Some(stamp), ..
-      }) => Line::Bots(stamp.clone()),
+      }) => {
+        let alike: Vec<i64> = kept
+          .lines
+          .iter()
+          .filter(|((room, _), held)| *room == chat_id && held.bots.as_ref() == Some(stamp))
+          .map(|(&(_, id), _)| id)
+          .collect();
+
+        Line::Bots {
+          stamp: stamp.clone(),
+          place: alike.iter().filter(|&&id| id < message_id).count(),
+          of: alike.len(),
+        }
+      }
       Some(Held { owners: true, .. }) => Line::Owners,
       _ if kept.bot_rooms.contains(&chat_id) => Line::Unknown,
       _ => Line::Owners,

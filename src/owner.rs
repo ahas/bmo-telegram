@@ -230,18 +230,18 @@ impl OwnerVoice<'_> {
 
   // What the number `message_id` of the room names on the person's account (docs/telegram.md, 「The account's
   // voice」): the number as it stands where it is the account's own, else the line the bot account's number was
-  // kept with, looked for on the account by its stamp.
+  // kept with, looked for on the account by its stamp and its place among the lines of that stamp.
   async fn named(&self, chat_id: i64, message_id: i64) -> Result<Named, NotCarried> {
-    let stamp = match self.speaker.lines.line(chat_id, message_id) {
+    let (stamp, place, of) = match self.speaker.lines.line(chat_id, message_id) {
       Line::Owners if message_id < 0 && !self.numbers_own => {
         return Ok(Named::Unnamed(POLICY.refusals.line_unknown.clone()));
       }
       Line::Owners => return Ok(Named::Held(message_id)),
       Line::Unknown => return Ok(Named::Unnamed(POLICY.refusals.line_unknown.clone())),
-      Line::Bots(stamp) => stamp,
+      Line::Bots { stamp, place, of } => (stamp, place, of),
     };
 
-    Ok(match self.reader.owner_line(self.chat, &stamp).await? {
+    Ok(match self.reader.owner_line(self.chat, &stamp, place, of).await? {
       AsOwner::Sent(Some(own)) => Named::Held(own),
       AsOwner::Sent(None) => Named::Unnamed(POLICY.refusals.line_unknown.clone()),
       AsOwner::Refused { name, error } if name == GONE => Named::Unnamed(error),

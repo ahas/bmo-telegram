@@ -256,11 +256,11 @@ function routes(deps: RoutesDeps): Record<string, (body: Body) => Promise<Respon
     },
 
     "/account/line": async (body) => {
-      if (!isNumber(body.chatId) || !isNumber(body.senderId) || !isNumber(body.sentAt) || !isText(body.words)) {
-        return failure("bad-request", "chatId, senderId and sentAt (numbers) and words (string) are required", 400);
+      if (!isNumber(body.chatId) || !isNumber(body.senderId) || !isNumber(body.sentAt) || !isText(body.words) || !isNumber(body.place) || !isNumber(body.of)) {
+        return failure("bad-request", "chatId, senderId, sentAt, place and of (numbers) and words (string) are required", 400);
       }
 
-      const stamp = { chatId: body.chatId, senderId: body.senderId, sentAt: body.sentAt, words: body.words };
+      const stamp = { chatId: body.chatId, senderId: body.senderId, sentAt: body.sentAt, words: body.words, place: body.place, of: body.of };
 
       return await asOwner(async () => ({ messageId: await deps.owner.line(stamp) }));
     },
