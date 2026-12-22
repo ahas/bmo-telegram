@@ -43,6 +43,7 @@ async fn a_reaction_a_pin_its_undoing_the_typing_mark_and_a_delete_go_as_asked_a
   };
 
   assert_eq!(send(&speaker, None, reaction("\u{1f44d}")).await, Ok(sent(Some(MESSAGE))));
+  assert_eq!(bot.bodies()[0]["reaction"], json!([{ "type": "emoji", "emoji": "\u{1f44d}" }]));
 
   bot.answering(|_| None);
   send(&speaker, None, reaction("")).await.unwrap();
