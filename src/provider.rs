@@ -316,17 +316,6 @@ impl TelegramProvider {
       .collect()
   }
 
-  /// The chat `account` knows `room` by: its own one-to-one's chat, a group's own number; none for a room of another
-  /// account's one-to-one, of the bot's or of a supervisor's bot.
-  pub fn chat_of(&self, account: i64, room: i64) -> Option<i64> {
-    match self.person_rooms.of_room(room) {
-      Some(held) if held.group || held.account == account => Some(held.chat),
-      Some(_) => None,
-      None if room > 0 || room <= crate::dm_rooms::FIRST_ROOM => None,
-      None => Some(room),
-    }
-  }
-
   // The account whose own one-to-one `room` is, where it is one.
   fn one_to_one_of(&self, room: i64) -> Option<i64> {
     self.person_rooms.of_room(room).filter(|held| !held.group).map(|held| held.account)
@@ -335,7 +324,7 @@ impl TelegramProvider {
   // A connected account that read `room`, its resident's client, and the chat it knows the room by.
   fn reader_of(&self, room: i64) -> Option<(i64, ReaderClient, i64)> {
     let (account, client) = self.accounts.reader_of(room, self.one_to_one_of(room))?;
-    let chat = self.chat_of(account, room)?;
+    let chat = self.person_rooms.chat_of(account, room)?;
 
     Some((account, client, chat))
   }
@@ -542,7 +531,7 @@ impl TelegramProvider {
 
   // A room a conversation came to: the bot's where the bot is in it, the account's where it is not.
   async fn started_room(&self, room: i64, title: Option<String>) -> ProviderRoom {
-    if self.person_rooms.of_room(room).is_none_or(|held| held.group) && self.telegram.bot_in(room).await {
+    if self.person_rooms.may_hold_bot(room) && self.telegram.bot_in(room).await {
       self.telegram.room_of(room, title, self.active_voices())
     } else {
       let held = self.person_rooms.of_room(room).filter(|held| !held.group);
@@ -618,11 +607,10 @@ impl TelegramProvider {
       return Ok(refused(POLICY.mode_down(&wire_name(&voice), Some("the send names no account"))));
     };
     let room = request.room_id;
-    let Some(chat) = self.chat_of(account, room) else {
+    let Some(chat) = self.person_rooms.chat_of(account, room) else {
       return Ok(refused(POLICY.read_only()));
     };
-    let bot_in =
-      self.person_rooms.of_room(room).is_none_or(|held| held.group) && self.telegram.bot_in(room).await;
+    let bot_in = self.person_rooms.may_hold_bot(room) && self.telegram.bot_in(room).await;
 
     // A room the bot is not in takes the avatar only where the receiving side reads it through this account.
     if voice == ChatVoice::HumanAvatar && !bot_in && !self.accounts.reads(account, room) {
@@ -675,7 +663,7 @@ impl TelegramProvider {
       return Err((404, format!("account {account} is not read")));
     }
 
-    let Some(chat) = self.chat_of(account, room) else {
+    let Some(chat) = self.person_rooms.chat_of(account, room) else {
       return Err((404, format!("room {room} is not account {account}'s")));
     };
     let Some(state) = self.accounts.state(account).filter(|state| state.connected) else {

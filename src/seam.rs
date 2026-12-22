@@ -239,20 +239,9 @@ impl Seam {
     Some(if chat > 0 { self.person_rooms.room_of(account, chat, title) } else { chat })
   }
 
-  /// The chat `account` knows `room` by: its own one-to-one's chat, a group's own number; none for a room of another
-  /// account's one-to-one or of the bot's.
-  pub fn chat_of(&self, account: i64, room: i64) -> Option<i64> {
-    match self.person_rooms.of_room(room) {
-      Some(held) if held.group || held.account == account => Some(held.chat),
-      Some(_) => None,
-      None if room > 0 || room <= crate::dm_rooms::FIRST_ROOM => None,
-      None => Some(room),
-    }
-  }
-
   // Whether the bot is in a room; a person's band room never holds it.
   async fn bot_in(&self, room: i64) -> bool {
-    self.person_rooms.of_room(room).is_none_or(|held| held.group) && self.presence.bot_in(room).await
+    self.person_rooms.may_hold_bot(room) && self.presence.bot_in(room).await
   }
 
   /// One request of `account`'s resident answered: the status and body its handler gives.
@@ -415,7 +404,7 @@ impl Seam {
       .unwrap_or_default()
       .iter()
       .filter_map(|room| {
-        let chat = self.chat_of(account, room.id)?;
+        let chat = self.person_rooms.chat_of(account, room.id)?;
 
         Some(json!({
           "chatId": chat,
@@ -439,7 +428,7 @@ impl Seam {
       .into_iter()
       .filter_map(|room| match room {
         room if room > 0 => (Some(room) == me).then_some(room),
-        room => self.chat_of(account, room),
+        room => self.person_rooms.chat_of(account, room),
       })
       .collect();
 

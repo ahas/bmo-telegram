@@ -179,6 +179,22 @@ impl PersonRooms {
       .copied()
   }
 
+  /// The chat `account` knows `room` by: its own one-to-one's chat, a group's own number; none for a room of another
+  /// account's one-to-one, of the bot's or of a supervisor's bot.
+  pub fn chat_of(&self, account: i64, room: i64) -> Option<i64> {
+    match self.of_room(room) {
+      Some(held) if held.group || held.account == account => Some(held.chat),
+      Some(_) => None,
+      None if room > 0 || room <= crate::dm_rooms::FIRST_ROOM => None,
+      None => Some(room),
+    }
+  }
+
+  /// Whether the bot can be in `room`: a person's one-to-one never holds it.
+  pub fn may_hold_bot(&self, room: i64) -> bool {
+    self.of_room(room).is_none_or(|held| held.group)
+  }
+
   /// The one-to-one a room stands for, none where it is no person's one-to-one.
   pub fn of_room(&self, room: i64) -> Option<PersonRoom> {
     self.kept.lock().unwrap_or_else(PoisonError::into_inner).by_room.get(&room).cloned()
