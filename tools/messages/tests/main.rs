@@ -112,7 +112,7 @@ fn handed(root: &Path, chat: &str, agent: &str) -> Value {
     "entry": ENTRY,
     "arguments": { "chat": chat, "max": 5 },
     "session": {
-      "variables": { "BMO_DATA_DIR": root.to_string_lossy(), "BMO_TURN_AGENT": agent }
+      "variables": { "BMO_DATA_DIR": root.to_string_lossy(), "BMO_RUN_AGENT": agent }
     }
   })
 }
@@ -144,13 +144,13 @@ fn a_resident_programs_run_names_the_turns_agent() {
 
   std::fs::write(
     place.path().join("run.json"),
-    json!({ "person": false, "env": { "BMO_TURN_AGENT": "runner" } }).to_string(),
+    json!({ "person": false, "env": { "BMO_RUN_AGENT": "runner" } }).to_string(),
   )
   .expect("the run is written");
 
   let record = json!({
     "holderName": "holder",
-    "variables": { "BMO_TURN_AGENT": "recorded" },
+    "variables": { "BMO_RUN_AGENT": "recorded" },
     "labels": { "place": place.path().to_string_lossy() }
   });
   let from_place = Session::of(&record);
@@ -159,7 +159,7 @@ fn a_resident_programs_run_names_the_turns_agent() {
 
   std::fs::write(
     place.path().join("run.json"),
-    json!({ "person": true, "env": { "BMO_TURN_AGENT": "runner" } }).to_string(),
+    json!({ "person": true, "env": { "BMO_RUN_AGENT": "runner" } }).to_string(),
   )
   .expect("the run is written");
 

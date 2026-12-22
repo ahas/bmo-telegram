@@ -13,7 +13,7 @@ schema beside it.
   the provider answers the candidates by number, name and kind, so the asker picks; the next call names the
   number.
 - **One person's own turn, and their rooms alone.** The tool names the turn's agent, the turn variable
-  `BMO_TURN_AGENT` or else the session record's holder, and asks the receiver's `GET /acting-account` whose turn it
+  `BMO_RUN_AGENT` or else the session record's holder, and asks the receiver's `GET /acting-account` whose turn it
   is; a turn that is not one person's own (`personalRound` not true) is refused before the provider is asked. The read
   names that person as `accountId`, and the provider reads only a room the account service's relation store
   answers they may view (`docs/boundary-api.md`, 「Calls made on the account service」); no account is let in

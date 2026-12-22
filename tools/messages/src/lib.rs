@@ -40,7 +40,7 @@ pub const NOT_PERSONAL: &str = "A chat is read only for the person whose own wor
 pub const DATA_ROOT_VARIABLE: &str = "BMO_DATA_DIR";
 
 /// The turn variable naming the agent the turn is, whose acting account the receiver answers.
-pub const AGENT_VARIABLE: &str = "BMO_TURN_AGENT";
+pub const AGENT_VARIABLE: &str = "BMO_RUN_AGENT";
 
 /// The variables of the env file naming the receiver and the token its routes take.
 pub const RECEIVER_URL_VARIABLE: &str = "BMO_TELEGRAM_RECEIVER_URL";
