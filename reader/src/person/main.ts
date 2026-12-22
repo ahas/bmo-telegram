@@ -8,7 +8,7 @@ import { mkdirSync } from "node:fs";
 import { openAccount } from "../account";
 import { places } from "../config";
 import { takeLock } from "../lock";
-import { systemClock } from "../presence";
+import { systemClock } from "../clock";
 import { Resident, removeResidentFile, writeResidentFile } from "../resident";
 import { runOnce } from "./runs";
 import { signInRun } from "./signin-run";

@@ -15,7 +15,7 @@ import { readerHandler } from "./routes";
 import { RequestQueue, queuedService } from "./queue";
 
 import type { Registration } from "./config";
-import type { Clock } from "./presence";
+import type { Clock } from "./clock";
 import type { RequestAnswer } from "./queue";
 import type { RoutesDeps } from "./routes";
 import type { Service } from "./service";

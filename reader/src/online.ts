@@ -5,7 +5,7 @@
 import { mtproto } from "./mtproto";
 
 import type { TelegramClient } from "telegram";
-import type { Clock } from "./presence";
+import type { Clock } from "./clock";
 
 /** How often the status is renewed where Telegram's own configuration cannot be read. */
 export const renewalFallbackMs = 60_000;

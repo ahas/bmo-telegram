@@ -8,16 +8,18 @@
 
 import bigInt from "big-integer";
 
-import { CatchUp, telegramSource } from "./catchup";
+import { CatchUp } from "./catchup";
+import { telegramSource } from "./update-source";
 import { fileIdOf, messageFileKind, messageHasPhoto, pictureOf, readerFileOf, readerMark } from "./media";
 import { deletionsOf, reactionsOf, SeenMessages } from "./aftermath";
 import { providerMessageId } from "./numbering";
 import { metadataOf } from "./metadata";
 import { placeMark, placeOf } from "./place";
 import { quotedPassageOf } from "./quote";
-import { mtproto, mtprotoEvents, mtprotoSessions } from "./mtproto";
+import { mtproto, mtprotoEvents } from "./mtproto";
 import { POLICY } from "./policy";
-import { RoomTells, startHearing, systemClock } from "./presence";
+import { RoomTells, startHearing } from "./presence";
+import { systemClock } from "./clock";
 import { accountListed, ReadCounts, readUpTo } from "./reads";
 import { base64Of, handedMessage, roomFacts } from "./service";
 
@@ -25,7 +27,6 @@ import type { Api, TelegramClient as Client } from "telegram";
 import type { NewMessageEvent } from "telegram/events";
 import type { AlbumNames } from "./albums";
 import type { Entities, UpdateStore } from "./catchup";
-import type { TestDc } from "./config";
 import type { ReadStore } from "./reads";
 import type { OwnSends } from "./sends";
 import type { HandedContext, RoomReading, Service } from "./service";
@@ -213,40 +214,6 @@ export async function ingest(deps: ReaderDeps, client: Client, event: NewMessage
 
   await deps.service.inbound({ kind: "message", roomId: chatId, messageId, message: handed });
   await gather(deps, client, message, chatId);
-}
-
-/** The session Telegram no longer authorizes: the folder's session is dropped and the resident stands down. */
-export class SessionRevoked extends Error {
-  constructor() {
-    super("Telegram no longer authorizes the session");
-  }
-}
-
-// One connection on the account. A session must not be used from two places at once, so everything that needs
-// the account — the live reading, the history walk, the profile pictures, the account's sends — shares the client
-// this returns.
-export async function connectAccount(account: { apiId: number; apiHash: string; session: string; testDc: TestDc | null }): Promise<Client> {
-  const session = new (mtprotoSessions().StringSession)(account.session);
-
-  if (account.testDc !== null && account.session === "") session.setDC(account.testDc.id, account.testDc.address, 443);
-
-  const client = new (mtproto().TelegramClient)(
-    session,
-    account.apiId,
-    account.apiHash,
-    // A connection is tried again as often as it takes, and a flood wait Telegram names is slept through,
-    // however long, the request then asked again as often as it is answered with one.
-    { connectionRetries: Infinity, requestRetries: Infinity, floodSleepThreshold: Infinity, testServers: account.testDc !== null },
-  );
-
-  await client.connect();
-
-  if (!(await client.isUserAuthorized())) {
-    await client.disconnect();
-    throw new SessionRevoked();
-  }
-
-  return client;
 }
 
 // Whether the account's messages of a chat are counted: not in the chat with the provider's bot, which is the

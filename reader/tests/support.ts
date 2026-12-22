@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { mtproto } from "../src/mtproto";
 import { readerHandler } from "../src/routes";
 
-import type { Clock } from "../src/presence";
+import type { Clock } from "../src/clock";
 import type { HandHistory, RoutesDeps } from "../src/routes";
 import type { AvatarGone, AvatarPicture, HistoryRoom, Inbound, Rooms, Service } from "../src/service";
 

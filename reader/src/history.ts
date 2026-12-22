@@ -13,7 +13,6 @@ import { handedMessage, roomFacts } from "./service";
 import { peerOf, rememberedName, resolveEntity, senderIdOf } from "./peers";
 
 import type { Api, TelegramClient } from "telegram";
-import type { Entity } from "telegram/define";
 import type { HistoryRoom, Service } from "./service";
 import type { ReaderStore } from "./store";
 import type { Peers } from "./peers";

@@ -5,7 +5,7 @@
 
 import { randomUUID } from "node:crypto";
 
-import type { Clock } from "./presence";
+import type { Clock } from "./clock";
 import type { HistoryRoom, Rooms, Service } from "./service";
 
 /** One request as a pump hands it to the service. */

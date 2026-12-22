@@ -3,10 +3,12 @@
 // people the service says the account tells of. The Bot API hands a bot neither.
 
 import { roomMembers } from "./avatars";
+import { systemClock } from "./clock";
 import { mtproto } from "./mtproto";
 import { chatIdOfPeer, resolveEntity } from "./peers";
 
 import type { TelegramClient } from "telegram";
+import type { Clock } from "./clock";
 import type { Rooms, Service } from "./service";
 import type { Peers } from "./peers";
 
@@ -29,21 +31,6 @@ export interface PresenceHeard {
   people: PersonPresence[];
   whole: boolean;
 }
-
-/** The time as the presence reads it, and a run after a while that can be called off. */
-export interface Clock {
-  now(): number;
-  after(ms: number, run: () => void): () => void;
-}
-
-export const systemClock: Clock = {
-  now: () => Date.now(),
-  after: (ms, run) => {
-    const timer = setTimeout(run, ms);
-
-    return () => clearTimeout(timer);
-  },
-};
 
 /** How long the service's word on whether a room tells is kept, so a person typing on does not ask it each time. */
 export const tellsKeptMs = 30_000;

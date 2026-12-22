@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { albumSendOptions, attachmentKind, attachmentName, attachmentSendOptions, heldOwnerAccount, LineUnmatched, MessageGone, NotOwnLine, pinServiceMessageId, quotePlace, QuoteRefused, turnedDown, TurnedDown, wordsHash } from "../src/owner";
+import { heldOwnerAccount, LineUnmatched, MessageGone, NotOwnLine, pinServiceMessageId, quotePlace, QuoteRefused, turnedDown, TurnedDown, wordsHash } from "../src/owner";
+import { albumSendOptions, attachmentKind, attachmentName, attachmentSendOptions } from "../src/attachments";
 import { providerMessageId } from "../src/numbering";
 import { OwnSends } from "../src/sends";
 import { BOT_ID, OWNER_ID, ROOM_ID } from "./support";
