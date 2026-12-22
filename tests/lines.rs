@@ -153,7 +153,7 @@ fn lines_of_one_stamp_are_placed_by_their_numbers_across_a_restart_and_an_edit_t
   let file = folder.path().join("lines.jsonl");
   let kept = Lines::kept_in(file.clone());
 
-  // Learned out of order, the second of them under both numberings.
+  // Learned out of order, the last of them under both numberings.
   kept.bots(&read(GROUP, 8, 55, ""));
   kept.bots(&read(GROUP, 7, 55, ""));
   owner_record(&file, GROUP, 9);

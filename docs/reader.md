@@ -40,7 +40,8 @@ as their sender, wherever they are read.
   everyone and the account's own line edited, the same way. A reply the send names is found on the account by the
   message's number; one it has no line that the number names is refused `unreachable`. A line the service names by
   its stamp, the sender, the second and the hash of its words, is looked for among the room's lines of that
-  second, for the account's own number for it where exactly one answers. Each send answers the numbers its
+  second, for the account's own number for the one at its place in number order, where as many answer as the
+  service names. Each send answers the numbers its
   messages went out as under the provider's numbering (「Numbers」) and the words Telegram holds for each, an edit
   the words its line now holds and a pin the number of the service message Telegram wrote for it, by which the
   service knows the bot account's sight of them as their echo.
