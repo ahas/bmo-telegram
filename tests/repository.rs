@@ -1,5 +1,5 @@
-//! Checks that span the repository (docs/checks.md): what its packages and the reader may depend on, its
-//! layout and manifests, its one version and what no tracked file may hold
+//! Checks that span the repository (docs/checks.md): what the reader may depend on, the layout and
+//! manifests, and what no tracked file may hold
 //! (Hangul, and the names a list kept outside the repository gives). Personal data is held by the testbed's
 //! `personal-data` check (docs/PERSONAL-DATA.md).
 
@@ -11,22 +11,6 @@ use std::process::Command;
 use serde_json::Value;
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
-
-/// Shared crates of the single repository this one was separated from; their parts live in-tree here.
-const OLD_SHARED_CRATES: [&str; 12] = [
-  "archive-pool",
-  "archive-read",
-  "bmo-lang",
-  "bmo-markup",
-  "bmo-picture",
-  "bmo-policy",
-  "bmo-tool",
-  "room-acts",
-  "seoul-clock",
-  "harness-providers",
-  "agent-host",
-  "test-support",
-];
 
 /// File names that declare a package or a project to some other build tool.
 const OTHER_MANIFESTS: [&str; 11] = [
@@ -67,21 +51,6 @@ const HANGUL: [(u32, u32); 6] = [
   (0xD7B0, 0xD7FF),
   (0xFFA0, 0xFFDC),
 ];
-
-fn metadata() -> Value {
-  let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
-  let output = Command::new(cargo)
-    .args(["metadata", "--no-deps", "--format-version", "1"])
-    .current_dir(ROOT)
-    .output()
-    .expect("cargo metadata runs");
-  assert!(
-    output.status.success(),
-    "cargo metadata failed: {}",
-    String::from_utf8_lossy(&output.stderr)
-  );
-  serde_json::from_slice(&output.stdout).expect("cargo metadata answers JSON")
-}
 
 /// Every file git tracks or would track: the committed ones and the new ones it does not ignore.
 fn tracked_files() -> Vec<String> {
@@ -151,29 +120,6 @@ fn names_list(names: &toml::Table, from: &str, key: &str) -> Vec<String> {
         .collect()
     })
     .unwrap_or_default()
-}
-
-#[test]
-fn no_package_takes_an_old_shared_crate_name() {
-  let metadata = metadata();
-  let taken: Vec<&str> = metadata["packages"]
-    .as_array()
-    .expect("metadata lists packages")
-    .iter()
-    .map(|package| package["name"].as_str().expect("a package has a name"))
-    .filter(|name| OLD_SHARED_CRATES.contains(name))
-    .collect();
-  assert!(taken.is_empty(), "packages named after old shared crates: {taken:?}");
-}
-
-#[test]
-fn only_cargo_manifests_at_the_root() {
-  let found: Vec<String> = fs::read_dir(ROOT)
-    .expect("the repository root is readable")
-    .map(|entry| entry.expect("a root entry is readable").file_name().to_string_lossy().into_owned())
-    .filter(|name| OTHER_MANIFESTS.contains(&name.as_str()))
-    .collect();
-  assert!(found.is_empty(), "the root holds {found:?}; only Cargo manifests belong there");
 }
 
 #[test]

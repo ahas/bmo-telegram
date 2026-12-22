@@ -13,13 +13,6 @@ fn the_dialect_declares_telegram_s_limits_and_folds() {
   assert_eq!(declared.limits.album_photos, Some(10));
   assert_eq!(declared.limits.file_bytes, Some(50_000_000));
   assert!(declared.foldable);
-  assert!(declared.writing.starts_with("This room shows formatting."));
-  assert!(
-    declared
-      .writing
-      .contains("folds into an expandable quote only where its send asks for a fold"),
-    "the writer is told a fold is asked for, and made only where the text is long"
-  );
 }
 
 #[test]

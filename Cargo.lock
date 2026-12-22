@@ -383,7 +383,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "strum 0.28.0",
  "telegram-dialect",
  "telegram-picture",
  "tempfile",

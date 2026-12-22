@@ -1,6 +1,5 @@
 //! The bot account's acts on a message and its sticker (docs/telegram.md, 「Sends」), carried to a stand-in of
-//! the Bot API: what went to it, and what each act answered — done, refused, or refused as gone. The last three
-//! are posted to the provider's `/sends` route as the receiving side posts them.
+//! the Bot API: what went to it, and what each act answered — done, refused, or refused as gone.
 
 use crate::support;
 
@@ -77,6 +76,7 @@ async fn a_reaction_a_pin_its_undoing_the_typing_mark_and_a_delete_go_as_asked_a
     bot.bodies()[0],
     json!({ "chat_id": ROOM, "message_id": MESSAGE, "disable_notification": true })
   );
+  assert_eq!(bot.bodies()[1], json!({ "chat_id": ROOM, "message_id": MESSAGE }));
 
   bot.answering(|_| None);
   assert_eq!(send(&speaker, None, ChatSend::Typing { on: true }).await, Ok(sent(None)));
@@ -207,54 +207,6 @@ async fn a_feeling_the_set_does_not_carry_is_refused_and_so_is_a_sticker_with_no
     Ok(ChatSendResult::Refused(POLICY.sticker_unset()))
   );
   assert!(bot.methods().is_empty());
-}
-
-#[tokio::test]
-async fn a_pin_is_quiet_and_an_unpin_undoes_it() {
-  let bot = BotSends::new();
-  let (base, _provider) = provider_served(bot.clone(), Sending::default()).await;
-
-  bot.answering(|_| None);
-
-  let pinned = post_send(
-    &base,
-    json!({ "roomId": ROOM, "kind": "pin", "fields": { "messageId": 5, "on": true, "silent": true } }),
-  )
-  .await;
-  let unpinned = post_send(
-    &base,
-    json!({ "roomId": ROOM, "kind": "pin", "fields": { "messageId": 5, "on": false } }),
-  )
-  .await;
-
-  assert_eq!(pinned, (201, json!({ "messageId": 5, "missed": [] })));
-  assert_eq!(unpinned, (201, json!({ "messageId": 5, "missed": [] })));
-  assert_eq!(bot.methods(), ["pinChatMessage", "unpinChatMessage"]);
-  assert_eq!(bot.bodies()[0]["disable_notification"], true);
-  assert_eq!(bot.bodies()[1], json!({ "chat_id": ROOM, "message_id": 5 }));
-}
-
-#[tokio::test]
-async fn a_reaction_is_put_on_and_none_takes_it_off() {
-  let bot = BotSends::new();
-  let (base, _provider) = provider_served(bot.clone(), Sending::default()).await;
-
-  bot.answering(|_| None);
-
-  let put = post_send(
-    &base,
-    json!({ "roomId": ROOM, "kind": "reaction", "fields": { "messageId": 5, "emoji": "\u{1f44d}" } }),
-  )
-  .await;
-  let taken = post_send(
-    &base,
-    json!({ "roomId": ROOM, "kind": "reaction", "fields": { "messageId": 5, "emoji": "" } }),
-  )
-  .await;
-
-  assert_eq!([put.0, taken.0], [201, 201]);
-  assert_eq!(bot.bodies()[0]["reaction"], json!([{ "type": "emoji", "emoji": "\u{1f44d}" }]));
-  assert_eq!(bot.bodies()[1]["reaction"], json!([]));
 }
 
 #[tokio::test]

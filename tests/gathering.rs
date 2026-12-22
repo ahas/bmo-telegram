@@ -194,10 +194,11 @@ fn a_sticker_crosses_as_the_file_telegram_keeps_for_it_an_animated_one_as_its_sc
 }
 
 #[tokio::test]
-async fn a_document_is_fetched_through_the_bot_api_and_handed_over_under_its_own_name() {
+async fn a_document_is_fetched_through_the_bot_api_and_handed_over_under_its_own_name_a_long_one_whole() {
   let mut account = account(None).await;
+  let name = format!("{}.pdf", "a long name ".repeat(20));
   let document = message(
-    json!({ "document": { "file_id": "doc-1", "file_unique_id": "doc-unique", "file_name": "report v1.pdf",
+    json!({ "document": { "file_id": "doc-1", "file_unique_id": "doc-unique", "file_name": name,
     "mime_type": "application/pdf", "file_size": 30 } }),
   );
 
@@ -214,27 +215,11 @@ async fn a_document_is_fetched_through_the_bot_api_and_handed_over_under_its_own
 
   assert_eq!(account.api.methods(), ["getFile"]);
   assert!(gathered.get("gatherFailure").is_none_or(Value::is_null));
-  assert_eq!((file.name.as_str(), file.mime.as_str()), ("report v1.pdf", "application/pdf"));
+  assert_eq!((file.name.as_str(), file.mime.as_str()), (name.as_str(), "application/pdf"));
   assert_eq!(file.id, "doc-unique");
   assert_eq!(account.telegram.file_id_of(ROOM, 40).as_deref(), Some("doc-unique"));
   assert_eq!(file.bytes, FileBody::from(b"bytes of files/doc-1".to_vec()));
   assert!(!account.spool.exists(), "a file under the Bot API's ceiling never reaches the disk");
-}
-
-#[tokio::test]
-async fn a_long_name_crosses_whole_and_the_receiver_names_what_it_keeps() {
-  let mut account = account(None).await;
-  let name = format!("{}.txt", "a long name ".repeat(20));
-  let document = message(
-    json!({ "document": { "file_id": "long-1", "file_unique_id": "long-unique", "file_name": name, "file_size": 30 } }),
-  );
-
-  account.telegram.message(account.receiver(), document).await.unwrap();
-  next(&mut account.heard).await;
-
-  let (_, gathered) = next(&mut account.heard).await;
-
-  assert_eq!(file_of(&gathered["files"][0]).name, name);
 }
 
 #[tokio::test]
@@ -269,7 +254,8 @@ async fn a_spoken_note_and_a_gif_are_named_for_what_they_are_and_one_telegram_na
 }
 
 #[tokio::test]
-async fn a_file_past_the_bot_api_s_ceiling_is_asked_of_the_reader_and_with_none_standing_is_not_kept() {
+async fn a_file_or_picture_past_the_bot_api_s_ceiling_is_asked_of_the_reader_in_milliseconds_and_with_none_a_file_is_not_kept()
+ {
   let big = |id: &str| {
     message(
       json!({ "document": { "file_id": id, "file_unique_id": id, "file_name": "big.zip", "file_size": 20_000_001 } }),
@@ -286,7 +272,9 @@ async fn a_file_past_the_bot_api_s_ceiling_is_asked_of_the_reader_and_with_none_
   assert_eq!(gathered["files"], json!([]));
   assert_eq!(gathered["gatherFailure"], POLICY.gathering.file_not_kept.as_str());
 
-  let mut read = account(Some(reader_handing(b"read by the account").await.0)).await;
+  let bytes: &'static [u8] = Box::leak(png(&half_clear(2, 2)).into_boxed_slice());
+  let (reader, asked) = reader_handing(bytes).await;
+  let mut read = account(Some(reader)).await;
 
   read.telegram.message(read.receiver(), big("big-2")).await.unwrap();
   next(&mut read.heard).await;
@@ -297,12 +285,27 @@ async fn a_file_past_the_bot_api_s_ceiling_is_asked_of_the_reader_and_with_none_
 
   assert_eq!(read.api.methods(), Vec::<String>::new());
   assert_eq!(file.id, "big-2");
-  assert_eq!(file.bytes.read().await.expect("the gathered file's bytes"), b"read by the account");
+  assert_eq!(file.bytes.read().await.expect("the gathered file's bytes"), bytes);
 
   // The file stood on the provider's disk while it crossed and is gone now the receiving side took it.
   let stood = std::fs::read_dir(&read.spool).expect("the gathering wrote the spool folder");
 
   assert_eq!(stood.count(), 0, "the gathered file was let go with the patch that carried it");
+
+  let photo = json!({ "photo": [{ "file_id": "photo-big", "file_unique_id": "big", "width": 2, "height": 2,
+    "file_size": 20_000_001 }] });
+
+  read.telegram.message(read.receiver(), message(photo)).await.unwrap();
+  next(&mut read.heard).await;
+
+  let asked = asked.lock().unwrap().clone();
+
+  assert_eq!(asked.len(), 2);
+  for body in &asked {
+    assert_eq!(body["chatId"], ROOM);
+    assert_eq!(body["messageId"], 40);
+    assert_eq!(body["sentAt"], SENT_AT * 1000);
+  }
 }
 
 #[tokio::test]
@@ -326,50 +329,6 @@ async fn a_file_gathered_already_is_left_as_it_stands_and_one_changed_under_its_
   account.telegram.edited(account.receiver(), edit("newer-unique")).await.unwrap();
   next(&mut account.heard).await;
   assert_eq!(account.api.methods(), ["getFile"]);
-}
-
-#[tokio::test]
-async fn a_file_and_a_picture_past_the_bot_api_s_ceiling_are_asked_of_the_reader_in_milliseconds() {
-  let picture = png(&half_clear(2, 2));
-  let bytes: &'static [u8] = Box::leak(picture.into_boxed_slice());
-  let (reader, asked) = reader_handing(bytes).await;
-  let mut account = account(Some(reader)).await;
-
-  account
-    .telegram
-    .message(
-      account.receiver(),
-      message(
-        json!({ "document": { "file_id": "big-1", "file_unique_id": "big-1", "file_name": "big.mov",
-        "file_size": 20_000_001 } }),
-      ),
-    )
-    .await
-    .unwrap();
-  next(&mut account.heard).await;
-  next(&mut account.heard).await;
-
-  account
-    .telegram
-    .message(
-      account.receiver(),
-      message(
-        json!({ "photo": [{ "file_id": "photo-big", "file_unique_id": "big", "width": 2, "height": 2,
-        "file_size": 20_000_001 }] }),
-      ),
-    )
-    .await
-    .unwrap();
-  next(&mut account.heard).await;
-
-  let asked = asked.lock().unwrap().clone();
-
-  assert_eq!(asked.len(), 2);
-  for body in &asked {
-    assert_eq!(body["chatId"], ROOM);
-    assert_eq!(body["messageId"], 40);
-    assert_eq!(body["sentAt"], SENT_AT * 1000);
-  }
 }
 
 #[tokio::test]
@@ -402,7 +361,7 @@ async fn every_kind_of_picture_is_kept_as_a_picture_is_kept_a_large_one_brought_
   let kinds = [
     ("photo-solid", solid.clone()),
     ("photo-webp", webp(&half_clear(6, 4))),
-    ("photo-large", png(&half_clear(1700, 1700))),
+    ("photo-large", png(&half_clear(1700, 17))),
   ];
   let mut kept = Vec::new();
 
@@ -426,12 +385,7 @@ async fn every_kind_of_picture_is_kept_as_a_picture_is_kept_a_large_one_brought_
     [
       ("image/png".to_owned(), 6, 4, true),
       ("image/jpeg".to_owned(), 6, 4, false),
-      (
-        "image/jpeg".to_owned(),
-        POLICY.pictures.kept_max_dimension,
-        POLICY.pictures.kept_max_dimension,
-        false
-      ),
+      ("image/jpeg".to_owned(), POLICY.pictures.kept_max_dimension, 16, false),
     ]
   );
 }

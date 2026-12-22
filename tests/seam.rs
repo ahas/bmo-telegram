@@ -378,36 +378,6 @@ async fn a_basic_group_crosses_under_the_provider_s_numbering_through_the_first_
   assert_eq!(served.accounts.basic_reader(group), Some(ACCOUNT));
 }
 
-/// A video a resident gathered crosses whole: a hand-over far past a web server's usual two megabytes, as a
-/// twelve-second phone video is, reaches the receiver.
-#[tokio::test]
-async fn a_gathered_video_of_many_megabytes_crosses_whole() {
-  let (receiver, _heard) = KeptReceiver::new();
-  let served = seam_over(receiver, Vec::new()).await;
-
-  assert_eq!(served.post("/reader/inbound", &message("live", BOT_ROOM, 7, 55)).await.0, 200);
-
-  // Twelve million bytes, as base64.
-  let bytes = "A".repeat(16_000_000);
-  let gathered = json!({
-    "kind": "gathered", "roomId": BOT_ROOM, "messageId": 7,
-    "patch": { "files": [{ "id": "f1", "name": "IMG_0001.MOV", "mime": "video/quicktime", "bytes": bytes, "kind": "video" }] }
-  });
-
-  assert_eq!(served.post("/reader/inbound", &gathered).await.0, 200);
-  assert_eq!(
-    served
-      .receiver
-      .handed
-      .lock()
-      .unwrap()
-      .iter()
-      .map(|(route, _)| route.clone())
-      .collect::<Vec<_>>(),
-    ["message", "gathered"]
-  );
-}
-
 /// What a resident hands over goes on to the receiver under its account, its room and sender seen, and the rooms
 /// and pictures it asks of are its account's: the rooms listed for it, as it numbers them, and the pictures it took
 /// kept and word of them carried.

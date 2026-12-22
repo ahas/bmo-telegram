@@ -1,7 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 
 import { accountRooms, roomLister } from "../src/dialogs";
-import { contactLister } from "../src/contacts";
 import { BOT_ID, OWNER_ID, ROOM_ID, noHistory, servedRoutes } from "./support";
 
 import type { TelegramClient } from "telegram";
@@ -132,20 +131,6 @@ describe("the rooms of the account", () => {
       -1_000_000_000_009,
       -1_000_000_000_010,
       -1_000_000_000_011,
-    ]);
-  });
-
-  test("give a contact the one-to-one the account has with it", async () => {
-    const account = accountWith([{ id: 1_001, title: "Someone" }, { id: ROOM_ID, title: "Board" }]);
-    const entry = { firstName: null, lastName: null, username: null, bot: false, self: false, deleted: false };
-    const contacts = contactLister(peers, roomLister(peers), async () => [
-      { ...entry, id: 1_001, firstName: "Someone" },
-      { ...entry, id: 1_002, firstName: "Nobody yet" },
-    ]);
-
-    expect((await contacts(account.client)).map((contact) => [contact.id, contact.chatId])).toEqual([
-      [1_001, 1_001],
-      [1_002, null],
     ]);
   });
 

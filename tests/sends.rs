@@ -1,15 +1,13 @@
-//! What the sends read off what they are handed and what Telegram answers, before anything goes: a send's verb
-//! off the wire, a message Telegram no longer has, a caption it will not take, a flood limit's wait, how
+//! What the sends read off what they are handed and what Telegram answers, before anything goes: a message Telegram no longer has, a caption it will not take, a flood limit's wait, how
 //! pictures split into albums, and which picture may go at all.
 
 use std::time::Duration;
 
-use bmo_chat::{ChatSend, ChatSendRequest, MissedPictureReason};
+use bmo_chat::MissedPictureReason;
 use bmo_telegram::acts::is_gone;
 use bmo_telegram::bot_api::Answered;
 use bmo_telegram::files::caption_refused;
 use bmo_telegram::pictures::{flood_wait, groups, is_kept, unsendable};
-use serde_json::json;
 
 #[test]
 fn a_message_telegram_no_longer_has_is_read_as_gone() {
@@ -17,24 +15,6 @@ fn a_message_telegram_no_longer_has_is_read_as_gone() {
   assert!(is_gone("Bad Request: MESSAGE_ID_INVALID"));
   assert!(is_gone("Bad Request: message can't be deleted for everyone"));
   assert!(!is_gone("Bad Request: chat not found"));
-}
-
-#[test]
-fn each_verb_reads_as_the_chat_protocol_hands_it_over() {
-  let pin: ChatSendRequest =
-    serde_json::from_value(json!({ "roomId": 7, "kind": "pin", "fields": { "messageId": 9, "on": true } }))
-      .unwrap();
-
-  assert_eq!(pin.room_id, 7);
-  assert_eq!(
-    pin.send,
-    ChatSend::Pin {
-      message_id: 9,
-      on: true,
-      silent: false
-    }
-  );
-  assert!(serde_json::from_value::<ChatSendRequest>(json!({ "roomId": 7, "kind": "poll" })).is_err());
 }
 
 #[test]

@@ -1201,7 +1201,7 @@ async fn a_line_the_avatar_sent_read_back_past_its_echo_is_the_agent_s_own_and_a
   );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_message_from_the_owner_waits_for_a_send_in_the_owner_s_voice_still_going_into_its_room() {
   let echoes = Arc::new(Echoes::default());
   let going = echoes.going(GROUP);

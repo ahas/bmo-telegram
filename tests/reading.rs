@@ -417,7 +417,7 @@ fn an_edit_carries_the_platforms_own_words_formatting_and_file_in_order() {
   let json = r#"{ "message_id": 8, "date": 5, "edit_date": 6, "chat": { "id": -5, "type": "group" },
     "from": { "id": 9, "is_bot": false, "first_name": "Tester" }, "caption": "edited words",
     "caption_entities": [ { "type": "bold", "offset": 0, "length": 2 } ],
-    "document": { "file_id": "d", "file_unique_id": "d", "file_name": "x.txt" } }"#;
+    "document": { "file_id": "d", "file_unique_id": "d", "file_name": "x.txt", "z": 1, "a": 2 } }"#;
   let raw: Value = serde_json::from_str(json).unwrap();
   let edit = read_edit(&message(json), &raw, ME);
   let handed = edit.said.unwrap();
@@ -430,7 +430,7 @@ fn an_edit_carries_the_platforms_own_words_formatting_and_file_in_order() {
   assert!(edit.carries_file);
   assert_eq!(
     serde_json::to_string(&handed.context.metadata.unwrap()).unwrap(),
-    r#"{"text":"edited words","entities":[{"type":"bold","offset":0,"length":2}],"sticker":null,"attachment":{"file_id":"d","file_unique_id":"d","file_name":"x.txt"}}"#
+    r#"{"text":"edited words","entities":[{"type":"bold","offset":0,"length":2}],"sticker":null,"attachment":{"file_id":"d","file_unique_id":"d","file_name":"x.txt","z":1,"a":2}}"#
   );
 }
 
@@ -465,19 +465,6 @@ fn a_message_s_file_is_read_with_the_video_kinds_first() {
   assert_eq!(media_file_name(Some("audio/ogg; codecs=opus"), true), "voice.ogg");
   assert!(bot_file(&voice).unwrap().voice);
   assert!(bot_file(&json!({ "text": "words" })).is_none());
-}
-
-#[test]
-fn the_metadata_keeps_the_order_telegram_wrote() {
-  let message: Value = serde_json::from_str(
-    r#"{"caption":"a\/b","caption_entities":[{"type":"bold","offset":0,"length":1}],"document":{"z":1,"a":2}}"#,
-  )
-  .unwrap();
-
-  assert_eq!(
-    serde_json::to_string(&metadata(&message).unwrap()).unwrap(),
-    r#"{"text":"a/b","entities":[{"type":"bold","offset":0,"length":1}],"sticker":null,"attachment":{"z":1,"a":2}}"#
-  );
 }
 
 #[test]
