@@ -5,6 +5,7 @@
 pub mod account;
 pub mod node;
 pub mod relations;
+pub mod resident;
 pub mod speaking;
 
 use std::collections::HashMap;

@@ -14,7 +14,7 @@ use regex::Regex;
 
 use crate::format::{
   LONG_TEXT_LENGTH, escape_attribute, escape_html, expandable_markup, is_linkable, is_person_address,
-  markup_fault, visible_text,
+  visible_text,
 };
 use crate::js::{self, DOT, SPACE, chars, is_space, units, units_of, within};
 use crate::telegram::TEXT_LIMIT;
@@ -993,15 +993,6 @@ pub fn folded_markup(converted: &Converted) -> Option<String> {
     .map_or_else(String::new, |closing| fold.closing_gap.clone() + &render_block(closing, true));
 
   Some(opened + &quoted + &closed)
-}
-
-/// What a message goes out as where nothing upstream decided its fold: the code's own fold where the message
-/// is long enough for one, the converted markup where it carries formatting, and none — the plain text —
-/// otherwise. Markup the structure check refuses is never it.
-pub fn code_markup(converted: &Converted) -> Option<String> {
-  let chosen = folded_markup(converted).or_else(|| converted.formatted.then(|| converted.markup.clone()));
-
-  chosen.filter(|chosen| markup_fault(chosen).is_none())
 }
 
 // ---------------------------------------------------------------------------------------------------------

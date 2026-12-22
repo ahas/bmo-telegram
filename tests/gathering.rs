@@ -20,6 +20,7 @@ use bmo_telegram::telegram::Telegram;
 use bmo_telegram::wire::Wire;
 use image::{DynamicImage, ImageFormat, RgbImage, RgbaImage};
 use serde_json::{Value, json};
+use support::resident::{Fetches, OverHttp};
 use support::{BotApiStandIn, KeptReceiver, OWNER, TOKEN, bot_api, file_of, next, serve};
 use tempfile::{TempDir, tempdir};
 
@@ -84,7 +85,7 @@ async fn account(reader: Option<ReaderClient>) -> Account {
     telegram: Telegram::new(
       TOKEN,
       &address,
-      reader.map(|reader| Arc::new(reader) as Arc<dyn bmo_telegram::reader::Fetcher>),
+      reader.map(|reader| Arc::new(Fetches(reader)) as Arc<dyn bmo_telegram::reader::Fetcher>),
       Arc::new(Seen::in_memory()),
       Arc::new(FileIds::in_memory()),
       spool,
@@ -129,7 +130,7 @@ async fn reader_handing(bytes: &'static [u8]) -> (ReaderClient, Arc<std::sync::M
       }),
     );
 
-  (ReaderClient::new(Wire::loopback(serve(router).await, "seam-token")), asked)
+  (ReaderClient::new(OverHttp(Wire::loopback(serve(router).await, "seam-token"))), asked)
 }
 
 #[tokio::test]

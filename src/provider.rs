@@ -1048,10 +1048,6 @@ impl ChatProvider for TelegramProvider {
     )
   }
 
-  async fn contacts(&self, _account_id: Option<i64>) -> Result<Vec<ChatContact>, ChatFailure> {
-    Ok(Vec::new())
-  }
-
   // The number an attached account stands under: its own, as its resident or its sign-in told it.
   async fn attached_person(
     &self,

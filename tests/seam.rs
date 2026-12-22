@@ -26,6 +26,7 @@ use bmo_telegram::seam::{Presence, Seam, Standing};
 use bmo_telegram::seen::Seen;
 use bmo_telegram::wire::Wire;
 use serde_json::{Value, json};
+use support::resident::OverHttp;
 use support::{KeptReceiver, OWNER};
 
 const TOKEN: &str = "seam-token";
@@ -75,7 +76,6 @@ fn fake_reader(asked: Arc<Mutex<Vec<Value>>>) -> Router {
   let album = keep.clone();
 
   Router::new()
-    .route("/health", get(|| async { Json(json!({ "connected": true, "reason": null })) }))
     .route(
       "/reader/dialogs",
       get(|| async {
@@ -122,17 +122,16 @@ fn fake_reader(asked: Arc<Mutex<Vec<Value>>>) -> Router {
 }
 
 #[tokio::test]
-async fn the_reader_is_asked_for_its_health_its_fetches_its_pictures_and_the_owner_s_sends() {
+async fn the_reader_is_asked_for_its_fetches_its_pictures_and_the_owner_s_sends() {
   let asked = Arc::new(Mutex::new(Vec::new()));
   let port = serve(fake_reader(asked.clone())).await;
-  let reader = ReaderClient::new(Wire::loopback(port, TOKEN));
+  let reader = ReaderClient::new(OverHttp(Wire::loopback(port, TOKEN)));
   let file = FileItem {
     name: "a.pdf".to_owned(),
     mime: "application/pdf".to_owned(),
     bytes: vec![1, 2].into(),
   };
 
-  assert!(reader.health().await.connected);
   assert_eq!(
     reader.dialogs().await,
     Ok(vec![
@@ -208,9 +207,8 @@ async fn the_reader_is_asked_for_its_health_its_fetches_its_pictures_and_the_own
 
 #[tokio::test]
 async fn a_reader_that_does_not_answer_has_no_account_to_ask_and_carries_no_send() {
-  let reader = ReaderClient::new(Wire::loopback(closed_port().await, TOKEN));
+  let reader = ReaderClient::new(OverHttp(Wire::loopback(closed_port().await, TOKEN)));
 
-  assert!(!reader.health().await.connected);
   assert!(reader.dialogs().await.is_err());
   assert!(matches!(reader.picture(5, 6, None).await, ReaderFetch::Unavailable(_)));
   let words = Part {
@@ -234,7 +232,7 @@ async fn a_reader_whose_account_is_not_connected_lists_no_rooms() {
       )
     }),
   );
-  let reader = ReaderClient::new(Wire::loopback(serve(down).await, TOKEN));
+  let reader = ReaderClient::new(OverHttp(Wire::loopback(serve(down).await, TOKEN)));
 
   assert_eq!(reader.dialogs().await, Err("the account's values are not set".to_owned()));
 }

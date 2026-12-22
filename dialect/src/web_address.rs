@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use crate::js::{SPACE, chars, is_space, text};
+use crate::js::{SPACE, is_space, text};
 
 // Korean letters: jamo, compatibility jamo, and the syllables with their extensions.
 const HANGUL: &str =
@@ -126,63 +126,4 @@ pub fn bare_address_at(text: &[char], at: usize) -> Option<String> {
 /// after it, or after the closing brackets and punctuation it left behind.
 pub fn glued_after_address(text: &[char], end: usize) -> bool {
   GLUED.is_match(&self::text(&text[end.min(text.len())..]))
-}
-
-/// Where a web address stands in a text, end exclusive.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FoundAddress {
-  pub start: usize,
-  pub end: usize,
-  pub url: String,
-}
-
-/// Every web address a text names, in the order written. A markdown link gives the address in its
-/// parentheses and nothing else.
-pub fn web_addresses(text: &[char]) -> Vec<FoundAddress> {
-  let mut found = vec![];
-  let mut index = 0;
-
-  while index < text.len() {
-    let character = text[index];
-
-    if character == '['
-      && let Some(link) = markdown_link_at(text, index)
-    {
-      let length = link.url.chars().count();
-
-      if is_web_address(&link.url) {
-        found.push(FoundAddress {
-          start: link.end - 1 - length,
-          end: link.end - 1,
-          url: link.url,
-        });
-      }
-
-      index = link.end;
-      continue;
-    }
-
-    if (character == 'h' || character == 'H')
-      && let Some(url) = bare_address_at(text, index)
-    {
-      let length = url.chars().count();
-
-      found.push(FoundAddress {
-        start: index,
-        end: index + length,
-        url,
-      });
-      index += length;
-      continue;
-    }
-
-    index += 1;
-  }
-
-  found
-}
-
-/// The addresses a text names, read off its characters.
-pub fn web_addresses_in(text: &str) -> Vec<FoundAddress> {
-  web_addresses(&chars(text))
 }

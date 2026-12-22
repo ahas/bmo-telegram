@@ -3,7 +3,7 @@
 //! taken beside them, so the protocol's avatar routes answer them after a restart too.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
 use bmo_chat::{ChatAvatar, ChatAvatarKind};
@@ -40,11 +40,6 @@ impl KeptAvatars {
       folder,
       record: Mutex::new(record),
     }
-  }
-
-  /// The folder the pictures stand in.
-  pub fn folder(&self) -> &Path {
-    &self.folder
   }
 
   /// Where the picture of `kind` and `id` stands.

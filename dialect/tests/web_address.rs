@@ -1,7 +1,7 @@
 //! The web addresses a text names, found the way a chat app finds them.
 
 use telegram_dialect::js::chars;
-use telegram_dialect::web_address::{address_as_written, markdown_link_at, web_addresses_in};
+use telegram_dialect::web_address::{address_as_written, markdown_link_at};
 
 #[test]
 fn an_address_ends_where_the_sentence_takes_over() {
@@ -12,17 +12,6 @@ fn an_address_ends_where_the_sentence_takes_over() {
   );
   // A Korean letter straight after an address belongs to the sentence, as a chat app reads it.
   assert_eq!(address_as_written("https://example.com/\u{c8fc}\u{c18c}"), "https://example.com/");
-}
-
-#[test]
-fn a_link_and_a_bare_address_are_found_in_order() {
-  let found = web_addresses_in("see [docs](https://a.example/x) and https://b.example/y.");
-
-  assert_eq!(
-    found.iter().map(|one| one.url.as_str()).collect::<Vec<_>>(),
-    ["https://a.example/x", "https://b.example/y"]
-  );
-  assert_eq!(found[0].start, 11);
 }
 
 #[test]

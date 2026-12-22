@@ -13,24 +13,13 @@ use serde_json::{Value, json};
 
 use crate::compose::Part;
 use crate::lines::Stamp;
-use crate::wire::{Answered, Wire};
+use crate::wire::Answered;
 
 /// How a request reaches a resident: a method, a route of the resident's and a JSON body, answered with the status
 /// and body the resident gave, or why no answer came.
 #[async_trait]
 pub trait Transport: Send + Sync {
   async fn call(&self, method: &str, route: &str, body: Option<&Value>) -> Result<Answered, String>;
-}
-
-#[async_trait]
-impl Transport for Wire {
-  async fn call(&self, method: &str, route: &str, body: Option<&Value>) -> Result<Answered, String> {
-    match (method, body) {
-      ("GET", _) => self.get(route).await,
-      (_, Some(body)) => self.post(route, body).await,
-      (_, None) => self.post(route, &Value::Null).await,
-    }
-  }
 }
 
 // The members of a chat as the resident lists them.
@@ -56,13 +45,6 @@ impl std::fmt::Debug for ReaderClient {
   fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
     formatter.write_str("ReaderClient")
   }
-}
-
-/// Whether the person's account is connected, and why not where it is not.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReaderHealth {
-  pub connected: bool,
-  pub reason: Option<String>,
 }
 
 /// One chat the person's account is in: the room's number as the service numbers it, and the account's title
@@ -159,29 +141,6 @@ impl ReaderClient {
   pub fn new(wire: impl Transport + 'static) -> Self {
     Self {
       wire: Arc::new(wire),
-    }
-  }
-
-  /// The resident over a transport already shared.
-  pub fn over(wire: Arc<dyn Transport>) -> Self {
-    Self { wire }
-  }
-
-  /// Whether the person's account is connected; a resident that does not answer is one with no account to ask.
-  pub async fn health(&self) -> ReaderHealth {
-    match self.wire.call("GET", "/health", None).await {
-      Ok(answer) if answer.ok() => ReaderHealth {
-        connected: answer.body.get("connected").and_then(Value::as_bool) == Some(true),
-        reason: answer.body.get("reason").and_then(Value::as_str).map(str::to_owned),
-      },
-      Ok(answer) => ReaderHealth {
-        connected: false,
-        reason: Some(format!("the resident's health {}", answer.reason())),
-      },
-      Err(why) => ReaderHealth {
-        connected: false,
-        reason: Some(why),
-      },
     }
   }
 
@@ -569,17 +528,6 @@ impl ReaderClient {
 pub trait Fetcher: Send + Sync {
   async fn picture(&self, chat_id: i64, message_id: i64, sent_at: Option<i64>) -> ReaderFetch;
   async fn file(&self, chat_id: i64, message_id: i64, sent_at: i64) -> ReaderFetch;
-}
-
-#[async_trait]
-impl Fetcher for ReaderClient {
-  async fn picture(&self, chat_id: i64, message_id: i64, sent_at: Option<i64>) -> ReaderFetch {
-    ReaderClient::picture(self, chat_id, message_id, sent_at).await
-  }
-
-  async fn file(&self, chat_id: i64, message_id: i64, sent_at: i64) -> ReaderFetch {
-    ReaderClient::file(self, chat_id, message_id, sent_at).await
-  }
 }
 
 impl ReaderClient {

@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::response::Json;
-use axum::routing::{get, post};
+use axum::routing::post;
 use bmo_chat::{
   ChatMention, ChatModeStanding, ChatProvider, ChatSend, ChatSendRequest, ChatSendResult, ChatSent,
   ChatSticker, ChatVoice,
@@ -44,9 +44,9 @@ const ACCOUNT: i64 = 31;
 // What the fake resident was asked, by its route.
 type Asked = Arc<Mutex<Vec<(String, Value)>>>;
 
-// A reader whose account is connected or not, keeping everything it is asked to send, numbering each message
+// A reader that keeps everything it is asked to send, numbering each message
 // from 900 and holding each one's plain words as Telegram would.
-fn fake_reader(connected: bool, asked: Asked) -> Router {
+fn fake_reader(asked: Asked) -> Router {
   let album_asked = asked.clone();
   let typing_asked = asked.clone();
   let delete_asked = asked.clone();
@@ -56,12 +56,6 @@ fn fake_reader(connected: bool, asked: Asked) -> Router {
   let line_asked = asked.clone();
 
   Router::new()
-    .route(
-      "/health",
-      get(move || async move {
-        Json(json!({ "connected": connected, "reason": (!connected).then_some("the account is not connected") }))
-      }),
-    )
     .route(
       "/account/say",
       post(move |Json(body): Json<Value>| async move {
@@ -192,14 +186,9 @@ struct Standing {
 
 // A resident whose account is not connected: every send it is asked is refused as Telegram's not reachable.
 fn down_reader() -> Router {
-  Router::new()
-    .route(
-      "/health",
-      get(|| async { Json(json!({ "connected": false, "reason": "the account is not connected" })) }),
-    )
-    .fallback(|| async {
-      Json(json!({ "refused": "unavailable", "error": "the account is not connected" }))
-    })
+  Router::new().fallback(|| async {
+    Json(json!({ "refused": "unavailable", "error": "the account is not connected" }))
+  })
 }
 
 async fn standing(reader: Option<bool>) -> Standing {
@@ -215,7 +204,7 @@ async fn standing(reader: Option<bool>) -> Standing {
     std::path::PathBuf::from("spool"),
   );
   let node = match reader {
-    Some(true) => StandInNode::with(Some(fake_reader(true, asked.clone()))).await,
+    Some(true) => StandInNode::with(Some(fake_reader(asked.clone()))).await,
     Some(false) => StandInNode::with(Some(down_reader())).await,
     None => StandInNode::with(None).await,
   };

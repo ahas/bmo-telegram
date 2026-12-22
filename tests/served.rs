@@ -193,7 +193,6 @@ fn fake_reader(asked: Arc<Mutex<Vec<Value>>>) -> Router {
   let history = keep.clone();
 
   Router::new()
-    .route("/health", get(|| async { Json(json!({ "connected": true, "reason": null })) }))
     .route(
       "/reader/dialogs",
       get(|| async {

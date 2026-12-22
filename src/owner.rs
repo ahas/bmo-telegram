@@ -353,7 +353,7 @@ impl OwnerVoice<'_> {
 
         self.album(room, &items, None, reply_to).await
       }
-      ChatSend::Typing { on } => self.typing(room, *on).await,
+      ChatSend::Typing { on } => self.typing(*on).await,
       ChatSend::Delete { message_id } => self.delete(room, *message_id).await,
       ChatSend::Reaction { message_id, emoji } => match self.voice {
         ChatVoice::HumanAvatar => Ok(refused(POLICY.avatar_unmarked(&wire_name(&request.send.kind())))),
@@ -537,7 +537,7 @@ impl OwnerVoice<'_> {
   }
 
   /// The typing mark shown in the room as the person's account's, or taken off.
-  pub async fn typing(&self, _room: i64, on: bool) -> Sent {
+  pub async fn typing(&self, on: bool) -> Sent {
     match self.reader.owner_typing(self.chat, on).await? {
       AsOwner::Sent(()) => Ok(sent(None)),
       AsOwner::Refused { name, error } => Ok(refused(self.refusal(&name, &error))),
