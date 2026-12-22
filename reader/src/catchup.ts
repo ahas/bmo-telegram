@@ -6,7 +6,7 @@
 // way, the resident stopping among it, is asked for again.
 
 import { mtproto, mtprotoNetwork } from "./mtproto";
-import { resolveEntity } from "./history";
+import { channelChat, resolveEntity } from "./peers";
 
 import type { Api, TelegramClient } from "telegram";
 import type { Entity } from "telegram/define";
@@ -105,13 +105,6 @@ interface Box {
   waiting: boolean;
   catching: Promise<void> | null;
   again: boolean;
-}
-
-/** The channel's number as the account numbers chats: `-100` before the channel's own. */
-export function channelChat(channelId: unknown): number {
-  const { Api, utils } = mtproto();
-
-  return Number(utils.getPeerId(new Api.PeerChannel({ channelId: channelId as never })));
 }
 
 /** The sequence an update belongs to and where it takes it, or null for an update outside every sequence. */

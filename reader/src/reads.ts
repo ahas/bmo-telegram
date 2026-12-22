@@ -5,10 +5,9 @@
 // read by one in a one-to-one, and in a group by the readers Telegram lists for it but the account, by one where
 // Telegram lists none.
 
-import { chatIdOfPeer } from "./aftermath";
-import { resolveEntity } from "./history";
 import { mtproto } from "./mtproto";
 import { basicGroup, providerMessageId } from "./numbering";
+import { chatIdOfPeer, resolveEntity } from "./peers";
 
 import type { TelegramClient } from "telegram";
 import type { Stamp } from "./aftermath";

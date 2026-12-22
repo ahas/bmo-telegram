@@ -4,18 +4,19 @@
 // same way, under the numbers the live reading gives its messages.
 
 import { basicGroup, providerMessageId } from "./numbering";
-import { messageHasPhoto, peerOf, readerMark } from "./media";
+import { messageHasPhoto, readerMark } from "./media";
 import { metadataOf } from "./metadata";
 import { mtproto } from "./mtproto";
 import { fill, POLICY } from "./policy";
 import { quotedPassageOf } from "./quote";
 import { handedMessage, roomFacts } from "./service";
+import { peerOf, rememberedName, resolveEntity, senderIdOf } from "./peers";
 
 import type { Api, TelegramClient } from "telegram";
 import type { Entity } from "telegram/define";
-import type { Peers } from "./media";
 import type { HistoryRoom, Service } from "./service";
 import type { ReaderStore } from "./store";
+import type { Peers } from "./peers";
 
 export interface HistoryDeps {
   client: TelegramClient;
@@ -31,15 +32,6 @@ export interface HistoryDeps {
 export class HistoryUnreadable extends Error {
   constructor(chatId: number) {
     super(`room ${chatId} is not one the service names for the account`);
-  }
-}
-
-// A peer the account cannot name even after loading its dialogs. The MTProto library reads a missing
-// peer as no peer at all, and a history asked of no peer is a search over every chat the account is in,
-// so an unresolved peer is an error and never an empty answer.
-export class PeerUnresolved extends Error {
-  constructor(peer: number) {
-    super(`the account cannot resolve peer ${peer}`);
   }
 }
 
@@ -71,29 +63,6 @@ export function historyMessageText(hasPhoto: boolean, text: string): string {
   return fill(POLICY.kinds.photo, { caption: text === "" ? "" : ` ${text}` });
 }
 
-// A peer the account has not met in this session cannot be resolved from its number alone; loading the
-// dialog list once fills the cache with everyone the account talks to, the bot included.
-export async function resolveEntity(client: TelegramClient, peer: number): Promise<Entity> {
-  let entity: Entity | undefined;
-
-  try {
-    entity = await client.getEntity(peer);
-  } catch {
-    entity = undefined;
-  }
-
-  if (entity === undefined || entity === null) {
-    await client.getDialogs({ limit: 200 });
-    entity = await client.getEntity(peer);
-  }
-
-  if (entity === undefined || entity === null) {
-    throw new PeerUnresolved(peer);
-  }
-
-  return entity;
-}
-
 /** The rooms whose history may be walked: those the service names, but the chat with the provider's bot and the
  * account's own number, under which that chat is listed. */
 export function historyRooms(named: readonly HistoryRoom[], peers: Peers): HistoryRoom[] {
@@ -120,28 +89,6 @@ export async function gatherOneToOnes(deps: Pick<HistoryDeps, "client" | "peers"
   return ones.length;
 }
 
-export function senderNameOf(sender: unknown, fallback: string): string {
-  if (sender instanceof mtproto().Api.User) {
-    return sender.firstName ?? sender.username ?? fallback;
-  }
-
-  if (sender instanceof mtproto().Api.Chat || sender instanceof mtproto().Api.Channel) {
-    return sender.title;
-  }
-
-  return fallback;
-}
-
-// The number of the one who said a line: the account's own number for its own lines, and the sender's own number
-// for anyone else's.
-export function senderIdOf(message: Api.Message, peers: Peers): number | null {
-  if (message.out === true) {
-    return peers.me;
-  }
-
-  return message.senderId === undefined || message.senderId === null ? null : Number(message.senderId.toString());
-}
-
 // One line handed over as history under `messageId`, the message it answers under the number `number` gives
 // it; whether the receiver kept it.
 async function handLine(
@@ -157,17 +104,7 @@ async function handLine(
   const text = message.message ?? "";
   const wordlessFile = text === "" && !hasPhoto && message.document !== undefined;
   const senderId = senderIdOf(message, peers);
-  let senderName = senderId === null ? "unknown" : names.get(senderId);
-
-  if (senderName === undefined && senderId !== null) {
-    try {
-      senderName = senderNameOf(await message.getSender(), String(senderId));
-    } catch {
-      senderName = String(senderId);
-    }
-
-    names.set(senderId, senderName);
-  }
+  const senderName = await rememberedName(names, senderId, message);
 
   const replyHeader = message.replyTo;
   const replyTo = replyHeader instanceof mtproto().Api.MessageReplyHeader ? (replyHeader.replyToMsgId ?? null) : null;
@@ -181,7 +118,7 @@ async function handLine(
       messageId,
       origin: "history",
       senderId,
-      senderName: senderName ?? "unknown",
+      senderName,
       sentAt: message.date,
       text: wordlessFile ? readerMark(message, messageHasPhoto(message)) : historyMessageText(hasPhoto, text),
       replyToMessageId: replyTo === null ? null : number(replyTo),

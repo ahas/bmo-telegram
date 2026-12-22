@@ -6,7 +6,6 @@ import {
   historyMessageText,
   historyRooms,
   HistoryUnreadable,
-  PeerUnresolved,
   walkAll,
   walkRoom,
 } from "../src/history";
@@ -15,6 +14,7 @@ import { mtproto } from "../src/mtproto";
 import { ReaderStore } from "../src/store";
 import { BOT_ID, keptService, offTheWire, OWNER_ID } from "./support";
 import { gatherOneToOnes } from "../src/history";
+import { PeerUnresolved } from "../src/peers";
 
 import type { TelegramClient } from "telegram";
 

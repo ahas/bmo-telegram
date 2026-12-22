@@ -3,14 +3,13 @@
 // under their Telegram number and the name the account shows for them. Nothing is kept.
 
 import { nameOf } from "./contacts";
-import { resolveEntity } from "./history";
-import { peerOf } from "./media";
 import { ChatUnresolved } from "./messages";
 import { mtproto } from "./mtproto";
+import { peerOf, resolveEntity } from "./peers";
 
 import type { Api, TelegramClient } from "telegram";
 import type { ContactEntry } from "./contacts";
-import type { Peers } from "./media";
+import type { Peers } from "./peers";
 
 /** One member as the service lists them: their number and the name the account shows for them. */
 export interface AccountMember {

@@ -14,11 +14,11 @@ import { readerHandler } from "./routes";
 import { RequestQueue, queuedService } from "./queue";
 
 import type { Registration } from "./config";
-import type { Peers } from "./media";
 import type { Clock } from "./presence";
 import type { RequestAnswer } from "./queue";
 import type { RoutesDeps } from "./routes";
 import type { Service } from "./service";
+import type { Peers } from "./peers";
 
 /** How long the resident waits for a pump before it stands down. */
 export const standDownMs = 10 * 60 * 1000;

@@ -6,21 +6,11 @@
 import { accountMessageId } from "./numbering";
 import { mtproto } from "./mtproto";
 import { fill, POLICY } from "./policy";
+import { peerOf } from "./peers";
 
 import type { Api, TelegramClient } from "telegram";
 import type { MessageFile } from "./service";
-
-// Who is asked about a room: the account sees the account's chat with the provider's bot from its own side,
-// as the chat with the bot, which the service numbers by the account's own number; every other room is its own
-// peer. `me` is the account's own number, read from Telegram as it connects.
-export interface Peers {
-  me: number;
-  botId: number | null;
-}
-
-export function peerOf(chatId: number, peers: Peers): number {
-  return chatId === peers.me && peers.botId !== null ? peers.botId : chatId;
-}
+import type { Peers } from "./peers";
 
 const imageFileExtensions = new Set(["jpg", "jpeg", "png", "webp", "gif"]);
 

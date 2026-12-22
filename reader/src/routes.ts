@@ -14,9 +14,9 @@ import type { TelegramClient } from "telegram";
 import type { AccountContact, StartAsked, StartOutcome } from "./contacts";
 import type { AccountRoom } from "./dialogs";
 import type { AccountMember } from "./members";
-import type { Peers } from "./media";
 import type { MessagesAsked, RecentMessage } from "./messages";
 import type { OwnerAccount } from "./owner";
+import type { Peers } from "./peers";
 
 /** A walk or a fill by hand, as the history routes answer it: begun, or refused by its name with why. */
 export type HandWalk = { started: true } | { refused: "busy" | "unnamed" | "unresolved" | "unnumbered"; error: string };

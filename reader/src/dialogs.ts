@@ -3,7 +3,7 @@
 // at most every thirty seconds.
 
 import type { TelegramClient } from "telegram";
-import type { Peers } from "./media";
+import type { Peers } from "./peers";
 
 /** One chat of the account as the service lists it: the room's number and the account's title for it. */
 export interface AccountRoom {

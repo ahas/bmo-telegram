@@ -10,8 +10,7 @@ import { startAvatarSweeper } from "./avatars";
 import { places } from "./config";
 import { contactLister, makeGroup, startChat } from "./contacts";
 import { roomLister } from "./dialogs";
-import { FillUnnumbered, HistoryUnreadable, fillNamedRoom, namedRoom, resolveEntity, startHistory, walkRoom } from "./history";
-import { peerOf } from "./media";
+import { FillUnnumbered, HistoryUnreadable, fillNamedRoom, namedRoom, startHistory, walkRoom } from "./history";
 import { chatMembers } from "./members";
 import { recentMessages } from "./messages";
 import { basicGroup } from "./numbering";
@@ -21,15 +20,16 @@ import { systemClock } from "./presence";
 import { SessionRevoked, connectAccount, startReader } from "./reader";
 import { OwnSends } from "./sends";
 import { ReaderStore } from "./store";
+import { peerOf, resolveEntity } from "./peers";
 
 import type { TelegramClient } from "telegram";
 import type { Registration } from "./config";
 import type { HistoryDeps, HistoryOutcome } from "./history";
-import type { Peers } from "./media";
 import type { Online } from "./online";
 import type { OpenedAccount } from "./resident";
 import type { HandHistory, HandWalk } from "./routes";
 import type { Service } from "./service";
+import type { Peers } from "./peers";
 
 /** The session as the folder keeps it; empty where it holds none. */
 export function folderSession(folder: string): string {

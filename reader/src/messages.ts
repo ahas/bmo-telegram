@@ -3,14 +3,14 @@
 // words, and the placeholder a picture, file, sound or other non-text stands under. The account's rooms, the
 // history walk and the record of what was seen are untouched.
 
-import { resolveEntity, senderIdOf, senderNameOf } from "./history";
-import { peerOf, seconds } from "./media";
+import { seconds } from "./media";
 import { mtproto } from "./mtproto";
 import { placeMark, placeOf } from "./place";
 import { fill, POLICY } from "./policy";
+import { peerOf, rememberedName, resolveEntity, senderIdOf } from "./peers";
 
 import type { Api, TelegramClient } from "telegram";
-import type { Peers } from "./media";
+import type { Peers } from "./peers";
 
 /** How many messages a read answers where it asks for no number, and the most it answers at all. */
 export const DEFAULT_MAX = 50;
@@ -113,24 +113,14 @@ export async function recentMessages(client: TelegramClient, peers: Peers, asked
     if (asked.since !== null && read.date * 1000 < asked.since) break;
 
     const senderId = senderIdOf(read, peers);
-    let senderName: string | undefined = senderId === null ? undefined : names.get(senderId);
-
-    if (senderId !== null && senderName === undefined) {
-      try {
-        senderName = senderNameOf(await read.getSender(), String(senderId));
-      } catch {
-        senderName = String(senderId);
-      }
-
-      names.set(senderId, senderName);
-    }
+    const senderName = await rememberedName(names, senderId, read);
 
     const text = read.message ?? "";
 
     messages.push({
       messageId: read.id,
       senderId,
-      senderName: senderName ?? "unknown",
+      senderName,
       sentAt: read.date * 1000,
       text: text === "" ? placeholderOf(read) : text,
     });

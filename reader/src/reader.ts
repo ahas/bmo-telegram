@@ -26,10 +26,10 @@ import type { NewMessageEvent } from "telegram/events";
 import type { AlbumNames } from "./albums";
 import type { Entities, UpdateStore } from "./catchup";
 import type { TestDc } from "./config";
-import type { Peers } from "./media";
 import type { ReadStore } from "./reads";
 import type { OwnSends } from "./sends";
 import type { HandedContext, RoomReading, Service } from "./service";
+import type { Peers } from "./peers";
 
 export interface ReaderDeps {
   peers: Peers;

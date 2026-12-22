@@ -5,10 +5,11 @@
 import { describe, expect, test } from "bun:test";
 import bigInt from "big-integer";
 
-import { CatchUp, channelChat, gapWaitMs, reconnectWaitMs, retryMs } from "../src/catchup";
+import { CatchUp, gapWaitMs, reconnectWaitMs, retryMs } from "../src/catchup";
 import { mtproto, mtprotoNetwork } from "../src/mtproto";
 import { ReaderStore } from "../src/store";
 import { standingClock } from "./support";
+import { channelChat } from "../src/peers";
 
 import type { Api } from "telegram";
 import type { ChannelDialog, UpdateSource } from "../src/catchup";

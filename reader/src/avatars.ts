@@ -8,8 +8,8 @@ import { existsSync } from "node:fs";
 import { mkdir, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import { resolveEntity } from "./history";
 import { mtproto } from "./mtproto";
+import { peerOf, resolveEntity } from "./peers";
 
 import type { Api, TelegramClient } from "telegram";
 import type { Entity } from "telegram/define";
@@ -66,7 +66,7 @@ export function avatarSubjects(input: {
     .map((chatId) => ({
       kind: "room" as const,
       subjectId: chatId,
-      peer: chatId === input.me ? (input.botId ?? chatId) : chatId,
+      peer: peerOf(chatId, { me: input.me, botId: input.botId }),
     }));
 
   const people = [...new Set([...input.senderIds, ...(input.botId === null ? [] : [input.botId])])]

@@ -2,14 +2,13 @@
 // 「Typing and presence」): a person's typing action, and the status of the people who stand in the rooms whose
 // people the service says the account tells of. The Bot API hands a bot neither.
 
-import { chatIdOfPeer } from "./aftermath";
 import { roomMembers } from "./avatars";
-import { resolveEntity } from "./history";
 import { mtproto } from "./mtproto";
+import { chatIdOfPeer, resolveEntity } from "./peers";
 
 import type { TelegramClient } from "telegram";
-import type { Peers } from "./media";
 import type { Rooms, Service } from "./service";
+import type { Peers } from "./peers";
 
 /** A person writing in a room now, or no longer. */
 export interface TypingHeard {

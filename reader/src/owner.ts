@@ -9,14 +9,13 @@
 import { createHash } from "node:crypto";
 
 import { accountMessageId } from "./numbering";
-import { resolveEntity } from "./history";
-import { peerOf } from "./media";
 import { mtproto, mtprotoParse, mtprotoUploads } from "./mtproto";
 import { POLICY } from "./policy";
+import { peerOf, resolveEntity } from "./peers";
 
 import type { Api, TelegramClient } from "telegram";
-import type { Peers } from "./media";
 import type { OwnSends } from "./sends";
+import type { Peers } from "./peers";
 
 // The kinds a room receives a file as.
 export type AttachmentKind = "photo" | "animation" | "video" | "audio" | "document";

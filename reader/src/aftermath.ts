@@ -5,6 +5,7 @@
 // sent it and when — from what the resident saw of it while it ran.
 
 import { basicGroup } from "./numbering";
+import { channelChat, chatIdOfPeer } from "./peers";
 
 import type { Api } from "telegram";
 
@@ -50,20 +51,6 @@ export class SeenMessages {
   }
 }
 
-/** A room's number as the bot account knows it, from the peer the account names it by. */
-export function chatIdOfPeer(peer: { className: string; channelId?: unknown; chatId?: unknown; userId?: unknown }): number | null {
-  switch (peer.className) {
-    case "PeerChannel":
-      return Number(`-100${String(peer.channelId)}`);
-    case "PeerChat":
-      return -Number(String(peer.chatId));
-    case "PeerUser":
-      return Number(String(peer.userId));
-    default:
-      return null;
-  }
-}
-
 /** A deletion, grouped by room: each room with its messages by number or by stamp. */
 export interface RoomDeletion {
   roomId: number;
@@ -74,7 +61,7 @@ export interface RoomDeletion {
 /** The deletions an update names, each room's apart; a message the resident never saw is passed over. */
 export function deletionsOf(update: { className: string; channelId?: unknown; messages: number[] }, seen: SeenMessages): RoomDeletion[] {
   if (update.className === "UpdateDeleteChannelMessages") {
-    return [{ roomId: Number(`-100${String(update.channelId)}`), messageIds: [...update.messages], stamps: [] }];
+    return [{ roomId: channelChat(update.channelId), messageIds: [...update.messages], stamps: [] }];
   }
 
   const rooms = new Map<number, RoomDeletion>();

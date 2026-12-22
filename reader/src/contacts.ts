@@ -8,7 +8,7 @@ import { mtproto } from "./mtproto";
 
 import type { Api, TelegramClient } from "telegram";
 import type { AccountRoom } from "./dialogs";
-import type { Peers } from "./media";
+import type { Peers } from "./peers";
 
 /** One contact as the service lists it: its number, its name, whether it is a bot, and its one-to-one. */
 export interface AccountContact {
