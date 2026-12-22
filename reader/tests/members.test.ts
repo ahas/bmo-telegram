@@ -2,11 +2,10 @@ import { afterAll, describe, expect, test } from "bun:test";
 
 import { accountMembers } from "../src/members";
 import { ChatUnresolved } from "../src/messages";
-import { BOT_ID, OWNER_ID, ROOM_ID, noHistory, servedRoutes } from "./support";
+import { BOT_ID, OWNER_ID, ROOM_ID, idleOwner, noHistory, servedRoutes } from "./support";
 
 import type { TelegramClient } from "telegram";
 import type { MemberEntry } from "../src/members";
-import type { OwnerAccount } from "../src/owner";
 
 // A chat's members as the account lists them: the account itself under the owner's number, a deleted
 // account left out, each person once, and the route that answers them while the account is connected.
@@ -42,16 +41,6 @@ describe("accountMembers", () => {
 });
 
 describe("GET /reader/members", () => {
-  const owner: OwnerAccount = {
-    say: async () => ({ id: null, text: "" }),
-    album: async () => [],
-    typing: async () => {},
-    delete: async () => {},
-    react: async () => {},
-    pin: async () => null,
-    edit: async () => ({ id: 0, text: "", edited: false }),
-    line: async () => 0,
-  };
   let connected = true;
 
   const server = Bun.serve({
@@ -60,7 +49,7 @@ describe("GET /reader/members", () => {
     fetch: servedRoutes({
       token,
       peers,
-      owner,
+      owner: idleOwner,
       client: () => (connected ? ({} as TelegramClient) : null),
       rooms: async () => [],
       contacts: async () => [],

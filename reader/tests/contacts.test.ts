@@ -1,11 +1,10 @@
 import { afterAll, describe, expect, test } from "bun:test";
 
 import { accountContacts, contactLister, startChat } from "../src/contacts";
-import { BOT_ID, OWNER_ID, ROOM_ID, noHistory, servedRoutes } from "./support";
+import { BOT_ID, OWNER_ID, ROOM_ID, idleOwner, noHistory, servedRoutes } from "./support";
 
 import type { TelegramClient } from "telegram";
 import type { AccountContact, ContactEntry, StartAsked, Starting } from "../src/contacts";
-import type { OwnerAccount } from "../src/owner";
 
 // The account's contacts and a conversation started with them: the contact list as the service lists
 // it, read again only once stale, a one-to-one that sends nothing, a group made only of contacts, and the two
@@ -13,16 +12,6 @@ import type { OwnerAccount } from "../src/owner";
 
 const token = "seam-token";
 const peers = { me: OWNER_ID, botId: BOT_ID };
-const owner: OwnerAccount = {
-  say: async () => ({ id: null, text: "" }),
-  album: async () => [],
-  typing: async () => {},
-  delete: async () => {},
-  react: async () => {},
-  pin: async () => null,
-  edit: async () => ({ id: 0, text: "", edited: false }),
-  line: async () => 0,
-};
 const client = {} as TelegramClient;
 
 function entry(id: number, names: Partial<ContactEntry> = {}): ContactEntry {
@@ -155,7 +144,7 @@ function served(connected: boolean, asked: StartAsked[]): ReturnType<typeof Bun.
     fetch: servedRoutes({
       token,
       peers,
-      owner,
+      owner: idleOwner,
       client: () => (connected ? client : null),
       rooms: async () => [],
       contacts: async () => listed,

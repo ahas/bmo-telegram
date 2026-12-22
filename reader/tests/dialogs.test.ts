@@ -1,27 +1,15 @@
 import { afterAll, describe, expect, test } from "bun:test";
 
 import { accountRooms, roomLister } from "../src/dialogs";
-import { BOT_ID, OWNER_ID, ROOM_ID, noHistory, servedRoutes } from "./support";
+import { BOT_ID, OWNER_ID, ROOM_ID, idleOwner, noHistory, servedRoutes } from "./support";
 
 import type { TelegramClient } from "telegram";
-import type { OwnerAccount } from "../src/owner";
 
 // The rooms of the account: its dialogs as the service numbers them, read again only once the list
 // last read has gone stale, and the route that answers them while the account is connected.
 
 const token = "seam-token";
 const peers = { me: OWNER_ID, botId: BOT_ID };
-const owner: OwnerAccount = {
-  say: async () => ({ id: null, text: "" }),
-  album: async () => [],
-  typing: async () => {},
-  delete: async () => {},
-  react: async () => {},
-  pin: async () => null,
-  edit: async () => ({ id: 0, text: "", edited: false }),
-  line: async () => 0,
-};
-
 // One dialog of the stand-in account: its number and title, and what its chat says of itself.
 interface Dialog {
   id: number;
@@ -59,7 +47,7 @@ function served(connected: boolean): ReturnType<typeof Bun.serve> {
     fetch: servedRoutes({
       token,
       peers,
-      owner,
+      owner: idleOwner,
       client: () => (connected ? account.client : null),
       rooms: roomLister(peers),
       contacts: async () => [],

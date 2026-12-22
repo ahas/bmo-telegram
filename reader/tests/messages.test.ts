@@ -3,10 +3,9 @@ import bigInt from "big-integer";
 
 import { ChatUnresolved, placeholderOf, recentMessages } from "../src/messages";
 import { mtproto } from "../src/mtproto";
-import { BOT_ID, OWNER_ID, noHistory, servedRoutes } from "./support";
+import { BOT_ID, OWNER_ID, idleOwner, noHistory, servedRoutes } from "./support";
 
 import type { Api, TelegramClient } from "telegram";
-import type { OwnerAccount } from "../src/owner";
 
 // One chat's recent messages read off the live account without a room: newest first, each line with its
 // sender and moment, a picture answered as its placeholder, and a chat the account cannot resolve refused.
@@ -104,24 +103,13 @@ describe("one chat's recent messages", () => {
 });
 
 describe("the reader's route for one chat", () => {
-  const owner: OwnerAccount = {
-    say: async () => ({ id: null, text: "" }),
-    album: async () => [],
-    typing: async () => {},
-    delete: async () => {},
-    react: async () => {},
-    pin: async () => null,
-    edit: async () => ({ id: 0, text: "", edited: false }),
-    line: async () => 0,
-  };
-
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     fetch: servedRoutes({
       token,
       peers,
-      owner,
+      owner: idleOwner,
       client: () => ({}) as TelegramClient,
       rooms: async () => [],
       contacts: async () => [],

@@ -9,6 +9,7 @@ import { mtproto } from "../src/mtproto";
 import { readerHandler } from "../src/routes";
 
 import type { Clock } from "../src/clock";
+import type { OwnerAccount } from "../src/owner";
 import type { HandHistory, RoutesDeps } from "../src/routes";
 import type { AvatarGone, AvatarPicture, HistoryRoom, Inbound, Rooms, Service } from "../src/service";
 
@@ -107,6 +108,18 @@ export function standingClock(start: number): Clock & { move(ms: number): void }
 export const noHistory: HandHistory = {
   walk: async () => ({ refused: "busy", error: "no walk in this test" }),
   fill: async () => ({ refused: "busy", error: "no walk in this test" }),
+};
+
+/** An account that sends nothing: every act answered as though done, for a test of what only reads. */
+export const idleOwner: OwnerAccount = {
+  say: async () => ({ id: null, text: "" }),
+  album: async () => [],
+  typing: async () => {},
+  delete: async () => {},
+  react: async () => {},
+  pin: async () => null,
+  edit: async () => ({ id: 0, text: "", edited: false }),
+  line: async () => 0,
 };
 
 /** The account routes as a listener serves them: a route that is none of theirs answered 404. */
