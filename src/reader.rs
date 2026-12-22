@@ -522,8 +522,8 @@ impl ReaderClient {
   }
 }
 
-/// What fetches a file past the Bot API's ceiling for the bot account's gathering: a resident, or whichever
-/// account read the room.
+/// What fetches a file past the Bot API's ceiling for the bot account's gathering: whichever account read the
+/// room.
 #[async_trait]
 pub trait Fetcher: Send + Sync {
   async fn picture(&self, chat_id: i64, message_id: i64, sent_at: Option<i64>) -> ReaderFetch;
