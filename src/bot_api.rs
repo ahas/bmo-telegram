@@ -34,6 +34,28 @@ pub struct Parameters {
   pub retry_after: Option<u64>,
 }
 
+/// The wait a refusal asks for, where it is the flood limit's: a run of albums meets that limit where one
+/// message never does, and the album is asked again after the wait Telegram names, however long.
+pub fn flood_wait(answered: &Answered) -> Option<Duration> {
+  let wait = answered.parameters.as_ref().and_then(|parameters| parameters.retry_after)?;
+
+  (!answered.ok && answered.error_code == Some(429)).then(|| Duration::from_secs(wait))
+}
+
+/// The message a picture or file answers, where it answers one: a message deleted in the meantime leaves nothing
+/// to reply to, and what is sent is still wanted.
+pub fn reply_parameters(reply_to: i64) -> Value {
+  json!({ "message_id": reply_to, "allow_sending_without_reply": true })
+}
+
+/// A form with the message it answers, where it answers one.
+pub fn reply_field(form: reqwest::multipart::Form, reply_to: Option<i64>) -> reqwest::multipart::Form {
+  match reply_to {
+    Some(reply_to) => form.text("reply_parameters", reply_parameters(reply_to).to_string()),
+    None => form,
+  }
+}
+
 /// Why a call did not answer, and how long to wait before asking again.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unanswered {

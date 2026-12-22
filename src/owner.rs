@@ -15,7 +15,9 @@ use bmo_chat::{
 use telegram_dialect::ALBUM_LIMIT;
 use telegram_dialect::js;
 
-use crate::compose::{Part, avatar_caption, avatar_text_parts, caption, mentioning, quoting, text_parts};
+use crate::compose::{
+  Part, Said, avatar_caption, avatar_text_parts, caption, mentioning, quoted_or_written, text_parts,
+};
 use crate::echoes::{Echoes, OwnerAct};
 use crate::files::{audio_type, sound_head};
 use crate::lines::Line;
@@ -131,12 +133,6 @@ pub fn caption_of(field: Option<&str>) -> String {
 pub struct Answering<'a> {
   pub reply_to: Option<i64>,
   pub quote: Option<&'a str>,
-}
-
-// What the parts of a text said came to: the result, or the quote of the first refused before any went out.
-enum Said {
-  Went(ChatSendResult),
-  QuoteRefused,
 }
 
 // The names the person's account refuses a send by: while it is not connected, where it holds no line under the
@@ -397,20 +393,12 @@ impl OwnerVoice<'_> {
     let named = mentioning(markdown, mentions);
     let passage = quote.filter(|passage| !passage.is_empty() && reply_to.is_some());
 
-    match self.parts_said(chat_id, &named, silent, fold, reply_to, passage).await? {
-      Said::Went(result) => Ok(result),
-      Said::QuoteRefused => {
-        let passage = passage.unwrap_or_default();
+    let said = quoted_or_written(&named, passage, |markdown, quote| async move {
+      self.parts_said(chat_id, &markdown, silent, fold, reply_to, quote).await
+    })
+    .await?;
 
-        match self
-          .parts_said(chat_id, &quoting(passage, &named), silent, fold, reply_to, None)
-          .await?
-        {
-          Said::Went(result) => Ok(result),
-          Said::QuoteRefused => unreachable!("a send without a quote cannot have its quote refused"),
-        }
-      }
-    }
+    Ok(said)
   }
 
   // The parts said, the first with the quote where there is one; a quote the account refuses is the quote refused,

@@ -3,8 +3,6 @@
 //! what a synthesiser writes — and a document, an audio file and a voice sent, the voice with the reading
 //! actually spoken folded under it.
 
-use std::time::Duration;
-
 use bmo_chat::FileBody;
 use regex::RegexBuilder;
 use reqwest::Body;
@@ -12,7 +10,7 @@ use reqwest::multipart::{Form, Part as Field};
 use serde_json::json;
 use telegram_dialect::telegram::transcript_parts;
 
-use crate::bot_api::Answered;
+use crate::bot_api::{Answered, flood_wait, reply_field};
 use crate::policy::POLICY;
 use crate::send::{Sent, Speaker, message_id, sent, turned_down};
 
@@ -45,18 +43,6 @@ pub fn caption_refused(description: &str) -> bool {
     .case_insensitive(true)
     .build()
     .is_ok_and(|refused| refused.is_match(description))
-}
-
-// The message a file answers, where it answers one: a message deleted in the meantime leaves nothing to reply
-// to, and the file is still wanted.
-fn reply_field(form: Form, reply_to: Option<i64>) -> Form {
-  match reply_to {
-    Some(message_id) => form.text(
-      "reply_parameters",
-      json!({ "message_id": message_id, "allow_sending_without_reply": true }).to_string(),
-    ),
-    None => form,
-  }
 }
 
 // One voice send, in the shape its two tries share: the file, the caption it may carry, the message it answers.
@@ -243,12 +229,9 @@ impl Speaker {
     });
     loop {
       let answered: Answered = self.call("sendMessage", &body).await.map_err(|why| why.to_string())?;
-      let wait = answered.parameters.as_ref().and_then(|parameters| parameters.retry_after);
 
-      match wait {
-        Some(wait) if !answered.ok && answered.error_code == Some(429) => {
-          tokio::time::sleep(Duration::from_secs(wait)).await;
-        }
+      match flood_wait(&answered) {
+        Some(wait) => tokio::time::sleep(wait).await,
         _ if message_id(&answered).is_some() => return Ok(()),
         _ => {
           return Err(answered.description.unwrap_or_else(|| "no transcript message returned".to_owned()));

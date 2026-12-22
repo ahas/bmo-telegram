@@ -10,7 +10,7 @@ use bmo_chat::{ChatFailure, ChatRefusal, ChatSend, ChatSendResult, ChatSent, Cha
 use serde_json::{Value, json};
 
 use crate::bot_api::{Answered, BotApi, kept_alive};
-use crate::compose::{quoting, text_parts};
+use crate::compose::{Said, quoted_or_written, text_parts};
 use crate::echoes::{Echoes, OwnerAct};
 use crate::lines::Lines;
 use crate::policy::POLICY;
@@ -104,12 +104,6 @@ fn noted(sends: &Echoes, result: &Value) {
 
     sends.noted(OwnerAct::Said, room, Some(id), words);
   }
-}
-
-// What a text's parts came to: sent, or the quote of the first refused before any went out.
-enum Said {
-  Went(ChatSendResult),
-  QuoteRefused,
 }
 
 // Whether Telegram turned a call down for what it asked, rather than for its flood limit or its own fault.
@@ -275,20 +269,10 @@ impl Speaker {
   ) -> Sent {
     let passage = quote.filter(|passage| !passage.is_empty() && reply_to.is_some());
 
-    match self.parts_sent(chat_id, markdown, reply_to, passage, silent, fold).await? {
-      Said::Went(result) => Ok(result),
-      Said::QuoteRefused => {
-        let passage = passage.unwrap_or_default();
-
-        match self
-          .parts_sent(chat_id, &quoting(passage, markdown), reply_to, None, silent, fold)
-          .await?
-        {
-          Said::Went(result) => Ok(result),
-          Said::QuoteRefused => unreachable!("a send without a quote cannot have its quote refused"),
-        }
-      }
-    }
+    quoted_or_written(markdown, passage, |markdown, quote| async move {
+      self.parts_sent(chat_id, &markdown, reply_to, quote, silent, fold).await
+    })
+    .await
   }
 
   // The parts sent, the first with the quote where there is one; a first part Telegram turns down while it

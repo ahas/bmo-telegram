@@ -5,9 +5,9 @@ use std::time::Duration;
 
 use bmo_chat::MissedPictureReason;
 use bmo_telegram::acts::is_gone;
-use bmo_telegram::bot_api::Answered;
+use bmo_telegram::bot_api::{Answered, flood_wait};
 use bmo_telegram::files::caption_refused;
-use bmo_telegram::pictures::{flood_wait, groups, is_kept, unsendable};
+use bmo_telegram::pictures::{groups, is_kept, unsendable};
 
 #[test]
 fn a_message_telegram_no_longer_has_is_read_as_gone() {

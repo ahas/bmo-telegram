@@ -104,11 +104,9 @@ pub struct TelegramProvider {
   // The people's accounts read on their nodes, and the rooms their one-to-ones are given (docs/people.md).
   accounts: Arc<Accounts>,
   person_rooms: Arc<crate::person_rooms::PersonRooms>,
-  private_reading: Mutex<Vec<JoinHandle<()>>>,
   standing: Arc<Standing>,
-  reading: Mutex<Option<JoinHandle<()>>>,
-  listing: Mutex<Option<JoinHandle<()>>>,
-  telling: Mutex<Option<JoinHandle<()>>>,
+  // What `start` set going: each bot's reading, the accounts' listing and the telling of renumbered rooms.
+  tasks: Mutex<Vec<JoinHandle<()>>>,
   // The profile pictures the residents handed over.
   kept: Arc<KeptAvatars>,
   // Each account's chats as its resident last listed them, or why it could not, and when; held while the resident is
@@ -213,12 +211,9 @@ impl TelegramProvider {
       dm_rooms: Arc::default(),
       accounts,
       person_rooms: Arc::default(),
-      private_reading: Mutex::default(),
       telegram,
       standing,
-      reading: Mutex::default(),
-      listing: Mutex::default(),
-      telling: Mutex::default(),
+      tasks: Mutex::default(),
       kept,
       listed: tokio::sync::Mutex::default(),
     }
@@ -699,38 +694,26 @@ impl ChatProvider for TelegramProvider {
   }
 
   async fn start(&self, receiver: Arc<dyn ChatReceiver>) -> Result<(), ChatFailure> {
-    let reading = tokio::spawn(self.telegram.clone().read(receiver.clone()));
-    let private: Vec<JoinHandle<()>> = self
+    let mut tasks: Vec<JoinHandle<()>> = self
       .private_readers
       .iter()
       .map(|(name, reader)| {
         tokio::spawn(reader.clone().read_private(receiver.clone(), name.clone(), self.dm_rooms.clone()))
       })
       .collect();
-    let listing = self.accounts.clone().read_at_start(receiver.clone());
-    let telling = crate::renumbered::keep_told(
+
+    tasks.push(tokio::spawn(self.telegram.clone().read(receiver.clone())));
+    tasks.push(self.accounts.clone().read_at_start(receiver.clone()));
+    tasks.push(crate::renumbered::keep_told(
       self.person_rooms.clone(),
       self.speaker.seen().clone(),
       self.accounts.clone(),
       self.bot_numbers(),
       receiver.clone(),
-    );
+    ));
 
-    for earlier in
-      std::mem::replace(&mut *self.private_reading.lock().unwrap_or_else(PoisonError::into_inner), private)
+    for earlier in std::mem::replace(&mut *self.tasks.lock().unwrap_or_else(PoisonError::into_inner), tasks)
     {
-      earlier.abort();
-    }
-
-    if let Some(earlier) = self.reading.lock().unwrap_or_else(PoisonError::into_inner).replace(reading) {
-      earlier.abort();
-    }
-
-    if let Some(earlier) = self.listing.lock().unwrap_or_else(PoisonError::into_inner).replace(listing) {
-      earlier.abort();
-    }
-
-    if let Some(earlier) = self.telling.lock().unwrap_or_else(PoisonError::into_inner).replace(telling) {
       earlier.abort();
     }
 
@@ -738,24 +721,11 @@ impl ChatProvider for TelegramProvider {
   }
 
   async fn stop(&self) {
-    if let Some(reading) = self.reading.lock().unwrap_or_else(PoisonError::into_inner).take() {
-      reading.abort();
-    }
-
-    if let Some(listing) = self.listing.lock().unwrap_or_else(PoisonError::into_inner).take() {
-      listing.abort();
-    }
-
-    if let Some(telling) = self.telling.lock().unwrap_or_else(PoisonError::into_inner).take() {
-      telling.abort();
+    for task in std::mem::take(&mut *self.tasks.lock().unwrap_or_else(PoisonError::into_inner)) {
+      task.abort();
     }
 
     self.accounts.stop_all();
-
-    for reading in std::mem::take(&mut *self.private_reading.lock().unwrap_or_else(PoisonError::into_inner))
-    {
-      reading.abort();
-    }
   }
 
   fn health(&self) -> ChatHealth {

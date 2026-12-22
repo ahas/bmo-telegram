@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use telegram_dialect::ALBUM_LIMIT;
 use telegram_picture::{for_upload, raster_type};
 
-use crate::bot_api::Answered;
+use crate::bot_api::{Answered, flood_wait, reply_field, reply_parameters};
 use crate::compose::{Part, caption};
 use crate::policy::POLICY;
 use crate::send::{Sent, Speaker, message_id, refused};
@@ -72,14 +72,6 @@ pub fn groups<T>(pictures: &[T]) -> Vec<&[T]> {
   let size = pictures.len().div_ceil(count.max(1)).max(1);
 
   pictures.chunks(size).collect()
-}
-
-/// The wait a refusal asks for, where it is the flood limit's: a run of albums meets that limit where one
-/// message never does, and the album is asked again after the wait Telegram names, however long.
-pub fn flood_wait(answered: &Answered) -> Option<Duration> {
-  let wait = answered.parameters.as_ref().and_then(|parameters| parameters.retry_after)?;
-
-  (!answered.ok && answered.error_code == Some(429)).then(|| Duration::from_secs(wait))
 }
 
 /// One picture a send may carry: by the address it was given as, read from the web, from a file under the
@@ -183,19 +175,6 @@ fn tries(caption: Option<&Part>) -> Vec<Captioned<'_>> {
 // uploaded; a picture Telegram cannot reach goes only uploaded.
 fn ways(by_address: bool) -> &'static [bool] {
   if by_address { &[false, true] } else { &[true] }
-}
-
-// The message a picture answers, where it answers one: a message deleted in the meantime leaves nothing to
-// reply to, and the picture is still wanted.
-fn reply_parameters(reply_to: i64) -> Value {
-  json!({ "message_id": reply_to, "allow_sending_without_reply": true })
-}
-
-fn reply_field(form: Form, reply_to: Option<i64>) -> Form {
-  match reply_to {
-    Some(reply_to) => form.text("reply_parameters", reply_parameters(reply_to).to_string()),
-    None => form,
-  }
 }
 
 // One picture of an album in the media list it goes up in.

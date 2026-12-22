@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use crate::config::given;
 use crate::identity::{self, NODE_SERVICE};
 use crate::policy::{POLICY, fill};
 use crate::wire::Answered;
@@ -45,14 +46,6 @@ pub struct PeopleConfig {
   pub online: bool,
   /// Telegram's test data centre as JSON, where one is configured.
   pub test_dc: Option<String>,
-}
-
-/// The value a variable gives, trimmed; null where it is unset or empty.
-fn given(name: &str) -> Option<String> {
-  std::env::var(name)
-    .ok()
-    .map(|value| value.trim().to_owned())
-    .filter(|value| !value.is_empty())
 }
 
 /// Whether every resident keeps its account online, as `BMO_TELEGRAM_ACCOUNTS_ONLINE` says: `true` where it is unset;

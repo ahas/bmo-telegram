@@ -4,7 +4,7 @@
 //! Whether a fold may be made is decided upstream; the dialect measures the text and carries the fold out. The
 //! avatar's words go out behind its prefix, each part short enough to hold it (docs/telegram.md, 「The avatar」).
 
-use bmo_chat::ChatMention;
+use bmo_chat::{ChatMention, ChatSendResult};
 use telegram_dialect::format::{escape_html, markup_fault};
 
 use crate::avatar::without_prefix;
@@ -125,6 +125,29 @@ pub fn quoting(passage: &str, markdown: &str) -> String {
     .collect();
 
   format!("{}\n\n{markdown}", quoted.join("\n"))
+}
+
+/// What the parts of a text came to: the result, or the quote of the first refused before any went out.
+pub enum Said {
+  Went(ChatSendResult),
+  QuoteRefused,
+}
+
+/// A text sent by `send`, quoting `passage` where there is one; where the quote is refused, which leaves nothing
+/// gone out, the text sent again with the passage written into it as a markdown quote, so the passage stays.
+pub async fn quoted_or_written<'a, E, Fut: Future<Output = Result<Said, E>>>(
+  markdown: &str,
+  passage: Option<&'a str>,
+  send: impl Fn(String, Option<&'a str>) -> Fut,
+) -> Result<ChatSendResult, E> {
+  if let Said::Went(result) = send(markdown.to_owned(), passage).await? {
+    return Ok(result);
+  }
+
+  match send(quoting(passage.unwrap_or_default(), markdown), None).await? {
+    Said::Went(result) => Ok(result),
+    Said::QuoteRefused => unreachable!("a send without a quote cannot have its quote refused"),
+  }
 }
 
 /// A part behind the prefix: before the plain words as it stands, and before the markup escaped.

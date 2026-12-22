@@ -610,24 +610,31 @@ impl Telegram {
     let mut offset: Option<i64> = None;
 
     loop {
-      let mut asked =
-        json!({ "timeout": 30, "allowed_updates": ["message", "edited_message", "message_reaction"] });
-
-      if let Some(offset) = offset {
-        asked["offset"] = json!(offset);
+      for update in self
+        .updates(offset, &["message", "edited_message", "message_reaction"], "telegram")
+        .await
+      {
+        offset = Some(update.update_id + 1);
+        self.handle(&receiver, update).await;
       }
+    }
+  }
 
-      match self.api.call::<Vec<Update>>("getUpdates", &asked).await {
-        Ok(updates) => {
-          for update in updates {
-            offset = Some(update.update_id + 1);
-            self.handle(&receiver, update).await;
-          }
-        }
-        Err(unanswered) => {
-          eprintln!("telegram: getUpdates: {}; asking again", unanswered.why);
-          tokio::time::sleep(unanswered.wait).await;
-        }
+  // The next updates of `kinds` from `offset` on, the long poll asked once; none where the Bot API did not answer,
+  // which is said behind `said_by` and waited out as long as it asks.
+  async fn updates(&self, offset: Option<i64>, kinds: &[&str], said_by: &str) -> Vec<Update> {
+    let mut asked = json!({ "timeout": 30, "allowed_updates": kinds });
+
+    if let Some(offset) = offset {
+      asked["offset"] = json!(offset);
+    }
+
+    match self.api.call::<Vec<Update>>("getUpdates", &asked).await {
+      Ok(updates) => updates,
+      Err(unanswered) => {
+        eprintln!("{said_by}: getUpdates: {}; asking again", unanswered.why);
+        tokio::time::sleep(unanswered.wait).await;
+        Vec::new()
       }
     }
   }
@@ -643,40 +650,27 @@ impl Telegram {
     supervisor: String,
     rooms: Arc<crate::dm_rooms::DmRooms>,
   ) {
+    let said_by = format!("telegram: {supervisor}'s bot");
     let mut offset: Option<i64> = None;
 
     loop {
-      let mut asked = json!({ "timeout": 30, "allowed_updates": ["message", "edited_message"] });
+      for update in self.updates(offset, &["message", "edited_message"], &said_by).await {
+        offset = Some(update.update_id + 1);
 
-      if let Some(offset) = offset {
-        asked["offset"] = json!(offset);
-      }
+        let (raw, edited) = match (update.message, update.edited_message) {
+          (Some(message), _) => (message, false),
+          (None, Some(edited)) => (edited, true),
+          (None, None) => continue,
+        };
+        let Some(raw) = private_in_room(raw, &supervisor, &rooms) else { continue };
+        let handled = if edited {
+          self.edited(receiver.clone(), raw).await
+        } else {
+          self.message(receiver.clone(), raw).await
+        };
 
-      match self.api.call::<Vec<Update>>("getUpdates", &asked).await {
-        Ok(updates) => {
-          for update in updates {
-            offset = Some(update.update_id + 1);
-
-            let (raw, edited) = match (update.message, update.edited_message) {
-              (Some(message), _) => (message, false),
-              (None, Some(edited)) => (edited, true),
-              (None, None) => continue,
-            };
-            let Some(raw) = private_in_room(raw, &supervisor, &rooms) else { continue };
-            let handled = if edited {
-              self.edited(receiver.clone(), raw).await
-            } else {
-              self.message(receiver.clone(), raw).await
-            };
-
-            if let Err(why) = handled {
-              eprintln!("telegram: {supervisor}'s bot: update {}: {why}", update.update_id);
-            }
-          }
-        }
-        Err(unanswered) => {
-          eprintln!("telegram: {supervisor}'s bot: getUpdates: {}; asking again", unanswered.why);
-          tokio::time::sleep(unanswered.wait).await;
+        if let Err(why) = handled {
+          eprintln!("{said_by}: update {}: {why}", update.update_id);
         }
       }
     }
