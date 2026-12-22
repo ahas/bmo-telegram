@@ -54,7 +54,7 @@ describe("the queue", () => {
 describe("the service over the queue", () => {
   test("reads a 2xx answer's body, refuses another with the service's words, and reads the rooms' 503 as unanswered", async () => {
     const queue = new RequestQueue(standingClock(0));
-    const service = queuedService(queue, () => true);
+    const service = queuedService(queue);
     const listening = service.listened(5);
     const rooms = service.rooms();
     const typing = service.typing({ roomId: 5, personId: 6, on: true }).then(
@@ -73,14 +73,5 @@ describe("the service over the queue", () => {
     expect(await rooms).toEqual({ unanswered: "no whole list of accounts yet" });
     expect(await typing).toBe("the service answered /reader/typing with 500: the receiver is down");
     expect(listened!.body).toEqual({ chatId: 5 });
-  });
-
-  test("is reachable once a registration has come", async () => {
-    let registered = false;
-    const service = queuedService(new RequestQueue(standingClock(0)), () => registered);
-
-    expect(await service.reachable()).toBe(false);
-    registered = true;
-    expect(await service.reachable()).toBe(true);
   });
 });

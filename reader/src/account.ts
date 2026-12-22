@@ -10,7 +10,7 @@ import { startAvatarSweeper } from "./avatars";
 import { places } from "./config";
 import { contactLister, makeGroup, startChat } from "./contacts";
 import { roomLister } from "./dialogs";
-import { FillUnnumbered, HistoryUnreadable, PeerUnresolved, fillNamedRoom, namedRoom, resolveEntity, startHistory, walkRoom } from "./history";
+import { FillUnnumbered, HistoryUnreadable, fillNamedRoom, namedRoom, resolveEntity, startHistory, walkRoom } from "./history";
 import { peerOf } from "./media";
 import { chatMembers } from "./members";
 import { recentMessages } from "./messages";
@@ -56,7 +56,6 @@ export function handHistory(deps: HistoryDeps, run: (going: Promise<HistoryOutco
 
       if (error instanceof HistoryUnreadable) return { refused: "unnamed", error: error.message };
       if (error instanceof FillUnnumbered) return { refused: "unnumbered", error: error.message };
-      if (error instanceof PeerUnresolved) return { refused: "unresolved", error: error.message };
 
       return { refused: "unresolved", error: error instanceof Error ? error.message : String(error) };
     }

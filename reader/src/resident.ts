@@ -114,7 +114,7 @@ export class Resident {
   constructor(private readonly deps: ResidentDeps) {
     this.token = deps.token ?? residentTokenPrefix + randomBytes(32).toString("hex");
     this.queue = new RequestQueue(deps.clock);
-    this.service = queuedService(this.queue, () => this.registration !== null);
+    this.service = queuedService(this.queue);
     this.lastPump = deps.clock.now();
     this.watch();
     this.accountRoutes = readerHandler({

@@ -9,7 +9,7 @@ import type { ReadsHeard } from "./reads";
 // A message as it crosses the chat protocol (bmo-chat's `docs/contract.md`, 「Messages」). Its time is an
 // integer of epoch milliseconds.
 export interface HandedMessage {
-  origin: "live" | "edit" | "history";
+  origin: "live" | "history";
   senderId: number | null;
   senderName: string;
   sentAt: number;
@@ -27,13 +27,10 @@ export interface HandedMessage {
 
 export interface HandedContext {
   roomTitle?: string;
-  senderUsername?: string;
-  replyToSenderId?: number;
   quotedPassage?: string;
   spokenText?: string;
   metadata?: unknown;
   carriesFile?: boolean;
-  tag?: string;
   place?: MessagePlace;
 }
 
@@ -110,8 +107,6 @@ export interface AvatarGone {
 /** What the resident asks of the service, each call a request its queue holds until a pump answers it
  * (docs/boundary-api.md, 「The requests the resident queues」). */
 export interface Service {
-  // Whether a run has handed the resident its registration, which it waits for before it opens the account.
-  reachable(): Promise<boolean>;
   // A hand-over carried on to the receiver; a history line answers whether the receiver kept it.
   inbound(inbound: Inbound): Promise<{ kept?: boolean }>;
   listened(chatId: number): Promise<RoomReading>;
@@ -152,7 +147,7 @@ export function base64Of(bytes: Uint8Array): string {
 export function handedMessage(input: {
   chatId: number;
   messageId: number;
-  origin: "live" | "edit" | "history";
+  origin: "live" | "history";
   senderId: number | null;
   senderName: string;
   sentAt: number;

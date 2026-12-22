@@ -5,11 +5,9 @@ import {
   fillNamedRoom,
   historyMessageText,
   historyRooms,
-  historyStanding,
   HistoryUnreadable,
   PeerUnresolved,
   walkAll,
-  walkNamedRoom,
   walkRoom,
 } from "../src/history";
 import { providerMessageId } from "../src/numbering";
@@ -253,19 +251,7 @@ describe("which rooms the account walks", () => {
     const service = keptService({ rooms: "the receiver does not answer the route" });
 
     await walkAll({ client: unresolvingClient(asked), peers, service, store: new ReaderStore(":memory:") });
-    expect(historyStanding()).toBe("the named rooms wait: the receiver does not answer the route");
     expect(asked).toEqual([]);
-  });
-
-  test("a walk asked of a room the receiver does not name is refused before the account is asked anything", async () => {
-    const asked: unknown[] = [];
-    const store = new ReaderStore(":memory:");
-
-    await expect(walkNamedRoom({ client: unresolvingClient(asked), peers, service: keptService(), store }, -9_000_000_000_001)).rejects.toBeInstanceOf(
-      HistoryUnreadable,
-    );
-    expect(asked).toEqual([]);
-    expect(store.historyProgress(-9_000_000_000_001)).toBeNull();
   });
 
   test("a room whose peer the account cannot resolve hands nothing over rather than every chat's history", async () => {

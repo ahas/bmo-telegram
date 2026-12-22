@@ -6,7 +6,6 @@ import policy from "../../policy/telegram.toml";
 export interface ReaderPolicy {
   // How the program's `ensure` starts the resident on each system (docs/people.md, 「The resident」).
   people: { resident_linux_clear: string[]; resident_linux: string[]; resident_powershell: string };
-  pictures: { mark: string };
   gathering: {
     file_not_kept: string;
     voice_name: string;

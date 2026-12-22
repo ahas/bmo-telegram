@@ -55,7 +55,6 @@ export function keptService(options: { rooms?: HistoryRoom[] | string; seen?: { 
   return {
     handed,
     changed,
-    reachable: async () => true,
     inbound: async (inbound) => {
       handed.push(inbound);
 

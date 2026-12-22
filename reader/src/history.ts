@@ -289,11 +289,6 @@ export async function namedRoom(deps: HistoryDeps, chatId: number): Promise<Hist
   return room;
 }
 
-/** One room's walk asked by hand: refused where the service does not name the room for the account. */
-export async function walkNamedRoom(deps: HistoryDeps, chatId: number, options: { maxMessages?: number } = {}): Promise<HistoryOutcome> {
-  return await walkRoom(deps, await namedRoom(deps, chatId), options);
-}
-
 /** A room's recent past, every line said since `sinceMs` (epoch milliseconds), newest first, a file sent without
  * words among them, handed over as history under the number the live reading gives it, so the receiver keeps only
  * the lines it lacks. Only a room the account numbers as the live reading does is filled: a supergroup or a
@@ -333,13 +328,6 @@ export async function fillNamedRoom(deps: HistoryDeps, chatId: number, sinceMs: 
   return { handed, kept, reachedTop: false };
 }
 
-// Why the walk stands down, where it does; null while it walks or has walked.
-let standing: string | null = null;
-
-export function historyStanding(): string | null {
-  return standing;
-}
-
 /** The account's one-to-ones, then every named room, one at a time, each to the top before the next begins; a room
  * whose walk reached its top is not walked again. */
 export async function walkAll(deps: HistoryDeps): Promise<void> {
@@ -353,10 +341,7 @@ export async function walkAll(deps: HistoryDeps): Promise<void> {
   const pending = deps.store.pendingWalks().map((chatId) => ({ chatId, oldestMessageId: null, oldestSentAt: null }));
 
   if ("unanswered" in named) {
-    standing = `the named rooms wait: ${named.unanswered}`;
-    console.log(`history: ${standing}`);
-  } else {
-    standing = null;
+    console.log(`history: the named rooms wait: ${named.unanswered}`);
   }
 
   const listed = "rooms" in named ? historyRooms(named.rooms, deps.peers) : [];

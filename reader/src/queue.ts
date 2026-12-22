@@ -55,11 +55,6 @@ export class RequestQueue {
     });
   }
 
-  /** How many requests wait for an answer. */
-  get length(): number {
-    return this.waiting.length;
-  }
-
   /** The answers a pump brought: each settles the request it answers; one for no request waiting is passed over. */
   answer(answers: readonly RequestAnswer[]): void {
     for (const answer of answers) {
@@ -112,13 +107,11 @@ function bodyOf(path: string, answer: RequestAnswer): unknown {
   throw new Error(`the service answered ${path} with ${answer.status}: ${typeof said === "string" ? said : JSON.stringify(answer.body)}`);
 }
 
-/** The service as the resident reaches it: every call a request in the queue. `registered` says whether a run has
- * handed the resident its registration yet, before which the account is not opened. */
-export function queuedService(queue: RequestQueue, registered: () => boolean): Service {
+/** The service as the resident reaches it: every call a request in the queue. */
+export function queuedService(queue: RequestQueue): Service {
   const post = async (path: string, body: unknown): Promise<unknown> => bodyOf(path, await queue.ask("POST", path, body));
 
   return {
-    reachable: async () => registered(),
     inbound: async (inbound) => (await post("/reader/inbound", inbound)) as { kept?: boolean },
     listened: async (chatId) => {
       const answer = (await post("/reader/listened", { chatId })) as { listened?: boolean; people?: boolean; tells?: boolean };
