@@ -4,11 +4,12 @@
 //! in the provider's data folder, one record a room, so a restart gives every one-to-one the room it had.
 
 use std::collections::{BTreeMap, HashMap};
-use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
+
+use crate::journal;
 
 /// Where the rooms of people's one-to-ones are numbered from, counting down: below every number Telegram gives a
 /// chat and below the supervisors' bots' one-to-ones (`crate::dm_rooms::FIRST_ROOM`).
@@ -71,12 +72,8 @@ impl PersonRooms {
   pub fn kept_in(file: PathBuf) -> Self {
     let mut kept = Kept::default();
 
-    if let Ok(text) = std::fs::read_to_string(&file) {
-      for line in text.lines() {
-        if let Ok(room) = serde_json::from_str::<PersonRoom>(line) {
-          kept.take(room);
-        }
-      }
+    for room in journal::read::<PersonRoom>(&file) {
+      kept.take(room);
     }
 
     Self {
@@ -163,13 +160,7 @@ impl PersonRooms {
   // A record written at the end of the file, where one is kept.
   fn kept_line(&self, made: &PersonRoom) {
     let Some(file) = &self.file else { return };
-    let written = std::fs::OpenOptions::new()
-      .create(true)
-      .append(true)
-      .open(file)
-      .and_then(|mut opened| writeln!(opened, "{}", serde_json::to_string(made).unwrap_or_default()));
-
-    if let Err(why) = written {
+    if let Err(why) = journal::append(file, made) {
       eprintln!(
         "telegram: the room of account {}'s chat {} was not kept: {why}",
         made.account, made.chat

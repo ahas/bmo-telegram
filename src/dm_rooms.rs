@@ -5,11 +5,12 @@
 //! room, so a restart gives every one-to-one the room it had.
 
 use std::collections::HashMap;
-use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
+
+use crate::journal;
 
 /// Where the rooms of supervisors' one-to-ones are numbered from, counting down: below every number Telegram gives
 /// a chat, a supergroup's and a channel's included, and above the console's own rooms.
@@ -42,13 +43,9 @@ impl DmRooms {
   pub fn kept_in(file: PathBuf) -> Self {
     let mut kept = Kept::default();
 
-    if let Ok(text) = std::fs::read_to_string(&file) {
-      for line in text.lines() {
-        if let Ok(room) = serde_json::from_str::<DmRoom>(line) {
-          kept.by_chat.insert((room.supervisor.clone(), room.person), room.room);
-          kept.by_room.insert(room.room, room);
-        }
-      }
+    for room in journal::read::<DmRoom>(&file) {
+      kept.by_chat.insert((room.supervisor.clone(), room.person), room.room);
+      kept.by_room.insert(room.room, room);
     }
 
     Self {
@@ -72,16 +69,10 @@ impl DmRooms {
       person,
     };
 
-    if let Some(file) = &self.file {
-      let written = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(file)
-        .and_then(|mut opened| writeln!(opened, "{}", serde_json::to_string(&made).unwrap_or_default()));
-
-      if let Err(why) = written {
-        eprintln!("telegram: the room of a one-to-one with {supervisor}'s bot was not kept: {why}");
-      }
+    if let Some(file) = &self.file
+      && let Err(why) = journal::append(file, &made)
+    {
+      eprintln!("telegram: the room of a one-to-one with {supervisor}'s bot was not kept: {why}");
     }
 
     kept.by_chat.insert((supervisor.to_owned(), person), room);

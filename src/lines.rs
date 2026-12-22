@@ -9,7 +9,6 @@
 //! (`docs/reader.md`, 「Numbers」).
 
 use std::collections::{HashMap, HashSet};
-use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
@@ -18,6 +17,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::echoes::numbered_for_everyone;
+use crate::journal;
 use crate::kinds::Message;
 
 /// A line of the bot account's as a person's account can find it again: who sent it, when to the second, in epoch
@@ -129,10 +129,9 @@ impl Lines {
 
   /// The ledger kept in `file`, read back from it where it stands. A record cut short by a stop is left out.
   pub fn kept_in(file: PathBuf) -> Self {
-    let bytes = std::fs::read(&file).unwrap_or_default();
     let mut kept = Kept::default();
 
-    for record in serde_json::Deserializer::from_slice(&bytes).into_iter::<Record>().map_while(Result::ok) {
+    for record in journal::read::<Record>(&file) {
       kept.take(&record);
     }
 
@@ -152,12 +151,7 @@ impl Lines {
     let Some(file) = &self.file else {
       return;
     };
-    let written = serde_json::to_vec(&record).map_err(std::io::Error::other).and_then(|mut line| {
-      line.push(b'\n');
-      std::fs::OpenOptions::new().create(true).append(true).open(file)?.write_all(&line)
-    });
-
-    if let Err(why) = written {
+    if let Err(why) = journal::append(file, &record) {
       eprintln!(
         "telegram: the numbering of chat {} message {} could not be kept: {why}",
         record.chat_id, record.message_id

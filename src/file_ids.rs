@@ -4,11 +4,12 @@
 //! none of them; a later record of a message stands over an earlier one.
 
 use std::collections::HashMap;
-use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
+
+use crate::journal;
 
 /// One message's picture or file, and the id it crossed with.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,10 +35,8 @@ impl FileIds {
 
   /// The record kept in `file`, read back from it where it stands. A record cut short by a stop is left out.
   pub fn kept_in(file: PathBuf) -> Self {
-    let bytes = std::fs::read(&file).unwrap_or_default();
-    let ids = serde_json::Deserializer::from_slice(&bytes)
-      .into_iter::<Crossed>()
-      .map_while(Result::ok)
+    let ids = journal::read::<Crossed>(&file)
+      .into_iter()
       .map(|crossed| ((crossed.chat_id, crossed.message_id), crossed.id))
       .collect();
 
@@ -63,12 +62,7 @@ impl FileIds {
         message_id,
         id: id.to_owned(),
       };
-      let written = serde_json::to_vec(&crossed).map_err(std::io::Error::other).and_then(|mut line| {
-        line.push(b'\n');
-        std::fs::OpenOptions::new().create(true).append(true).open(file)?.write_all(&line)
-      });
-
-      if let Err(why) = written {
+      if let Err(why) = journal::append(file, &crossed) {
         eprintln!(
           "telegram: the id of chat {chat_id} message {message_id}'s file could not be kept: {why}"
         );

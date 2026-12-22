@@ -18,6 +18,7 @@ pub mod file_ids;
 pub mod files;
 pub mod gather;
 pub mod identity;
+pub mod journal;
 pub mod kept_avatars;
 pub mod kinds;
 pub mod lines;
