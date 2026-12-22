@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use bmo_chat::{ChatVoice, HandedMessage};
 
-use crate::accounts::OwnNumbers;
+use crate::own_numbers::OwnNumbers;
 
 /// The prefix as words are read against it: a platform may trim the space after it, so the mark ends at its last
 /// character that is not a space.

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use clap::{Parser, Subcommand};
 
 use bmo_chat::{ChatProvider, ChatReceiver, ChatReceiverLink};
-use bmo_telegram::accounts::{Accounts, OwnNumbers};
+use bmo_telegram::accounts::Accounts;
 use bmo_telegram::admission::KeyedCallers;
 use bmo_telegram::agency::Agency;
 use bmo_telegram::config::Config;
@@ -17,6 +17,7 @@ use bmo_telegram::file_ids::FileIds;
 use bmo_telegram::identity;
 use bmo_telegram::kept_avatars::KeptAvatars;
 use bmo_telegram::lines::Lines;
+use bmo_telegram::own_numbers::OwnNumbers;
 use bmo_telegram::people::People;
 use bmo_telegram::person_rooms::PersonRooms;
 use bmo_telegram::provider::TelegramProvider;

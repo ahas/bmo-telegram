@@ -23,6 +23,8 @@ pub mod kept_avatars;
 pub mod kinds;
 pub mod lines;
 pub mod members;
+pub mod node_service;
+pub mod own_numbers;
 pub mod owner;
 pub mod people;
 pub mod person_rooms;

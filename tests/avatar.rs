@@ -4,8 +4,8 @@
 
 use std::sync::Arc;
 
-use bmo_telegram::accounts::OwnNumbers;
 use bmo_telegram::avatar::{AvatarLines, without_prefix};
+use bmo_telegram::own_numbers::OwnNumbers;
 
 const OWNER: i64 = 7_000_000_002;
 

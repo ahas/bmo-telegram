@@ -22,9 +22,9 @@ use bmo_chat::{
 use bmo_telegram::accounts::{Accounts, Dispatch};
 use bmo_telegram::file_ids::FileIds;
 use bmo_telegram::kept_avatars::KeptAvatars;
+use bmo_telegram::node_service::{NodeRuns, NodeService, RunEnd};
 use bmo_telegram::people::{
-  Ensured, NodeRuns, NodeService, NotDone, People, PeopleConfig, PumpAnswer, Relayed, Request, RunEnd,
-  SignedIn,
+  Ensured, NotDone, People, PeopleConfig, PumpAnswer, Relayed, Request, SignedIn,
 };
 use bmo_telegram::person_rooms::{FIRST_ROOM, PersonRooms};
 use bmo_telegram::policy::POLICY;

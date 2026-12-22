@@ -14,12 +14,13 @@ use bmo_chat::{
   ChatPresence, ChatPresenceState, FileItem, MessageFile, MessageReads, MessageStamp, ReadChange,
   ReceiverRoom, TypingMark,
 };
-use bmo_telegram::accounts::{Accounts, OwnNumbers};
+use bmo_telegram::accounts::Accounts;
 use bmo_telegram::avatar::AvatarLines;
 use bmo_telegram::compose::Part;
 use bmo_telegram::echoes::OwnerAct;
 use bmo_telegram::kept_avatars::KeptAvatars;
 use bmo_telegram::lines::{Line, Lines};
+use bmo_telegram::own_numbers::OwnNumbers;
 use bmo_telegram::person_rooms::{FIRST_ROOM, PersonRooms};
 use bmo_telegram::reader::{AsOwner, OwnerSent, ReaderClient, ReaderFetch, ReaderRoom};
 use bmo_telegram::seam::{Presence, Seam, Standing};

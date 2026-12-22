@@ -17,6 +17,7 @@ use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
+use crate::own_numbers::OwnNumbers;
 use crate::people::{Ensured, People, PumpAnswer, Pumped, Relayed, Request, ResidentState, SignedIn};
 use crate::reader::{ReaderClient, Transport};
 use crate::relations::{OWNER, Relations, Tuple, Unnamed, room_object};
@@ -40,31 +41,6 @@ pub const PUMP_LASTS: Duration = Duration::from_millis(crate::people::PUMP_WAIT_
 
 // How many accounts a page of the list is asked for.
 const PAGE: u32 = 100;
-
-/// The numbers the people's accounts speak under on Telegram, each learnt from its account's resident or sign-in, by
-/// which a line the bot account reads is known as an account's own (docs/telegram.md, 「The account's voice」,
-/// 「The avatar」).
-#[derive(Debug, Default)]
-pub struct OwnNumbers(RwLock<BTreeSet<i64>>);
-
-impl OwnNumbers {
-  /// The numbers known so far: `numbers`.
-  pub fn of(numbers: impl IntoIterator<Item = i64>) -> Self {
-    Self(RwLock::new(numbers.into_iter().filter(|number| *number != 0).collect()))
-  }
-
-  /// Whether `number` is an account's own.
-  pub fn holds(&self, number: i64) -> bool {
-    self.0.read().unwrap_or_else(PoisonError::into_inner).contains(&number)
-  }
-
-  /// `number` known as an account's own.
-  pub fn add(&self, number: i64) {
-    if number != 0 {
-      self.0.write().unwrap_or_else(PoisonError::into_inner).insert(number);
-    }
-  }
-}
 
 /// The quiet windows of the nodes, one each, which the loops of every account on a node share (docs/people.md, 「The
 /// seam over runs」): every `QUIET_EVERY` the node stands `QUIET_FOR` with no pump going.
@@ -164,7 +140,7 @@ impl Default for Accounts {
   fn default() -> Self {
     let people = People::new(
       Err(crate::provider::NO_PEOPLE.to_owned()),
-      Arc::new(crate::people::NodeService::new("", PathBuf::new())),
+      Arc::new(crate::node_service::NodeService::new("", PathBuf::new())),
     );
 
     Self::new(Arc::new(people), Arc::default(), None)
