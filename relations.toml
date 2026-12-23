@@ -1,5 +1,6 @@
 # What this unit's own design allows, as relations, declared to the account service under the unit's key as the
-# service starts (docs/boundary-api.md, 「Who may call」). Every object stands in the `telegram/` namespace. A read
+# service starts (docs/boundary-api.md, 「Who may call」). Every object it gives stands in the `telegram/` namespace;
+# what it asks of others is at the end. A read
 # (GET) asks `viewer`, every other call `editor`, which also views.
 #
 # The provider's routes and `/status` are one object, `telegram/chat:provider`; `/messages` and `/history` are one
@@ -36,5 +37,42 @@ why = "The tool reads for the person whose own turn calls it, named in accountId
 # no relation: the service reaches a person's resident through the node service's runs, and the resident answers
 #   under its own token on the node's loopback; there is no second principal.
 # no relation: the calls to the Telegram Bot API and over MTProto are with an external service.
-# no relation: what this unit may do on the receiver, the node service, agency, the account service and the brain is
-#   declared by each of them in its own namespace.
+
+# What this unit asks of others: the core's rights and the slots it calls, each given once its owner opens it
+# (bmo-app-sdk's `docs/attach.md`, 「Rights a service asks」).
+
+[[relation]]
+subject = "service:telegram"
+relation = "member"
+object = "web/account-service:root"
+why = "telegram calls the account service under its own key"
+
+[[relation]]
+subject = "service:telegram"
+relation = "editor"
+object = "receiver/chat:*"
+why = "The chat service hands over messages, edits, reactions, deletions, typing and presence, and reads the rooms and accounts the receiver keeps of it."
+
+[[relation]]
+subject = "service:telegram"
+relation = "editor"
+object = "brain/declaration:*"
+why = "The telegram unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+
+[[relation]]
+subject = "service:telegram"
+relation = "viewer"
+object = "agency/route:supervisors"
+why = "The telegram provider reads the supervisors to find the bot tokens their registrations name."
+
+[[relation]]
+subject = "service:telegram"
+relation = "editor"
+object = "agency/machines:run"
+why = "telegram runs its program on a person's machine"
+
+[[relation]]
+subject = "service:telegram"
+relation = "act_for"
+object = "agency/machines:person"
+why = "telegram acts on the machine of the person it serves"

@@ -223,6 +223,9 @@ async fn serve() -> Result<(), String> {
         Ok(declared) => println!("telegram: {declared} relations declared to the account service"),
         Err(why) => eprintln!("telegram: the relations are not declared: {why}"),
       }
+      if let Err(why) = callers.attach(&data_root, on).await {
+        eprintln!("telegram: the attachment is not stated: {why}");
+      }
     });
   }
 

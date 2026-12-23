@@ -6,9 +6,11 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use axum::http::Method;
+use bmo_app_attach::Account;
 use bmo_chain::{Chain, Designed, Verdict, identity_key, read_designed};
 use bmo_chat::{Call, Callers};
 
+use crate::attach;
 use crate::identity::{self, NAMESPACE};
 use crate::relations::AccountService;
 
@@ -70,6 +72,17 @@ impl KeyedCallers {
       Chain::new(&self.service.address, &self.service.token()?, NAMESPACE, ASK_WAIT)
         .with_road(bmo_app_transport::apply),
     )
+  }
+
+  /// The provider's attachment stated at the address it serves on `port`, under the unit's key, as soon as the
+  /// account service answers. A refusal is not asked again.
+  pub async fn attach(&self, data_root: &Path, port: u16) -> Result<(), String> {
+    let key = identity_key(data_root, NAMESPACE)?;
+
+    Account::new(&self.service.address, &self.service.token()?, &key)
+      .announce_when_answered(&format!("http://127.0.0.1:{port}"), &attach::offer()?, DECLARE_PAUSE)
+      .await
+      .map_err(|why| why.to_string())
   }
 
   /// The relations declared under the key the data root holds, as soon as the account service answers; how many,

@@ -8,6 +8,7 @@ pub mod acts;
 pub mod admission;
 pub mod agency;
 pub mod albums;
+pub mod attach;
 pub mod avatar;
 pub mod bot_api;
 pub mod compose;

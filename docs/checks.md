@@ -4,7 +4,7 @@
 personal-data check is the testbed's, enabled in the declaration, and runs with the quick checks.
 
 - **Dependencies.** No package of the workspace depends on a `bmo-*` package but the base libraries,
-  `bmo-app-transport`, `bmo-chain`, `bmo-chat`, `bmo-chat-client` and `bmo-ui`, and the receiver's published
+  `bmo-app-attach`, `bmo-app-transport`, `bmo-chain`, `bmo-chat`, `bmo-chat-client` and `bmo-ui`, and the receiver's published
   client `receiver-client`. The testbed's `dependencies` check holds it. What this provider uses of a shared
   crate of the single repository this one was separated from lives in a crate of this repository under a name
   of its own.
@@ -17,7 +17,8 @@ personal-data check is the testbed's, enabled in the declaration, and runs with 
   ledger `korean-ledger.json` counts: the marks a web address ends before and the address the test reads. The testbed's
   language check reads it as a change closes.
 - **Hangul.** No tracked file holds a Hangul character: every word this provider writes or matches on is
-  English. The README is the exception: it stands at the root in English, Korean, Japanese and Chinese
+  English. The exceptions are the Korean pack `lang/attached/ko.toml`, the console's sentences of this road, and
+  the README: it stands at the root in English, Korean, Japanese and Chinese
   (`README.md` and `README.<language>.md`), each opening with a line naming every language in its own script.
 - **Personal data.** No tracked file holds a mail address outside the reserved example domains, a home path
   outside the neutral role names, a telephone number, a token, or a private network address. A loopback

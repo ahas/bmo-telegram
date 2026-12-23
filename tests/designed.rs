@@ -1,5 +1,5 @@
 //! The relations the unit's design holds (`relations.toml`, docs/boundary-api.md, 「Who may call」): the file
-//! reads, every object stands in the unit's own namespace, every subject is of a kind a declaration may carry, no
+//! reads, every object the unit gives stands in its own namespace, every subject is of a kind a declaration may carry, no
 //! line stands twice, and every object a route is judged on is held by a line.
 
 use std::collections::BTreeSet;
@@ -37,7 +37,12 @@ fn every_line_names_an_object_of_the_unit_s_own_and_a_subject_a_declaration_may_
     let (namespace, _, id) =
       object_of(&line.object).unwrap_or_else(|| panic!("{} is no object", line.object));
 
-    assert_eq!(namespace, "telegram", "{} stands in another unit's namespace", line.object);
+    // Another unit's object is named only where the unit asks for it under its own name.
+    assert!(
+      namespace == "telegram" || line.subject == "service:telegram",
+      "{} stands in another unit's namespace",
+      line.object
+    );
     assert!(RELATIONS.contains(&line.relation.as_str()), "{} is no relation", line.relation);
     assert!(!line.why.trim().is_empty(), "{} {} has no why", line.subject, line.object);
     assert!(line.why.is_ascii(), "{}'s why is English: {}", line.subject, line.why);

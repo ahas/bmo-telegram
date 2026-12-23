@@ -16,7 +16,7 @@ dir = "tools"
 quick = ["layout", "dependencies", "cargo-profile", "shared-versions", "personal-data"]
 # The marks of another script a web address ends before, and the address the test reads.
 korean_ledger = "korean-ledger.json"
-base_libraries = ["bmo-app-transport", "bmo-chain", "bmo-chat", "bmo-chat-client", "bmo-ui", "receiver-client"]
+base_libraries = ["bmo-app-attach", "bmo-app-transport", "bmo-chain", "bmo-chat", "bmo-chat-client", "bmo-ui", "receiver-client"]
 
 # The repository whose root holds the shared versions the manifests and the lock hold to.
 [check.shared_versions]
@@ -125,5 +125,19 @@ command = "bun install --frozen-lockfile && release=\"$(git rev-parse --show-top
 
 # The release a machine runs, packed as an artifact (bmo-testbed's docs/artifacts.md): the binaries, the person's
 # programs, the placed tool and the brain holder.
+# The attachment withdrawn from the account service when the service is taken off this machine (bmo-app-sdk's
+# docs/attach.md, 「Removal」); a machine that names no account service passes. The token goes to the request on
+# standard input and never stands in a command line.
+[[deploy.step]]
+id = "attachment-withdraw"
+phase = "removal"
+command = '''
+set -eu
+accounts="${BMO_DATA_DIR:-$HOME/.local/share/bmo/data}/env/web.env"
+[ -f "$accounts" ] || exit 0
+sed -n 's/^WEB_TOKEN=\(.*\)/header = "Authorization: Bearer \1"/p' "$accounts" |
+  curl -fsS --noproxy '*' -K - -X DELETE "$(sed -n 's/^WEB_ADDRESS=//p' "$accounts")/attachments/telegram"
+'''
+
 [artifact]
 keep = ["person"]

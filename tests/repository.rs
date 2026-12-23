@@ -41,6 +41,9 @@ const LOCAL_SPECIFIERS: [&str; 4] = ["workspace:", "file:", "link:", "portal:"];
 /// repository keeps such a list, so it is read from outside the checkout (docs/checks.md).
 const NAMES_LIST: &str = "BMO_NAMES_LIST";
 
+/// The one language pack that holds Hangul: the console's Korean words of this road.
+const KOREAN_PACK: &str = "lang/attached/ko.toml";
+
 /// The Hangul blocks of Unicode: Jamo, compatibility Jamo, Jamo extended A and B, syllables, and the
 /// halfwidth forms.
 const HANGUL: [(u32, u32); 6] = [
@@ -178,7 +181,7 @@ fn is_readme(path: &str) -> bool {
 fn no_hangul_in_tracked_files() {
   let found: Vec<String> = tracked_texts()
     .into_iter()
-    .filter(|(path, _)| !is_readme(path))
+    .filter(|(path, _)| !is_readme(path) && path != KOREAN_PACK)
     .filter(|(_, text)| text.chars().any(is_hangul))
     .map(|(path, _)| path)
     .collect();

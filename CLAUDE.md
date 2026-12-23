@@ -11,7 +11,7 @@ only through the node service's runs.
 
 - **A document is optional.** Where one is written, it states concise structural facts and goals only, as
   "feature A works through B"; an existing one that says far more may be cut down to that.
-- **No `bmo-*` dependency but the base libraries** `bmo-app-transport`, `bmo-chain`, `bmo-chat`,
+- **No `bmo-*` dependency but the base libraries** `bmo-app-attach`, `bmo-app-transport`, `bmo-chain`, `bmo-chat`,
   `bmo-chat-client` and `bmo-ui`, and the receiver's published client `receiver-client`, whose `ActingAccount` type the hosted tool reads the receiver's answer by. Another unit is reached over HTTP on the road the transport gives it, as the
   boundary states; a helper an old shared crate held is copied into a crate here. The person's program depends on
   no `@bmo/` package. The testbed's `dependencies` check fails on the first and `tests/repository.rs` on the second
@@ -20,8 +20,8 @@ only through the node service's runs.
   here names the receiver's internals or another provider, and nothing branches on an agent's name.
 - **English only** in code, comments, strings, tests, policy, documents and commit messages. A refusal is a
   bmo-chat refusal code with an English sentence; a placeholder for what a message carries is English and
-  lives in `policy/telegram.toml`. No tracked file holds Hangul but the README's translations and the language
-  line atop each README (`docs/checks.md`).
+  lives in `policy/telegram.toml`. No tracked file holds Hangul but the README's translations, the language
+  line atop each README and the Korean pack `lang/attached/ko.toml` (`docs/checks.md`).
 - **No agent names, owner names, host names, home paths or private network addresses** in code, documents or
   commits. A deployment value that would name one is configuration (`docs/boundary-api.md`,
   「Configuration」); tests use neutral names. No list of forbidden names is kept in the repository; the names

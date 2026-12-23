@@ -19,6 +19,7 @@ axum = { version = "0.8.9", features = ["macros", "multipart", "ws"] }
 # The env file the deployment writes under the data root, which the hosted tool reads for the provider's token.
 dotenvy = "0.15.7"
 # The base library the road between units of one machine is taken by: the socket beside a port.
+bmo-app-attach = { path = "../../base/app-sdk/crates/attach" }
 bmo-app-transport = { path = "../../base/app-sdk/crates/transport" }
 # The account service's client: the unit's relations declared and a caller's key checked.
 bmo-chain = { path = "../../base/chat/chain" }
@@ -61,6 +62,7 @@ async-trait.workspace = true
 axum.workspace = true
 # The road between units of one machine: the socket beside its own port, and the socket beside each
 # unit it calls.
+bmo-app-attach.workspace = true
 bmo-app-transport = { workspace = true, features = ["serve"] }
 bmo-chain.workspace = true
 bmo-chat.workspace = true
