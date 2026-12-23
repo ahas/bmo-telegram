@@ -26,7 +26,8 @@ pub fn offer() -> Result<Offer, String> {
   let mut words = BTreeMap::<String, BTreeMap<String, String>>::new();
 
   for (language, text) in PACKS {
-    let pack: Pack = toml::from_str(text).map_err(|why| format!("the {language} words do not read: {why}"))?;
+    let pack: Pack =
+      toml::from_str(text).map_err(|why| format!("the {language} words do not read: {why}"))?;
     name.insert(language.to_owned(), pack.name);
     for (key, sentence) in pack.words {
       words.entry(key).or_default().insert(language.to_owned(), sentence);
@@ -37,12 +38,10 @@ pub fn offer() -> Result<Offer, String> {
     name,
     icon: "i-material-symbols-send-outline".to_owned(),
     links: Vec::new(),
-    fills: vec![
-      Fill {
-        slot: "receiver/road".to_owned(),
-        settings: [("key".to_owned(), "telegram".into())].into_iter().collect(),
-      },
-    ],
+    fills: vec![Fill {
+      slot: "receiver/road".to_owned(),
+      settings: [("key".to_owned(), "telegram".into())].into_iter().collect(),
+    }],
     section: None,
     removal: None,
     words,

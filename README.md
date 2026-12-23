@@ -19,6 +19,7 @@ words.
 | `reader/` | the person's program, a bun package compiled into one executable for each system a node runs, holding a person's account over MTProto on their node, with its tests in `reader/tests/` |
 | `tools/` | the hosted tool the deployment places: one chat's recent messages through the service, for a person's own turn and the rooms the relation store lets them view |
 | `policy/` | the provider's fixed numbers and English words: its limits, refusals and placeholders |
+| `lang/` | the sentences a person reads of this road, by language, as the attachment states them |
 | `tests/` | the checks that span the repository, and the service's tests |
 | `deploy/` | the service's unit a deployment links |
 | `docs/` | the canonical statements of what the provider does |
