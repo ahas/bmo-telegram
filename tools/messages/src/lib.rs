@@ -3,10 +3,10 @@
 //! loopback port and the receiver's road from the env file under the data root, both called under agency's key first. Which rooms that person may read is
 //! the provider's to ask of the relation store. Nothing is sent into the chat and no room is made.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
-use receiver_client::ActingAccount;
+use receiver_client::{ActingAccount, calling_room};
 use serde_json::{Value, json};
 
 /// The protocol version this side speaks.
@@ -132,6 +132,20 @@ impl<'a> Session<'a> {
       .map(|agent| agent.trim().to_owned())
       .filter(|agent| !agent.is_empty())
   }
+
+  /// The room the call comes from, none where the record does not tell it.
+  pub fn room(&self) -> Option<i64> {
+    let variables: BTreeMap<String, String> = self
+      .variables()
+      .into_iter()
+      .flatten()
+      .filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_owned())))
+      .collect();
+    let empty = serde_json::Map::new();
+    let labels = self.record.get("labels").and_then(Value::as_object).unwrap_or(&empty);
+
+    calling_room(&variables, labels)
+  }
 }
 
 /// The account a call is read for, out of the receiver's `GET /acting-account` answer for the turn's agent: the
@@ -225,7 +239,7 @@ pub async fn call(session: &Session<'_>, arguments: Value) -> Value {
     Err(why) => return refusal(&why),
   };
 
-  let account = match acting(&service, &agent).await {
+  let account = match acting(&service, &agent, session.room()).await {
     Ok(account) => account,
     Err(why) => return refusal(&why),
   };
@@ -270,13 +284,17 @@ async fn got(
 }
 
 /// The account the turn of `agent` acts for, as the receiver answers its `GET /acting-account`, at the root of
-/// the address the env file names.
-async fn acting(service: &Service, agent: &str) -> Result<i64, String> {
+/// the address the env file names; `room` narrows the turn to the one the call comes from.
+async fn acting(service: &Service, agent: &str, room: Option<i64>) -> Result<i64, String> {
   let mut url = reqwest::Url::parse(&service.receiver_url)
     .and_then(|base| base.join("/acting-account"))
     .map_err(|why| format!("the receiver's address does not read: {why}"))?;
 
   url.query_pairs_mut().append_pair("supervisor", agent);
+
+  if let Some(room) = room {
+    url.query_pairs_mut().append_pair("room", &room.to_string());
+  }
 
   let answer = got(url, service.key.as_deref(), &service.receiver_token, "the receiver").await?;
   let status = answer.status().as_u16();

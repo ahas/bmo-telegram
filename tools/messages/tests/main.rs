@@ -267,6 +267,41 @@ async fn an_acting_answer_the_receiver_type_does_not_read_asks_no_provider() {
   assert!(asked.lock().unwrap().is_empty(), "the provider was asked nothing");
 }
 
+#[tokio::test]
+async fn the_receiver_is_asked_of_the_room_the_call_comes_from() {
+  let heard = Arc::new(std::sync::Mutex::new(None::<String>));
+  let kept = heard.clone();
+  let router = Router::new().route(
+    "/acting-account",
+    get(move |Query(query): Query<HashMap<String, String>>| {
+      let kept = kept.clone();
+
+      async move {
+        *kept.lock().unwrap() = query.get("room").cloned();
+        axum::Json(acting(7, Some(false)))
+      }
+    }),
+  );
+  let port = serve(router).await;
+  let root = data_root(port);
+  let place = tempdir().expect("a place");
+
+  std::fs::write(
+    place.path().join("run.json"),
+    json!({ "person": false, "env": { "BMO_RUN_AGENT": "own", "BMO_RUN_CHAT": "-910" } }).to_string(),
+  )
+  .expect("the run is written");
+
+  let mut handed = handed(root.path(), "55", "own");
+
+  handed["session"]["variables"]["BMO_RUN_CHAT"] = json!("-4");
+  handed["session"]["labels"] = json!({ "place": place.path().to_string_lossy() });
+
+  answer(&handed).await.expect("the call answers");
+
+  assert_eq!(heard.lock().unwrap().as_deref(), Some("-910"));
+}
+
 // The answer of a route that is not the shape the tool reads is a refusal, never a panic.
 #[tokio::test]
 async fn an_answer_the_tool_does_not_read_is_refused() {

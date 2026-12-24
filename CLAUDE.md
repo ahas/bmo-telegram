@@ -11,10 +11,12 @@ only through the node service's runs.
 
 - **A document is optional.** Where one is written, it states concise structural facts and goals only, as
   "feature A works through B"; an existing one that says far more may be cut down to that.
-- **No `bmo-*` dependency but the base libraries** `bmo-app-attach`, `bmo-app-transport`, `bmo-chain`, `bmo-chat`,
-  `bmo-chat-client` and `bmo-ui`, and the receiver's published client `receiver-client`, whose `ActingAccount` type the hosted tool reads the receiver's answer by. Another unit is reached over HTTP on the road the transport gives it, as the
-  boundary states; a helper an old shared crate held is copied into a crate here. The person's program depends on
-  no `@bmo/` package. The testbed's `dependencies` check fails on the first and `tests/repository.rs` on the second
+- **No `bmo-*` dependency but the base libraries** `bmo-app-attach`, `bmo-app-transport`, `bmo-chain`,
+  `bmo-chat`, `bmo-chat-client` and `bmo-ui`, and the receiver's published client `receiver-client`, whose
+  `ActingAccount` type the hosted tool reads the receiver's answer by and whose `calling_room` tells the room
+  of a call. Another unit is reached over HTTP on the road the transport gives it, as the boundary states; a
+  helper an old shared crate held is copied into a crate here. The person's program depends on no `@bmo/`
+  package. The testbed's `dependencies` check fails on the first and `tests/repository.rs` on the second
   (`docs/checks.md`).
 - **The provider declares what it is.** Its modes, capabilities and dialect are its own declaration; nothing
   here names the receiver's internals or another provider, and nothing branches on an agent's name.
