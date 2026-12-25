@@ -6,7 +6,7 @@ The Telegram chat provider, `bmo-telegram`. It is Telegram to the chat receiver,
 the base library `bmo-chat`: it declares its read modes, what it can do and the dialect its rooms read, reads
 its rooms through the bot account, sends the twelve verbs, and hands what its rooms say to the receiver. Every
 person's own account is read the same way, on that person's own node by the person's program,
-which the service reaches through the node service, for what a bot cannot see or fetch and for the person's own
+which the service reaches through whatever fills `agency/machines`, for what a bot cannot see or fetch and for the person's own
 words.
 
 ## Layout
@@ -33,7 +33,7 @@ deployed), `install.toml` (what installing it on a fresh machine needs, which `b
 | Document | States |
 |---|---|
 | `docs/api.md` | The provider's fixed public API: the chat protocol's routes, its wire and its pages, and `docs/openapi.json`, the same contract in machine form |
-| `docs/boundary-api.md` | The boundary: the routes served, the calls made on the receiver and the node service, the seam over runs, the configuration |
+| `docs/boundary-api.md` | The boundary: the routes served, the calls made on the receiver and `agency/machines`, the seam over runs, the configuration |
 | `docs/telegram.md` | The provider: its declaration, how it reads a room, what each send does, the account's voice, the `telegram-html` dialect |
 | `docs/people.md` | A person's own account: the accounts read, the calls that take it, the program on the node, signing in, numbers |
 | `docs/reader.md` | The resident: what it reads and hands over, connecting, the history walk, profile pictures, and why it is TypeScript |

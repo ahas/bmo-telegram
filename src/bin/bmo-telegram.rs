@@ -133,6 +133,17 @@ async fn serve() -> Result<(), String> {
   }
 
   accounts.relate_through(relations.clone());
+  // The slot of machines read on the list's own age, so what the provider declares follows it.
+  tokio::spawn({
+    let people = accounts.people().clone();
+
+    async move {
+      loop {
+        people.vacant().await;
+        tokio::time::sleep(bmo_telegram::accounts::LONGEST_PAUSE).await;
+      }
+    }
+  });
   let telegram = Arc::new(
     Telegram::new(
       &config.bot_token,

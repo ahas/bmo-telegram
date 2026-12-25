@@ -1323,7 +1323,7 @@ fn files_go_as_the_albums_telegram_takes_a_gif_alone_each_kind_up_to_the_ceiling
   );
 }
 
-/// A send that certainly put nothing out is answered `not-ready`: the node service out of reach, and the account gone
+/// A send that certainly put nothing out is answered `not-ready`: the machines out of reach, and the account gone
 /// before the first part. Once a part has gone, or where a part may have, the send fails instead.
 #[tokio::test]
 async fn a_send_is_not_ready_only_where_nothing_of_it_can_have_gone() {

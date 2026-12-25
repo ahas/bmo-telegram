@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use crate::compose::Part;
 use crate::lines::Stamp;
-use crate::node_service::RunFailure;
+use crate::machines::RunFailure;
 use crate::wire::Answered;
 
 /// How a request reaches a resident: a method, a route of the resident's and a JSON body, answered with the status

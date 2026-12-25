@@ -1,7 +1,7 @@
 //! A resident a test reaches straight over HTTP, as the client's transport and as what fetches for the gathering.
 
 use async_trait::async_trait;
-use bmo_telegram::node_service::RunFailure;
+use bmo_telegram::machines::RunFailure;
 use bmo_telegram::reader::{Fetcher, ReaderClient, ReaderFetch, Transport};
 use bmo_telegram::wire::{Answered, Wire};
 use serde_json::Value;

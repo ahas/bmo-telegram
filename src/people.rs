@@ -1,5 +1,5 @@
 //! The road to people's own accounts (docs/people.md): every exchange with a person's account is one run of the
-//! person's program on the node the account is read on, through the node service, the program laid there first
+//! person's program on the node the account is read on, through the service filling `agency/machines`, the program laid there first
 //! where the node does not hold the one the release carries. The acts a run does are the seam over runs
 //! (docs/boundary-api.md, 「The seam over runs」): a sign-in, the resident ensured, one request relayed to it, the
 //! resident's queue pumped, and the resident stopped.
@@ -16,8 +16,9 @@ use sha2::{Digest, Sha256};
 
 use crate::config::given;
 use crate::identity;
-use crate::node_service::{NodeRuns, NodeService, RunFailure};
+use crate::machines::{Machines, NodeRuns, RunFailure};
 use crate::policy::{POLICY, fill};
+use crate::relations::AccountService;
 use crate::wire::Answered;
 
 /// The longest act that crosses in a run's environment; a longer one goes up as a file first.
@@ -29,10 +30,6 @@ pub const PUMP_WAIT_MS: u64 = 20_000;
 /// What the road stands on, as the environment gives it (docs/boundary-api.md, 「Configuration」).
 #[derive(Clone, Debug)]
 pub struct PeopleConfig {
-  /// The node service's base address.
-  pub node_url: String,
-  /// The file holding the caller token the node service keeps for this provider.
-  pub node_token_file: PathBuf,
   /// The folder every person's own secret space stands in.
   pub secrets: PathBuf,
   /// The folder the person's program is kept in, one executable for each system.
@@ -67,13 +64,7 @@ impl PeopleConfig {
   /// The road's configuration as the environment gives it, the programs in `release`'s `person/` where no folder is
   /// named; or the variables it lacks, by name.
   pub fn from_environment(release: Option<PathBuf>) -> Result<Self, Vec<String>> {
-    let named = [
-      "BMO_TELEGRAM_NODE_URL",
-      "BMO_TELEGRAM_NODE_TOKEN_FILE",
-      "BMO_TELEGRAM_PEOPLE_SECRETS",
-      "BMO_TG_API_ID",
-      "BMO_TG_API_HASH",
-    ];
+    let named = ["BMO_TELEGRAM_PEOPLE_SECRETS", "BMO_TG_API_ID", "BMO_TG_API_HASH"];
     let mut missing: Vec<String> = named
       .iter()
       .filter(|name| given(name).is_none())
@@ -94,12 +85,10 @@ impl PeopleConfig {
 
     match (programs, online) {
       (Some(programs), Ok(online)) if missing.is_empty() => Ok(Self {
-        node_url: given(named[0]).unwrap_or_default(),
-        node_token_file: PathBuf::from(given(named[1]).unwrap_or_default()),
-        secrets: PathBuf::from(given(named[2]).unwrap_or_default()),
+        secrets: PathBuf::from(given(named[0]).unwrap_or_default()),
         programs,
-        api_id: given(named[3]).unwrap_or_default(),
-        api_hash: given(named[4]).unwrap_or_default(),
+        api_id: given(named[1]).unwrap_or_default(),
+        api_hash: given(named[2]).unwrap_or_default(),
         bot_id: given("BMO_BOT_TOKEN").as_deref().and_then(bot_number),
         online,
         test_dc: given("BMO_TELEGRAM_TEST_DC"),
@@ -299,12 +288,14 @@ impl Placed {
   }
 }
 
-/// The road to people's accounts: the node service, what it stands on, the shell each node takes commands in as
+/// The road to people's accounts: the machines, what it stands on, the shell each node takes commands in as
 /// first asked, where each account's program stands on its node as last checked, and a lock for each account's
 /// sign-in, so a session is never signed in by two runs at once.
 pub struct People {
   config: Result<PeopleConfig, String>,
   runs: Arc<dyn NodeRuns>,
+  // The same machines where they are found by their slot, asked whether it was last read empty.
+  machines: Option<Arc<Machines>>,
   shells: Mutex<HashMap<String, String>>,
   placements: Mutex<HashMap<(i64, String), Placed>>,
   signing: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<()>>>>,
@@ -317,6 +308,7 @@ impl People {
     Self {
       config,
       runs,
+      machines: None,
       shells: Mutex::default(),
       placements: Mutex::default(),
       signing: Mutex::default(),
@@ -324,21 +316,34 @@ impl People {
     }
   }
 
-  /// The road as the environment configures it, over the node service it names; down where it names too little.
+  /// The road as the environment configures it, over whoever fills `agency/machines`; down where it names too
+  /// little.
   pub fn from_environment(release: Option<PathBuf>) -> Self {
-    match PeopleConfig::from_environment(release) {
-      Ok(config) => {
-        let runs = NodeService::new(&config.node_url, config.node_token_file.clone());
-        let runs = Arc::new(runs.keyed(identity::data_root()));
+    let config = PeopleConfig::from_environment(release).map_err(|missing| {
+      format!("the road to people's nodes is not configured: {} not set", missing.join(", "))
+    });
 
-        Self::new(Ok(config), runs)
-      }
-      Err(missing) => {
-        let why = format!("the road to people's nodes is not configured: {} not set", missing.join(", "));
+    Self::over(config, Machines::new(AccountService::from_environment(), identity::data_root()))
+  }
 
-        Self::new(Err(why), Arc::new(NodeService::new("", PathBuf::new())))
-      }
+  /// The road over `machines`, standing on `config`.
+  pub fn over(config: Result<PeopleConfig, String>, machines: Machines) -> Self {
+    let machines = Arc::new(machines);
+
+    Self {
+      machines: Some(machines.clone()),
+      ..Self::new(config, machines)
     }
+  }
+
+  /// Whether nothing fills the slot of machines, so no person's account can be reached.
+  pub async fn vacant(&self) -> bool {
+    self.runs.vacant().await
+  }
+
+  /// Whether the road stands configured and the slot of machines was not last read empty.
+  pub fn reachable(&self) -> bool {
+    self.standing() && !self.machines.as_ref().is_some_and(|machines| machines.unfilled())
   }
 
   /// Whether the road stands configured.
@@ -517,7 +522,7 @@ impl People {
     };
     let command = fill(run, &[("program", &quoted(&placed.shell, &placed.program))]);
     let ended = self.runs.run(node, account, &command, Some(&placed.shell), env).await?;
-    // An answer too long for the output, or one the node service cut short, is read back from its file.
+    // An answer too long for the output, or one the filler cut short, is read back from its file.
     let answered = answer_of(&ended.stdout).filter(|_| !ended.stdout_cut);
     let file = match &answered {
       Some(answer) => answer.get("file").and_then(Value::as_str).map(str::to_owned),

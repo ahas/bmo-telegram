@@ -9,7 +9,7 @@ protocol's published pair. This repository writes no client of its own for anoth
 through `bmo-chat`'s link, and no hand-written call module of an upstream route stands here.
 
 The seam between the service and the person's program, and the service's own `/status`, `/history` and
-`/messages`, are not public: the person's program is this repository's own, reached only through the node service's
+`/messages`, are not public: the person's program is this repository's own, reached only through the machines'
 runs (`docs/boundary-api.md`, 「The seam over runs」, 「This repository's own routes」).
 
 ## The provider

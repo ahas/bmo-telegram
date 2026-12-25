@@ -53,6 +53,18 @@ units = ["deploy/*.service"]
 # Answers 0 once the service's own /health says ready, in the environment the release links.
 health = "set -a; . ~/.local/share/bmo-telegram/deploy/telegram.env; ~/.local/share/bmo-telegram/deploy/bin/bmo-telegram health"
 
+# The settings an earlier install wrote that this release reads no more, taken out of the service's environment file
+# once it answers; the release before it read them.
+[[deploy.step]]
+id = "retired-settings"
+phase = "after-health"
+command = '''
+set -eu
+settings="${BMO_DATA_DIR:-$HOME/.local/share/bmo/data}/env/telegram.env"
+[ -f "$settings" ] || exit 0
+sed -i --follow-symlinks -e '/^BMO_TELEGRAM_NODE_URL=/d' -e '/^BMO_TELEGRAM_NODE_TOKEN_FILE=/d' "$settings"
+'''
+
 # The tool placed in its folder's .placed/, the folder the tool host reads: the executable the release's bin/
 # holds, its manifest, the schema and the manual beside it.
 [[deploy.step]]

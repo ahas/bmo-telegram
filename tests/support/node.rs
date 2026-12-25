@@ -1,4 +1,4 @@
-//! A stand-in of the node service for the road to people's accounts (docs/people.md, 「The seam over runs」): a node
+//! A stand-in of the machines for the road to people's accounts (docs/people.md, 「The seam over runs」): a node
 //! whose host takes commands in Linux, holding the program the release carries, answering each act of the program
 //! as the program would: a sign-in, the resident ensured, a request relayed to a fake resident served on the
 //! loopback, the resident's queue pumped from requests a test lays in, and the resident stopped. It keeps every act
@@ -12,7 +12,7 @@ use async_trait::async_trait;
 use axum::Router;
 use bmo_chat::{ChatAccountWay, ChatMessengerAccount, ReceiverAccount};
 use bmo_telegram::accounts::Accounts;
-use bmo_telegram::node_service::{NodeRuns, RunEnd, RunFailure};
+use bmo_telegram::machines::{NodeRuns, RunEnd, RunFailure};
 use bmo_telegram::own_numbers::OwnNumbers;
 use bmo_telegram::people::{People, PeopleConfig, ResidentState};
 use bmo_telegram::policy::POLICY;
@@ -40,8 +40,10 @@ pub struct StandInNode {
   // Every act asked, with the node it was asked on, in order.
   on: Mutex<Vec<(String, String)>>,
   pub uploads: Mutex<Vec<String>>,
-  // Whether a relay's run finds the node service's connection refused.
+  // Whether a relay's run finds the connection refused.
   pub unreached: Mutex<bool>,
+  // Whether nothing fills the slot of machines.
+  pub unfilled: Mutex<bool>,
   queued: tokio::sync::Notify,
 }
 
@@ -134,6 +136,10 @@ impl StandInNode {
 
 #[async_trait]
 impl NodeRuns for StandInNode {
+  async fn vacant(&self) -> bool {
+    *self.unfilled.lock().unwrap()
+  }
+
   async fn run(
     &self,
     node: &str,
@@ -191,8 +197,6 @@ pub fn config(programs: PathBuf, secrets: PathBuf) -> PeopleConfig {
   std::fs::write(programs.join(&POLICY.people.program_linux), PROGRAM).unwrap();
 
   PeopleConfig {
-    node_url: "http://node.invalid".to_owned(),
-    node_token_file: PathBuf::from("token"),
     secrets,
     programs,
     api_id: "12345".to_owned(),

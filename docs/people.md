@@ -63,7 +63,7 @@ it reads and hands over, is `docs/reader.md`; the routes and the configuration i
   and a listing fails saying so.
 - **A node is never stood in for.** Every call runs on the node the messenger account names, never on another
   node of the person's and never in another person's account. A send or a start that cannot run there, for
-  whatever reason, the road not configured, the node service refusing or the node out of reach among them, is
+  whatever reason, the road not configured, the run refused or the node out of reach among them, is
   refused, a send `not-ready` and a start `account-unavailable` saying why; a listing of rooms or contacts fails saying why (bmo-chat's `docs/contract.md`,
   「The account a call is for」).
 - **A read of a room, not words said in anyone's name, goes through an account that read the room:** a room's
@@ -88,11 +88,11 @@ it reads and hands over, is `docs/reader.md`; the routes and the configuration i
   and Telegram.
 - **Where it stands:** a folder of its own in the node's user profile, `bmo-telegram` under the local application
   data on Windows and under `~/.local/share` on Linux, one folder for each account the node holds, named by the
-  account's number. Its executable is laid there through the node service's file transfer where the node does not
+  account's number. Its executable is laid there through the file transfer of whatever fills `agency/machines` where the node does not
   hold the one the service carries, told by its SHA-256, checked once each time the service starts reading the
   account and before each start of the resident. A resident running another program than the one carried is
   stopped first, its executable then laid, and the resident started again.
-- **Two ways it runs.** A run of the program through the node service's run route does one act and ends with its
+- **Two ways it runs.** A run of the program through the run route of `agency/machines` does one act and ends with its
   answer (「The acts」). The same executable run as the **resident** holds the account for as long as it is read:
   its live reading, history walk, typing, presence and read counts, profile pictures and every call in the account's
   own voice
@@ -115,7 +115,7 @@ it reads and hands over, is `docs/reader.md`; the routes and the configuration i
   signs in to it as to any Telegram app, so no person registers an app of their own and the provider declares no
   `registration`. The provider's bot's number reaches the resident the same way, so it knows the chat that is the
   bot's.
-- **A node's folder is the person's own as the node is.** The node service runs a call only on a node whose
+- **A node's folder is the person's own as the node is.** A call runs only on a node whose
   owners hold the account. On a node several accounts own together, agency's 「Several accounts on one node」
   says every owner's programs read every other's files there, the session among them; the person chose that node
   for their account, and their own session is no login lent to them, so the account is read there all the same.
@@ -131,7 +131,7 @@ it reads and hands over, is `docs/reader.md`; the routes and the configuration i
 - **It outlives the run that started it,** being no child of that run's:
   - **On Linux and WSL** it runs as a transient unit of the user's service manager, `bmo-telegram-<account>`,
     started with `systemd-run --user`. The node's agent is itself a unit of the user's service manager with
-    lingering on, and the node service's hub ends a run's tree by a signal to the run's process group, and the
+    lingering on, and the machines' hub ends a run's tree by a signal to the run's process group, and the
     agent's own restart by its unit's control group; the transient unit is a control group and a process group of
     its own, so neither the run's end, a cancel, the hub's ceiling nor the agent's restart reaches it. It starts
     with no output to the run, so the run ends at once. On WSL it lives while the distribution runs, which the hub's
@@ -146,7 +146,7 @@ it reads and hands over, is `docs/reader.md`; the routes and the configuration i
 - **It listens on the node's loopback alone,** on a port the system gives it, with a token of its own, both written
   with its process number to `resident.json` in its folder, readable by the user alone. Every route it serves takes
   that token. The token is `sk-bmo-` followed by random hex, made anew at each start, so it needs no rotation; a
-  resident started before carries a bare one, which its runs read from the same file and which keeps working. Nothing off the node reaches it: the node service cannot call into a node, and a node cannot call
+  resident started before carries a bare one, which its runs read from the same file and which keeps working. Nothing off the node reaches it: nothing on this machine can call into a node, and a node cannot call
   the service.
 - **It waits for the registration.** Started, it holds nothing of the app registration until a run hands it one;
   the first `ensure` or `pump` that reaches it does, and only then does it open the account.
@@ -161,7 +161,7 @@ directions ride on runs (`docs/boundary-api.md`, 「The seam over runs」):
 
 - **A call of the service's on the account** is one `relay` run: the program carries one request, a method, a
   route of the resident's and its JSON body, to the resident over the loopback, and ends with the resident's
-  answer. A body too large to hand in the run's environment goes up first as a file through the node service's
+  answer. A body too large to hand in the run's environment goes up first as a file through the machines'
   file transfer; an answer too large for the run's output is read back from its file by a download.
 - **What the resident asks of the service** waits in its queue: the hand-overs and their gathering patches, the
   questions of whether a room is listened to and of the history walk's rooms, the reactions and deletions, the
@@ -173,7 +173,7 @@ directions ride on runs (`docs/boundary-api.md`, 「The seam over runs」):
   that doubles from two seconds up to a minute, and the failure is said on the log once, until a pump goes again.
   A pump that finds no resident answering asks `ensure` before the next, and pumps again after the same doubling
   pause, so a resident that answers `ensure` and not the pump is not asked back to back.
-- **The hub is given a quiet moment.** The node service's hub orders its agent onto a new build only while no run
+- **The hub is given a quiet moment.** The machines' hub orders its agent onto a new build only while no run
   goes on the node, which it asks at each of its pings, every fifteen seconds. So every ten minutes the loops of
   every account on one node hold off pumping together for twenty seconds, one window the node's accounts share,
   and no loop starts a pump that could still be waiting when the window opens; what the residents queue meanwhile

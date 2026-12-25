@@ -438,7 +438,7 @@ English lines of `policy/telegram.toml`, each the detail of a refusal by the cod
 | a sticker the configured set does not carry | `platform` | `sticker_missing` |
 | a sticker where no set is configured | `platform` | `sticker_unset` |
 | a send asked to be spoken in a mode that is not running, a person's voice or the avatar's that names no messenger account, among them, or one the provider does not read by | `account-unavailable` | `mode_down`, with the mode's reason, the account's or `mode_missing` |
-| a send in a person's account that certainly put nothing out: its resident cannot be made to answer or has the account not connected, the message it answers cannot be looked up, or the node service was not reached | `not-ready` | none; the reason is written to the journal |
+| a send in a person's account that certainly put nothing out: its resident cannot be made to answer or has the account not connected, the message it answers cannot be looked up, or `agency/machines` was not reached | `not-ready` | none; the reason is written to the journal |
 | a start that names no account | `account-required` | `start_unnamed` |
 | a start that names an account and no messenger account of it | `account-unavailable` | `account_unnamed` |
 | a send in a person's account, in the person's voice or the avatar's, of a verb other than `text`, `photo`, `album`, `document`, `audio`, `typing`, `delete`, `reaction`, `pin` and `edit` | `platform` | `owner_verb` |

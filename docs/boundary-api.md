@@ -12,14 +12,14 @@ The provider is two programs of one repository:
 - **the person's program**, built from the bun package in `reader/`, which runs on a person's node for each
   account the receiver asks the provider to read: one run of it does one act, and the same executable run as the
   resident holds the account over MTProto for as long as it is read (`docs/people.md`, `docs/reader.md`). The
-  service reaches it only through the node service's runs and file transfer.
+  service reaches it only through the runs and file transfer of whatever fills `agency/machines`.
 
 ```mermaid
 flowchart LR
   Rx[the receiver] -->|provider routes| S[service]
   S -->|messages, gathered files, room questions, accounts| Rx
   S -->|Bot API| TG[Telegram]
-  S -->|runs and file transfer| N[node service]
+  S -->|runs and file transfer| N[agency/machines]
   S -->|supervisors' accounts| A[agency]
   N -->|hub| P[the program on a person's node]
   P -->|loopback| R[the resident]
@@ -137,12 +137,14 @@ as listened, a room it answers 404 for is not listened to, and a list of account
 (`docs/people.md`, 「The accounts read」). Word of changed pictures that does not go stands that part down, which
 `GET /status` says under `avatars`, while the pictures stay current.
 
-## Calls made on the node service
+## Calls made on `agency/machines`
 
 Every exchange with a person's account runs on the node the account is read on, or the node a call's messenger
-account names, through the node service at `BMO_TELEGRAM_NODE_URL`, under the unit's key and, where that is
-refused, as a caller of its own with the token `BMO_TELEGRAM_NODE_TOKEN_FILE` holds, each for the person's
-account written out as `account` (the node service's `docs/api.md`, 「Runs」 and 「File transfer」).
+account names, through whatever fills the slot `agency/machines` (bmo-app-sdk's `docs/slots.md`), found by the
+slot in the account service's list of attachments and called under the unit's key alone, each call for the
+person's account written out as `account`. While nothing fills the slot no account is read and nothing is run,
+asked or logged for it: the list is looked at again each minute, and the accounts are picked up once it is filled.
+A call for a person's account then fails saying that nothing fills the slot.
 
 | Route | What it carries |
 |---|---|
@@ -150,8 +152,7 @@ account written out as `account` (the node service's `docs/api.md`, 「Runs」 a
 | `POST /nodes/{nodeName}/file` | the program's executable laid into its folder, where the node holds none or another than the one the release carries; an act too large for a run's environment, laid in the folder's `acts/` |
 | `GET /nodes/{nodeName}/file` | an act's answer from the folder's `answers/`, read back where it is too large for a run's output or the run's output was cut short |
 
-A refusal of the node service, `forbidden` for a node that does not name this provider among its callers or is not
-the person's, `not-a-hub-node` and `upstream-failed`, fails the exchange with the node service's own error.
+A refusal of the filler fails the exchange with the filler's own error.
 
 ## Calls made on agency
 
@@ -197,7 +198,7 @@ loopback.
 ### A run of the program
 
 - **The command** is the program's path in its folder, quoted for the node's shell, and nothing else: no value
-  the run is handed stands in the command's text, which the node service's hub records.
+  the run is handed stands in the command's text, which the machines' hub records.
 - **Its environment** carries what the run is handed:
 
 | Variable | Carried on | Meaning |
@@ -212,7 +213,7 @@ loopback.
 
 - **Its answer** is one JSON object, written to `answers/<id>.json` in the folder and printed as the run's last line
   where it is 32 KiB or shorter; a longer one is printed as `{"ok":true,"file":"answers/<id>.json"}`, and the
-  service reads it back by a download, as it does where the node service cut the run's output short. An answer
+  service reads it back by a download, as it does where the run's output was cut short. An answer
   says `ok`; one that is not carries `code` and, for a failure, `why`. Each run removes the answers and acts in
   the folder older than an hour, and each pump the answers of every earlier pump, whose requests the service took
   already.
@@ -362,8 +363,6 @@ This provider's own:
 | `BMO_TELEGRAM_DATA` | the provider's own data folder, inside no checkout; required. It holds the profile pictures and their record, the rooms and senders seen, each room's own senders and the accounts that read it, the people who wrote to the bot privately, the band rooms of people's one-to-ones (`person-rooms.jsonl`), the id each picture and file the bot account handed over crossed with, the ledger of whose numbering each line of a basic group stands under (`docs/telegram.md`, 「The account's voice」), and the `spool/` folder each file of a multipart send stands in as it arrives and each file gathered past the Bot API's ceiling stands in until the receiving side took it |
 | `BMO_TELEGRAM_PICTURE_ROOT` | the folder a picture or an album item named by a file path may be read from; where unset, only a web address or an inline file is sent |
 | `BMO_TELEGRAM_STICKER_SET` | the Telegram sticker set a `sticker` send picks from by its emoji; where unset, a sticker send naming an emoji is refused saying no set is configured |
-| `BMO_TELEGRAM_NODE_URL` | the node service's base address, where every person's account is read (`docs/people.md`); the road to people's nodes stands down while it, `BMO_TELEGRAM_NODE_TOKEN_FILE`, `BMO_TELEGRAM_PEOPLE_SECRETS` or the application id and hash is unset, so no account is read and a call for a person's account fails saying which |
-| `BMO_TELEGRAM_NODE_TOKEN_FILE` | the file holding the caller token the node service's configuration keeps for this provider, read for each call; the nodes people's accounts are read on name this provider among their callers |
 | `BMO_TELEGRAM_PEOPLE_SECRETS` | the secret store's folder, the data root's `env/`, under which every person's own secret space stands as `users/<account>/`, where a person's `telegram-sign-in` is read for each sign-in run (`docs/people.md`, 「Signing a person in」) |
 | `BMO_TELEGRAM_AGENCY_URL` | agency's base address, which holds each supervisor's bot account (`docs/telegram.md`, 「A bot for each supervisor」); the road stands down while it, `BMO_TELEGRAM_AGENCY_TOKEN_FILE` or `BMO_TELEGRAM_SECRETS` is unset, so no supervisor has a bot of its own |
 | `BMO_TELEGRAM_AGENCY_TOKEN_FILE` | the file holding the token agency's control routes take, read for the one call the service starts on |
@@ -374,9 +373,8 @@ This provider's own:
 | `BMO_DATA_DIR` | the data root the unit's key is read under; `~/.local/share/bmo/data` where unset |
 | `BMO_TELEGRAM_PERSON_PROGRAMS` | the folder the person's program is kept in, one executable for each system; the release's `person/` where unset |
 
-The two tokens the installer makes for this provider, `telegram.route` (`env/telegram-route.token`, the value of
-`BMO_TELEGRAM_TOKEN` and of the receiver's road) and `telegram.node-caller` (`env/telegram-node.token`, the file
-`BMO_TELEGRAM_NODE_TOKEN_FILE` names), are `sk-bmo-` followed by random hex; one made before as bare hex keeps
-working, since every reader compares the whole value. Each is rotated to the new form by `bmo install --rotate
-telegram.route` or `bmo install --rotate telegram.node-caller`, which makes it anew, carries it into the settings
-files holding the old value and restarts the services reading it.
+The token the installer makes for this provider, `telegram.route` (`env/telegram-route.token`, the value of
+`BMO_TELEGRAM_TOKEN` and of the receiver's road), is `sk-bmo-` followed by random hex; one made before as bare hex
+keeps working, since every reader compares the whole value. It is rotated to the new form by `bmo install --rotate
+telegram.route`, which makes it anew, carries it into the settings files holding the old value and restarts the
+services reading it.

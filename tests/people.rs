@@ -22,13 +22,14 @@ use bmo_chat::{
 use bmo_telegram::accounts::{Accounts, Dispatch};
 use bmo_telegram::file_ids::FileIds;
 use bmo_telegram::kept_avatars::KeptAvatars;
-use bmo_telegram::node_service::{NodeRuns, NodeService, RunEnd, RunFailure};
+use bmo_telegram::machines::{Machines, NodeRuns, RunEnd, RunFailure};
 use bmo_telegram::people::{
   Ensured, NotDone, People, PeopleConfig, PumpAnswer, Relayed, Request, SignedIn,
 };
 use bmo_telegram::person_rooms::{FIRST_ROOM, PersonRooms};
 use bmo_telegram::policy::POLICY;
 use bmo_telegram::provider::TelegramProvider;
+use bmo_telegram::relations::AccountService;
 use bmo_telegram::seen::Seen;
 use bmo_telegram::send::Sending;
 use bmo_telegram::telegram::Telegram;
@@ -40,7 +41,7 @@ use support::node::{NODE, StandInNode, accounts, connected, listed_on, on_node};
 const ACCOUNT: i64 = 7;
 const PROGRAM: &[u8] = b"the person's program";
 
-/// The node service as a node that takes commands in Linux, answering each program run with the next answer
+/// A node that takes commands in Linux, answering each program run with the next answer
 /// queued, and keeping every call made of it.
 #[derive(Default)]
 struct Node {
@@ -78,6 +79,10 @@ impl Node {
 
 #[async_trait]
 impl NodeRuns for Node {
+  async fn vacant(&self) -> bool {
+    false
+  }
+
   async fn run(
     &self,
     node: &str,
@@ -155,8 +160,6 @@ fn config(sign_in: &str) -> PeopleConfig {
   std::fs::write(person.join(&POLICY.people.sign_in_secret), sign_in).unwrap();
 
   PeopleConfig {
-    node_url: "http://node.invalid".to_owned(),
-    node_token_file: PathBuf::from("token"),
     secrets,
     programs,
     api_id: "11".to_owned(),
@@ -234,7 +237,7 @@ async fn each_act_runs_on_the_node_laying_the_program_there_once_and_carrying_on
 }
 
 /// An act too long for a run's environment goes up as a file first, and an answer too long for its output is read
-/// back from the file it names, as is one the node service cut short.
+/// back from the file it names, as is one cut short.
 #[tokio::test]
 async fn a_long_act_goes_up_as_a_file_and_a_long_answer_is_read_back_from_its_file() {
   let node = Node::answering(&[r#"{"ok":true,"file":"answers/a1.json"}"#, ""]);
@@ -306,122 +309,121 @@ async fn what_the_program_says_of_the_sign_in_is_the_person_s_refusal() {
 
 #[tokio::test]
 async fn a_road_not_configured_fails_every_act_saying_so() {
-  let people = People::new(Err("BMO_TELEGRAM_NODE_URL not set".to_owned()), Node::answering(&[]));
+  let people = People::new(Err("BMO_TG_API_ID not set".to_owned()), Node::answering(&[]));
 
   assert!(!people.standing());
-  assert_eq!(people.ensure(ACCOUNT, "pc").await, Err("BMO_TELEGRAM_NODE_URL not set".to_owned()));
+  assert_eq!(people.ensure(ACCOUNT, "pc").await, Err("BMO_TG_API_ID not set".to_owned()));
 }
 
-/// The node-caller token, as the installer writes its file before the `sk-bmo-` prefix and with it, is presented to
-/// the node service whole.
-#[tokio::test]
-async fn the_node_caller_token_is_presented_bare_or_with_the_sk_bmo_prefix() {
-  let presented = Arc::new(Mutex::new(Vec::<String>::new()));
-  let heard = presented.clone();
-  let port = support::serve(Router::new().route(
-    "/nodes/{node}/runs",
-    post(move |headers: axum::http::HeaderMap| async move {
-      let authorization = headers.get("authorization").and_then(|value| value.to_str().ok());
+// The machines as an account service lists them, filled by the service on `port` or by none, called under the key
+// `root` holds.
+async fn machines(root: &std::path::Path, port: Option<u16>) -> Machines {
+  let filling: Vec<Value> = port
+    .iter()
+    .map(|port| {
+      json!({ "service": "some-machines", "address": format!("http://127.0.0.1:{port}"), "name": {},
+        "icon": "i", "fills": [{ "slot": "agency/machines" }] })
+    })
+    .collect();
+  let accounts = support::serve(Router::new().route(
+    "/attachments",
+    get(move || {
+      let filling = filling.clone();
 
-      heard.lock().unwrap().push(authorization.unwrap_or_default().to_owned());
-      Json(json!({ "shell": "sh", "exitCode": 0 }))
+      async move { Json(json!({ "attachments": filling })) }
     }),
   ))
   .await;
-  let folder = tempfile::tempdir().unwrap();
-  let file = folder.path().join("telegram-node.token");
-  let bare = "ab".repeat(32);
 
-  for token in [bare.clone(), format!("sk-bmo-{bare}")] {
-    std::fs::write(&file, format!("{token}\n")).unwrap();
-    let node = NodeService::new(&format!("http://127.0.0.1:{port}"), file.clone());
+  std::fs::create_dir_all(root.join("env/identity")).unwrap();
+  std::fs::write(root.join("env/identity/telegram.token"), "unit-key\n").unwrap();
 
-    node.run(NODE, ACCOUNT, "true", None, BTreeMap::new()).await.expect("the run ends");
-    assert_eq!(presented.lock().unwrap().last().cloned(), Some(format!("Bearer {token}")));
-  }
+  let account = AccountService {
+    address: format!("http://127.0.0.1:{accounts}"),
+    token: Some("token".to_owned()),
+    token_file: None,
+  };
+
+  Machines::new(Some(account), Some(root.to_owned()))
 }
 
-/// A run that never reached the node service is known not to have started; one the node service answered an error is
-/// not.
+/// A run that never reached the machines is known not to have started; one they answered an error is not.
 #[tokio::test]
 async fn a_run_is_known_unsent_only_where_no_connection_was_made() {
-  let folder = tempfile::tempdir().unwrap();
-  let file = folder.path().join("telegram-node.token");
-
-  std::fs::write(&file, "token\n").unwrap();
-
   let answering =
     support::serve(Router::new().fallback(|| async { StatusCode::INTERNAL_SERVER_ERROR })).await;
   // A port that was bound and let go again, so nothing answers on it.
   let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
 
   for (port, unsent) in [(closed, true), (answering, false)] {
-    let node = NodeService::new(&format!("http://127.0.0.1:{port}"), file.clone());
+    let root = tempfile::tempdir().unwrap();
+    let node = machines(root.path(), Some(port)).await;
     let failed = node.run(NODE, ACCOUNT, "true", None, BTreeMap::new()).await.unwrap_err();
 
     assert_eq!(failed.unsent, unsent, "{failed}");
   }
 }
 
-/// Every call on the node service goes under the unit's key first and, refused 401 or 403, once more under the caller
-/// token; another answer stands, and with no key the call is as it was.
+/// Every call on the machines goes once, under the unit's key alone, and a refusal stands.
 #[tokio::test]
-async fn the_node_service_is_called_under_the_unit_s_key_first() {
-  let presented = Arc::new(Mutex::new(Vec::<String>::new()));
-  let answering = Arc::new(Mutex::new(StatusCode::OK));
-  let heard = presented.clone();
-  let under_key = answering.clone();
-  let port = support::serve(Router::new().fallback(move |headers: axum::http::HeaderMap| {
-    let (heard, under_key) = (heard.clone(), under_key.clone());
-
-    async move {
-      let authorization = headers.get("authorization").and_then(|value| value.to_str().ok());
-      let authorization = authorization.unwrap_or_default().to_owned();
-      let status = if authorization == "Bearer unit-key" {
-        *under_key.lock().unwrap()
-      } else {
-        StatusCode::OK
-      };
-
-      heard.lock().unwrap().push(authorization);
-      (status, Json(json!({ "shell": "sh", "exitCode": 0 })))
-    }
-  }))
-  .await;
-  let root = tempfile::tempdir().unwrap();
-  let file = root.path().join("telegram-node.token");
-
-  std::fs::create_dir_all(root.path().join("env/identity")).unwrap();
-  std::fs::write(root.path().join("env/identity/telegram.token"), "unit-key\n").unwrap();
-  std::fs::write(&file, "caller-token\n").unwrap();
-
-  let node =
-    NodeService::new(&format!("http://127.0.0.1:{port}"), file.clone()).keyed(Some(root.path().to_owned()));
-  let calls = || async {
-    let run = node.run(NODE, ACCOUNT, "true", None, BTreeMap::new()).await.map(|_| ());
-    let up = node.upload(NODE, ACCOUNT, "/file", b"bytes".to_vec(), "sum").await;
-    let down = node.download(NODE, ACCOUNT, "/file").await.map(|_| ());
-
-    (run.is_ok(), up.is_ok(), down.is_ok(), std::mem::take(&mut *presented.lock().unwrap()))
-  };
-  let (key, token) = ("Bearer unit-key".to_owned(), "Bearer caller-token".to_owned());
-
+async fn the_machines_are_called_under_the_unit_s_key_alone() {
   for status in [StatusCode::UNAUTHORIZED, StatusCode::FORBIDDEN] {
-    *answering.lock().unwrap() = status;
+    let presented = Arc::new(Mutex::new(Vec::<String>::new()));
+    let heard = presented.clone();
+    let port = support::serve(Router::new().fallback(move |headers: axum::http::HeaderMap| {
+      let heard = heard.clone();
 
-    let twice = [&key, &token, &key, &token, &key, &token].map(String::clone).to_vec();
+      async move {
+        let authorization = headers.get("authorization").and_then(|value| value.to_str().ok());
 
-    assert_eq!(calls().await, (true, true, true, twice), "{status}");
+        heard.lock().unwrap().push(authorization.unwrap_or_default().to_owned());
+        status
+      }
+    }))
+    .await;
+    let root = tempfile::tempdir().unwrap();
+    let node = machines(root.path(), Some(port)).await;
+
+    assert!(node.run(NODE, ACCOUNT, "true", None, BTreeMap::new()).await.is_err());
+    assert!(node.upload(NODE, ACCOUNT, "/file", b"bytes".to_vec(), "sum").await.is_err());
+    assert!(node.download(NODE, ACCOUNT, "/file").await.is_err());
+    assert_eq!(*presented.lock().unwrap(), vec!["Bearer unit-key".to_owned(); 3], "{status}");
   }
+}
 
-  *answering.lock().unwrap() = StatusCode::OK;
-  assert_eq!(calls().await, (true, true, true, vec![key.clone(); 3]));
+/// A slot nothing fills, and a machine naming no account service, are both vacant, and nothing is sent.
+#[tokio::test]
+async fn an_empty_slot_of_machines_is_vacant_and_a_run_is_unsent() {
+  let root = tempfile::tempdir().unwrap();
 
-  *answering.lock().unwrap() = StatusCode::INTERNAL_SERVER_ERROR;
-  assert_eq!(calls().await, (false, false, false, vec![key.clone(); 3]));
+  for node in [machines(root.path(), None).await, Machines::new(None, None)] {
+    assert!(node.vacant().await);
+    assert!(node.run(NODE, ACCOUNT, "true", None, BTreeMap::new()).await.unwrap_err().unsent);
+  }
+}
 
-  std::fs::remove_file(root.path().join("env/identity/telegram.token")).unwrap();
-  assert_eq!(calls().await, (true, true, true, vec![token.clone(); 3]));
+/// While nothing fills the slot of machines an account listed is neither run nor said to have failed; once something
+/// does, its loop picks it up without a restart.
+#[tokio::test(start_paused = true)]
+async fn an_account_waits_quietly_for_the_slot_of_machines_to_be_filled() {
+  let node = StandInNode::with(Some(Router::new())).await;
+  *node.unfilled.lock().unwrap() = true;
+  let accounts = accounts(node.clone(), &[]);
+  let (receiver, _heard) = KeptReceiver::new();
+
+  accounts.dispatch_to(Arc::new(Echoing));
+  *receiver.accounts.lock().unwrap() = vec![listed(ACCOUNT, ChatAccountWay::Node, NODE)];
+  accounts.refresh(receiver.as_ref()).await;
+  tokio::time::sleep(Duration::from_secs(300)).await;
+
+  assert!(node.acts().is_empty());
+  assert_eq!(accounts.state(ACCOUNT), None);
+
+  *node.unfilled.lock().unwrap() = false;
+  tokio::time::sleep(Duration::from_secs(90)).await;
+
+  assert!(accounts.connected_on(ACCOUNT, NODE));
+  accounts.stop_all();
 }
 
 #[test]

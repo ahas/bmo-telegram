@@ -49,6 +49,5 @@ impl Retried {
 }
 
 pub static RECEIVER: Retried = Retried::new("the receiver");
-pub static NODE_SERVICE: Retried = Retried::new("the node service");
 pub static AGENCY: Retried = Retried::new("agency");
 pub static ACCOUNT_SERVICE: Retried = Retried::new("the account service");

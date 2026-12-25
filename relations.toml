@@ -34,7 +34,7 @@ why = "The tool reads for the person whose own turn calls it, named in accountId
 #   under the route token.
 # no relation: `bmo-telegram health` and the install's verification read /health and /status on the loopback under
 #   the route token, as the operator of this machine.
-# no relation: the service reaches a person's resident through the node service's runs, and the resident answers
+# no relation: the service reaches a person's resident through the runs of `agency/machines`, and the resident answers
 #   under its own token on the node's loopback; there is no second principal.
 # no relation: the calls to the Telegram Bot API and over MTProto are with an external service.
 

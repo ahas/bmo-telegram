@@ -565,7 +565,7 @@ impl ChatProvider for TelegramProvider {
     let mut can: BTreeSet<ChatCapability> = POLICY.telegram.can.iter().copied().collect();
 
     // A person's own account lists its contacts and starts conversations on their node (docs/people.md).
-    if !self.people().standing() {
+    if !self.people().reachable() {
       can.remove(&ChatCapability::ContactList);
       can.remove(&ChatCapability::StartChat);
       can.remove(&ChatCapability::StartGroup);

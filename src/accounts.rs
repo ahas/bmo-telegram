@@ -17,7 +17,7 @@ use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
-use crate::node_service::RunFailure;
+use crate::machines::{Machines, RunFailure};
 use crate::own_numbers::OwnNumbers;
 use crate::people::{Ensured, People, PumpAnswer, Pumped, Relayed, Request, ResidentState, SignedIn};
 use crate::reader::{ReaderClient, Transport};
@@ -139,10 +139,8 @@ pub struct Accounts {
 impl Default for Accounts {
   /// No person's account read: the road to people's nodes not configured, no account's own number known.
   fn default() -> Self {
-    let people = People::new(
-      Err(crate::provider::NO_PEOPLE.to_owned()),
-      Arc::new(crate::node_service::NodeService::new("", PathBuf::new())),
-    );
+    let people =
+      People::new(Err(crate::provider::NO_PEOPLE.to_owned()), Arc::new(Machines::new(None, None)));
 
     Self::new(Arc::new(people), Arc::default(), None)
   }
@@ -845,6 +843,16 @@ impl Accounts {
     self.people.check_again(account, &node);
 
     loop {
+      // Nothing fills the slot of machines: nothing is run or said, and the list of fillers is looked at again.
+      if self.people.vacant().await {
+        self.states.lock().unwrap_or_else(PoisonError::into_inner).remove(&account);
+        answers.clear();
+        failing = false;
+        pause = FIRST_PAUSE;
+        tokio::time::sleep(LONGEST_PAUSE).await;
+        continue;
+      }
+
       if let Some(quiet) = self.quiet.hold_off(&node, Instant::now()) {
         tokio::time::sleep(quiet).await;
       }
@@ -906,6 +914,10 @@ impl Accounts {
         Err(why) => why,
       };
 
+      if self.people.vacant().await {
+        continue;
+      }
+
       self.set_state(account, &node, false, Some(failure.clone()));
 
       if !failing {
@@ -927,6 +939,11 @@ async fn stopped_on(people: Arc<People>, account: i64, node: String) {
 
   loop {
     let Err(why) = people.stop(account, &node).await else { return };
+
+    // Nothing runs where nothing fills the slot, so there is no resident to stop through it.
+    if people.vacant().await {
+      return;
+    }
 
     if began.elapsed() >= STOP_GIVES_UP {
       eprintln!("telegram: account {account}'s resident on {node} did not stop, and is given up on: {why}");
