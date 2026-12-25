@@ -8,6 +8,7 @@ mod avatar;
 mod config;
 mod designed;
 mod dm_rooms;
+mod empty_slot;
 mod file_ids;
 mod file_sends;
 mod gathering;
