@@ -13,8 +13,8 @@ Telegram 역할을 합니다. 지원하는 읽기 모드, 할 수 있는 일, �
 | 폴더 | 내용 |
 |---|---|
 | `src/` | 서비스 자체 패키지: 프로바이더, Bot API 연결, 라우트 |
-| `dialect/` | `telegram-dialect`, 곧 `telegram-html` 방언: 마크다운을 Telegram HTML로 변환, 구조 검사, 접기, 메시지 분할 |
-| `picture/` | `telegram-picture`, 그림을 읽고 다시 그리는 부분: 형식, 투명도, Telegram이 사진으로 받는 업로드, 크기 제한 안에 맞춘 그림 |
+| `dialect/` | `telegram-dialect`, 곧 `telegram-html` 방언: `bmo-text`의 마크다운 읽기에 사람 주소 링크, 긴 메시지 접기, 메시지 분할을 더함 |
+| `picture/` | `telegram-picture`, `bmo-app-picture`로 그림을 Telegram에 맞게 준비: Telegram이 사진으로 받는 업로드, 크기 제한 안에 맞춘 그림 |
 | `reader/` | 사람용 프로그램. 노드가 돌리는 시스템마다 실행 파일 하나로 컴파일되어 그 사람의 노드에서 MTProto로 계정을 유지하는 bun 패키지이며, 테스트는 `reader/tests/`에 있음 |
 | `tools/` | 배포가 설치하는 호스티드 도구: 서비스를 통해 한 채팅의 최근 메시지를 한 사람 본인의 턴에서, 관계 저장소가 볼 수 있다고 답한 방만 가져옴 |
 | `policy/` | 프로바이더의 고정 수치와 영어 문구: 한도, 거부, 자리표시자 |

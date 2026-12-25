@@ -13,8 +13,8 @@ Telegram のチャットプロバイダー `bmo-telegram` です。ベースラ�
 | フォルダー | 内容 |
 |---|---|
 | `src/` | サービス自身のパッケージ:プロバイダー、Bot API 接続、ルート |
-| `dialect/` | `telegram-dialect`、すなわち `telegram-html` 方言:Markdown から Telegram の HTML への変換、構造チェック、折りたたみ、メッセージへの分割 |
-| `picture/` | `telegram-picture`、画像の読み取りと再描画:形式、透過、Telegram が写真として受け付けるアップロード、サイズ内に収めた画像 |
+| `dialect/` | `telegram-dialect`、すなわち `telegram-html` 方言:`bmo-text` の Markdown 読み取りに、人のアドレスのリンク、長いメッセージの折りたたみ、メッセージへの分割を加えたもの |
+| `picture/` | `telegram-picture`、`bmo-app-picture` で画像を Telegram 向けに整える:Telegram が写真として受け付けるアップロード、サイズ内に収めた画像 |
 | `reader/` | 本人用プログラム。ノードが動かすシステムごとに一つの実行ファイルへコンパイルされ、その人のノードで MTProto によりアカウントを保持する bun パッケージで、テストは `reader/tests/` にある |
 | `tools/` | デプロイが配置するホステッドツール:サービス経由で一つのチャットの最近のメッセージを、本人のターンで、関係ストアが閲覧を認めるルームに限り取得する |
 | `policy/` | プロバイダーの固定値と英語の文言:上限、拒否、プレースホルダー |

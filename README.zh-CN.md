@@ -12,8 +12,8 @@ Telegram 聊天提供方 `bmo-telegram`。它通过基础库 `bmo-chat` 的聊�
 | 文件夹 | 内容 |
 |---|---|
 | `src/` | 服务自身的包:提供方、Bot API 连接及其路由 |
-| `dialect/` | `telegram-dialect`，即 `telegram-html` 方言:把 Markdown 转为 Telegram 的 HTML、结构检查、折叠以及拆分为多条消息 |
-| `picture/` | `telegram-picture`，图片的读取与重绘:类型、透明度、Telegram 作为照片接收的上传，以及控制在大小限制内的图片 |
+| `dialect/` | `telegram-dialect`，即 `telegram-html` 方言:在 `bmo-text` 的 Markdown 读取上加入个人地址链接、长消息折叠以及拆分为多条消息 |
+| `picture/` | `telegram-picture`，用 `bmo-app-picture` 为 Telegram 准备图片:Telegram 作为照片接收的上传，以及控制在大小限制内的图片 |
 | `reader/` | 本人程序，一个 bun 包，为节点运行的每种系统编译成一个可执行文件，在本人的节点上通过 MTProto 保持其账号，测试位于 `reader/tests/` |
 | `tools/` | 部署时安装的托管工具:在本人的回合中，通过服务获取关系存储允许其查看的某个聊天的近期消息 |
 | `policy/` | 提供方的固定数值和英文文案:限额、拒绝和占位符 |
