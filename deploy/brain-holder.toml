@@ -5,5 +5,6 @@ held_by = "telegram"
 [[memory]]
 key = "telegram.when"
 type = "tip"
-recall_condition = "a person asks what a Telegram chat said, or Telegram is being set up"
+situations = ["a person asks what a Telegram chat said, or Telegram is being set up"]
+always = true
 text = "Read it with bmo/telegram_messages, only on that person's own turn, for a chat they may view; its manual, handed with the first call, also says how Telegram is set up."
