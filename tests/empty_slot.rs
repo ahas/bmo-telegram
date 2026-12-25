@@ -24,7 +24,10 @@ const PATIENCE: Duration = Duration::from_secs(20);
 type Heard = UnboundedSender<(String, Value)>;
 
 // A stand-in that reports each request by `method path` and answers what `answer` makes of it.
-async fn stand_in(heard: Heard, answer: impl Fn(&str, &Value) -> Response + Clone + Send + Sync + 'static) -> String {
+async fn stand_in(
+  heard: Heard,
+  answer: impl Fn(&str, &Value) -> Response + Clone + Send + Sync + 'static,
+) -> String {
   let router = Router::new().fallback(move |request: Request| {
     let (heard, answer) = (heard.clone(), answer.clone());
 
@@ -78,7 +81,10 @@ async fn bot_api(heard: Heard) -> String {
 }
 
 // The first request heard that `wanted` takes.
-async fn until(heard: &mut UnboundedReceiver<(String, Value)>, wanted: impl Fn(&str, &Value) -> bool) -> Value {
+async fn until(
+  heard: &mut UnboundedReceiver<(String, Value)>,
+  wanted: impl Fn(&str, &Value) -> bool,
+) -> Value {
   tokio::time::timeout(PATIENCE, async {
     loop {
       let (asked, body) = heard.recv().await.expect("the stand-ins serve");
@@ -103,13 +109,16 @@ async fn with_no_machines_the_service_starts_and_the_bot_hears_and_answers() {
   })
   .await;
   let receiver = stand_in(heard_receiver, |asked, body| {
-    let room = json!({ "id": ROOM, "listened": true, "read": false, "oldestMessageId": null, "oldestSentAt": null });
+    let room =
+      json!({ "id": ROOM, "listened": true, "read": false, "oldestMessageId": null, "oldestSentAt": null });
 
     match asked.split_once(' ').unwrap_or_default() {
       ("GET", "/accounts") => Json(json!({ "items": [], "more": false })).into_response(),
       ("GET", "/rooms") => Json(json!({ "items": [room], "more": false })).into_response(),
       ("GET", path) if path == format!("/rooms/{ROOM}") => Json(room).into_response(),
-      (method, _) if method == Method::PUT.as_str() => (StatusCode::CREATED, Json(body.clone())).into_response(),
+      (method, _) if method == Method::PUT.as_str() => {
+        (StatusCode::CREATED, Json(body.clone())).into_response()
+      }
       _ => Json(json!({})).into_response(),
     }
   })
@@ -152,7 +161,10 @@ async fn with_no_machines_the_service_starts_and_the_bot_hears_and_answers() {
   assert!(serving.await.expect("the service says it serves"), "the service ended before it served");
 
   until(&mut asked_of_account, |asked, _| asked == "GET /attachments").await;
-  until(&mut handed, |asked, body| asked.starts_with("PUT ") && body.to_string().contains("ping")).await;
+  until(&mut handed, |asked, body| {
+    asked.starts_with("PUT ") && body.to_string().contains("ping")
+  })
+  .await;
 
   let answer = reqwest::Client::new()
     .post(format!("http://127.0.0.1:{port}/sends"))
