@@ -1,6 +1,6 @@
 //! What one Telegram message holds: a voice's reading folded under it.
 
-use telegram_dialect::js::units;
+use bmo_text::js::units;
 use telegram_dialect::telegram::{CAPTION_LIMIT, transcript_parts};
 
 #[test]

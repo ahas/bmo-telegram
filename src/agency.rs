@@ -143,7 +143,7 @@ impl Agency {
       token_file: PathBuf::from(&values[1]),
       secrets: PathBuf::from(&values[2]),
       store_pauses: STORE_PAUSES.to_vec(),
-      data_root: identity::data_root(),
+      data_root: bmo_chain::data_root(),
     })
   }
 

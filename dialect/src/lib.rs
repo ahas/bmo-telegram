@@ -1,14 +1,34 @@
-//! The `telegram-html` dialect (docs/telegram.md, 「The dialect」): the agent's markdown read line for line into
-//! Telegram's HTML and plain text, the structure check every markup is read by, the fold, and the division into
-//! messages. Every length here is counted as Telegram counts it, in UTF-16 units.
+//! The `telegram-html` dialect (docs/telegram.md, 「The dialect」): `bmo-text`'s reading of the agent's markdown
+//! with what Telegram adds to it, a person's own address as a link, a fold only for a long message and the
+//! division at one message's limit. Every length here is counted as Telegram counts it, in UTF-16 units.
 
-pub mod format;
-pub mod js;
-pub mod markdown;
 pub mod telegram;
-pub mod web_address;
 
 use bmo_chat::{ChatDialect, ChatDialectLimits, ChatMarkup};
+use bmo_text::markdown::{
+  Converted, Reading, convert_markdown_with, long_enough_to_fold, markdown_parts_with,
+};
+use bmo_text::{format, markdown};
+
+// Telegram names a person by their own address, `tg://user?id=` and their number.
+const READING: Reading = Reading {
+  person_addresses: true,
+};
+
+/// Markdown read for Telegram, a person's own address a link.
+pub fn convert_markdown(source: &str) -> Converted {
+  convert_markdown_with(source, READING)
+}
+
+/// The message folded, or none where it is too short for a fold, or there is too little to hide for one.
+pub fn folded_markup(converted: &Converted) -> Option<String> {
+  long_enough_to_fold(converted).then(|| markdown::folded_markup(converted)).flatten()
+}
+
+/// A longer text divided into consecutive messages under `limit` UTF-16 units.
+pub fn markdown_parts(text: &str, limit: usize) -> Vec<String> {
+  markdown_parts_with(text, limit, READING)
+}
 
 /// The most pictures Telegram puts in one album.
 pub const ALBUM_LIMIT: usize = 10;
@@ -48,7 +68,7 @@ impl ChatDialect for TelegramHtml {
   }
 
   fn convert(&self, markdown: &str) -> ChatMarkup {
-    let converted = markdown::convert_markdown(markdown);
+    let converted = convert_markdown(markdown);
 
     ChatMarkup {
       markup: converted.markup,
@@ -58,7 +78,7 @@ impl ChatDialect for TelegramHtml {
   }
 
   fn parts(&self, markdown: &str) -> Vec<String> {
-    markdown::telegram_parts(markdown)
+    markdown_parts(markdown, telegram::TEXT_LIMIT)
   }
 
   fn fault(&self, markup: &str) -> Option<String> {
@@ -66,7 +86,7 @@ impl ChatDialect for TelegramHtml {
   }
 
   fn fold(&self, markdown: &str) -> Option<String> {
-    markdown::folded_markup(&markdown::convert_markdown(markdown))
+    folded_markup(&convert_markdown(markdown))
   }
 
   fn visible(&self, markup: &str) -> String {

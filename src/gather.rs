@@ -10,10 +10,11 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use bmo_app_picture::raster_type;
 use bmo_chat::{ChatFileKind, FileBody, MessageFile};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use telegram_picture::{Keeping, kept, raster_type};
+use telegram_picture::{Keeping, kept};
 
 use crate::bot_api::{BotApi, DOWNLOAD_LIMIT};
 use crate::file_ids::FileIds;

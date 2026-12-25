@@ -6,7 +6,8 @@ use reqwest::Method;
 use reqwest::header::CONTENT_TYPE;
 use serde_json::Value;
 
-use crate::identity::{Retried, refused};
+use crate::identity::refused;
+use bmo_chain::Retried;
 
 /// A service reached over HTTP: its base address and what a call on it carries.
 #[derive(Debug, Clone)]

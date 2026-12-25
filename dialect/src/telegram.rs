@@ -3,7 +3,7 @@
 
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::js::units;
+use bmo_text::js::units;
 
 /// One message's text.
 pub const TEXT_LIMIT: usize = 4096;
@@ -36,7 +36,7 @@ pub fn transcript_parts(text: &str) -> Vec<String> {
     parts.done.push(parts.part);
   }
 
-  parts.done.iter().map(|part| crate::format::expandable(part)).collect()
+  parts.done.iter().map(|part| bmo_text::format::expandable(part)).collect()
 }
 
 // The parts a reading is folded into as it is read: those done, the one being filled, and how far it may run.

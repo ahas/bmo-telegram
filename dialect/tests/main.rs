@@ -2,8 +2,5 @@
 //! module of it, sharing the process.
 
 mod dialect;
-mod format;
-mod js;
-mod markdown;
+mod readings;
 mod telegram;
-mod web_address;

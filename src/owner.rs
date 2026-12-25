@@ -13,8 +13,8 @@ use bmo_chat::{
   AlbumItem, ChatFailure, ChatMention, ChatRefusal, ChatSend, ChatSendRequest, ChatSendResult, ChatSent,
   ChatVoice, FileItem, MissedPicture, MissedPictureReason,
 };
+use bmo_text::js;
 use telegram_dialect::ALBUM_LIMIT;
-use telegram_dialect::js;
 
 use crate::compose::{
   Part, Said, avatar_caption, avatar_text_parts, caption, mentioning, quoted_or_written, text_parts,

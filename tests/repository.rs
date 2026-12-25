@@ -1,11 +1,9 @@
-//! Checks that span the repository (docs/checks.md): what the reader may depend on, the layout and
-//! manifests, and what no tracked file may hold
-//! (Hangul, and the names a list kept outside the repository gives). Personal data is held by the testbed's
-//! `personal-data` check (docs/PERSONAL-DATA.md).
+//! Checks that span the repository (docs/checks.md): what the reader may depend on, the manifests, and that no
+//! tracked file holds Hangul. Layout, names and personal data are the testbed's quick checks.
 
 use std::fs;
 use std::io::ErrorKind;
-use std::path::{Component, Path};
+use std::path::Path;
 use std::process::Command;
 
 use serde_json::Value;
@@ -36,10 +34,6 @@ const READER_DEPENDENCY_TABLES: [&str; 4] =
 
 /// Version specifiers that reach into another checkout or workspace instead of a registry.
 const LOCAL_SPECIFIERS: [&str; 4] = ["workspace:", "file:", "link:", "portal:"];
-
-/// The variable naming the file of names no tracked file may hold: agents', people's and machines'. No
-/// repository keeps such a list, so it is read from outside the checkout (docs/checks.md).
-const NAMES_LIST: &str = "BMO_NAMES_LIST";
 
 /// The one language pack that holds Hangul: the console's Korean words of this road.
 const KOREAN_PACK: &str = "lang/attached/ko.toml";
@@ -99,32 +93,6 @@ fn is_hangul(character: char) -> bool {
   HANGUL.iter().any(|&(first, last)| (first..=last).contains(&point))
 }
 
-fn is_word_character(character: char) -> bool {
-  character.is_alphanumeric() || character == '_'
-}
-
-/// Whether `word` stands in `text` as a whole word, not as part of a longer one.
-fn holds_word(text: &str, word: &str) -> bool {
-  text.match_indices(word).any(|(start, found)| {
-    let before = text[..start].chars().next_back();
-    let after = text[start + found.len()..].chars().next();
-    !before.is_some_and(is_word_character) && !after.is_some_and(is_word_character)
-  })
-}
-
-fn names_list(names: &toml::Table, from: &str, key: &str) -> Vec<String> {
-  names
-    .get(key)
-    .and_then(toml::Value::as_array)
-    .map(|listed| {
-      listed
-        .iter()
-        .map(|name| name.as_str().unwrap_or_else(|| panic!("{from}: `{key}` lists strings")).to_owned())
-        .collect()
-    })
-    .unwrap_or_default()
-}
-
 #[test]
 fn another_build_tools_manifest_stands_only_in_the_reader() {
   let found: Vec<String> = tracked_files()
@@ -159,18 +127,6 @@ fn the_reader_depends_on_no_bmo_package_and_no_other_checkout() {
   assert!(refused.is_empty(), "the reader reaches outside itself: {refused:?}");
 }
 
-#[test]
-fn no_directory_is_named_after_its_parent() {
-  let twins: Vec<String> = tracked_files()
-    .into_iter()
-    .filter(|path| {
-      let parts: Vec<Component> = Path::new(path).components().collect();
-      parts.windows(2).take(parts.len().saturating_sub(2)).any(|pair| pair[0] == pair[1])
-    })
-    .collect();
-  assert!(twins.is_empty(), "these paths repeat a directory inside itself: {twins:?}");
-}
-
 /// Whether `path` is one of the README's languages at the root, `README.md` or `README.<language>.md`, each
 /// opening with the line that names every language in its own script.
 fn is_readme(path: &str) -> bool {
@@ -186,39 +142,4 @@ fn no_hangul_in_tracked_files() {
     .map(|(path, _)| path)
     .collect();
   assert!(found.is_empty(), "tracked files holding Hangul: {found:?}");
-}
-
-/// The names list, as `BMO_NAMES_LIST` names it: `words` matched as whole words ignoring case,
-/// `exact_words` as whole words with their case kept, `anywhere` matched anywhere (a Korean name takes its
-/// particles with no space between), and `allowed`, terms of another unit's protocol that carry a name as
-/// part of themselves, set aside before the names are matched. Where no list is named, the names are not
-/// checked here and the run says so.
-#[test]
-fn no_listed_names_in_tracked_files() {
-  let Some(from) = std::env::var_os(NAMES_LIST) else {
-    eprintln!("{NAMES_LIST} names no list; the names were not checked");
-    return;
-  };
-  let from = from.to_string_lossy().into_owned();
-  let names: toml::Table = fs::read_to_string(&from)
-    .unwrap_or_else(|error| panic!("{from} is unreadable: {error}"))
-    .parse()
-    .unwrap_or_else(|error| panic!("{from} is not TOML: {error}"));
-  let words: Vec<String> =
-    names_list(&names, &from, "words").iter().map(|name| name.to_lowercase()).collect();
-  let exact_words = names_list(&names, &from, "exact_words");
-  let anywhere = names_list(&names, &from, "anywhere");
-  let allowed = names_list(&names, &from, "allowed");
-  let mut found = Vec::new();
-  for (path, text) in tracked_texts() {
-    let text = allowed.iter().fold(text, |text, term| text.replace(term.as_str(), " "));
-    let lowered = text.to_lowercase();
-    let held = words
-      .iter()
-      .filter(|name| holds_word(&lowered, name))
-      .chain(exact_words.iter().filter(|name| holds_word(&text, name)))
-      .chain(anywhere.iter().filter(|name| text.contains(name.as_str())));
-    found.extend(held.map(|name| format!("{path}: {name}")));
-  }
-  assert!(found.is_empty(), "listed names in tracked files: {found:?}");
 }

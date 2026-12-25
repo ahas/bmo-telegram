@@ -6,6 +6,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+use bmo_app_picture::raster_type;
 use bmo_chat::{
   AlbumItem, ChatRefusal, ChatSendResult, ChatSent, FileBody, FileItem, MissedPicture, MissedPictureReason,
 };
@@ -13,7 +14,7 @@ use reqwest::multipart::{Form, Part as Field};
 use serde::Serialize;
 use serde_json::{Value, json};
 use telegram_dialect::ALBUM_LIMIT;
-use telegram_picture::{for_upload, raster_type};
+use telegram_picture::for_upload;
 
 use crate::bot_api::{Answered, flood_wait, reply_field, reply_parameters};
 use crate::compose::{Part, caption};

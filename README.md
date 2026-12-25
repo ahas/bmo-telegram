@@ -14,8 +14,8 @@ words.
 | Folder | Holds |
 |---|---|
 | `src/` | the service's own package: the provider, its Bot API connection and its routes |
-| `dialect/` | `telegram-dialect`, the `telegram-html` dialect: markdown into Telegram's HTML, the structure check, the fold and the division into messages |
-| `picture/` | `telegram-picture`, a picture read and redrawn: its type, its transparency, an upload Telegram takes as a photo, and a picture kept inside its size |
+| `dialect/` | `telegram-dialect`, the `telegram-html` dialect: `bmo-text`'s markdown reading with a person's address as a link, the fold of a long message and the division into messages |
+| `picture/` | `telegram-picture`, a picture readied for Telegram with `bmo-app-picture`: an upload Telegram takes as a photo, and a picture kept inside its size |
 | `reader/` | the person's program, a bun package compiled into one executable for each system a node runs, holding a person's account over MTProto on their node, with its tests in `reader/tests/` |
 | `tools/` | the hosted tool the deployment places: one chat's recent messages through the service, for a person's own turn and the rooms the relation store lets them view |
 | `policy/` | the provider's fixed numbers and English words: its limits, refusals and placeholders |

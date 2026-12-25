@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use clap::{Parser, Subcommand};
 
-use bmo_chat::{ChatProvider, ChatReceiver, ChatReceiverLink};
+use bmo_chat::{ChatProvider, ChatReceiver, ChatReceiverLink, ReceiverLinks};
 use bmo_telegram::accounts::Accounts;
 use bmo_telegram::admission::KeyedCallers;
 use bmo_telegram::agency::Agency;
@@ -21,7 +21,6 @@ use bmo_telegram::own_numbers::OwnNumbers;
 use bmo_telegram::people::People;
 use bmo_telegram::person_rooms::PersonRooms;
 use bmo_telegram::provider::TelegramProvider;
-use bmo_telegram::receiver_link::ReceiverLinks;
 use bmo_telegram::relations::AccountService;
 use bmo_telegram::routes::service;
 use bmo_telegram::seam::{Seam, Standing};
@@ -194,7 +193,7 @@ async fn serve() -> Result<(), String> {
   );
   // The link reads the provider's declaration at each typing mark and presence change, and drops one whose
   // capability the provider does not declare now.
-  let data_root = identity::data_root();
+  let data_root = bmo_chain::data_root();
   let linked = |token: &str| {
     ChatReceiverLink::new(config.receiver_url.as_str(), token)
       .with_road(bmo_app_transport::apply)
@@ -202,8 +201,10 @@ async fn serve() -> Result<(), String> {
   };
   // Under the unit's key first, with the receiver's token behind it; the token alone where no key is held.
   let links = match identity::key(data_root.as_deref()) {
-    Some(key) => ReceiverLinks::new(linked(&key), Some(linked(&config.receiver_token))),
-    None => ReceiverLinks::new(linked(&config.receiver_token), None),
+    Some(key) => {
+      ReceiverLinks::new(linked(&key), Some(linked(&config.receiver_token)), || identity::RECEIVER.say())
+    }
+    None => ReceiverLinks::new(linked(&config.receiver_token), None, || {}),
   };
   let receiver: Arc<dyn ChatReceiver> = Arc::new(links);
   let seam = Arc::new(Seam {
@@ -226,7 +227,7 @@ async fn serve() -> Result<(), String> {
   let on = config.port.clone()?;
   let listener = tokio::net::TcpListener::bind(("127.0.0.1", on)).await.map_err(|why| why.to_string())?;
   let callers = AccountService::from_environment()
-    .map(|account| Arc::new(KeyedCallers::new(account).keyed(identity::data_root())));
+    .map(|account| Arc::new(KeyedCallers::new(account).keyed(bmo_chain::data_root())));
 
   if let (Some(callers), Some(data_root)) = (callers.clone(), data_root) {
     tokio::spawn(async move {

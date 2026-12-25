@@ -140,7 +140,7 @@ impl AccountService {
 /// The relations the environment names: the account service's where it names one, else none answered.
 pub fn from_environment() -> std::sync::Arc<dyn Relations> {
   match AccountService::from_environment() {
-    Some(service) => std::sync::Arc::new(ServiceRelations::new(service).keyed(identity::data_root())),
+    Some(service) => std::sync::Arc::new(ServiceRelations::new(service).keyed(bmo_chain::data_root())),
     None => std::sync::Arc::new(Unnamed),
   }
 }

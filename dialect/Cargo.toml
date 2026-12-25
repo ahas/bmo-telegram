@@ -10,9 +10,8 @@ autotests = false
 
 [dependencies]
 bmo-chat.workspace = true
-regex.workspace = true
+bmo-text.workspace = true
 unicode-segmentation.workspace = true
-url.workspace = true
 
 [[test]]
 name = "main"

@@ -104,7 +104,7 @@ declaration of `relations.toml` needs the key and is not repeated without it.
 
 ### The chat protocol's receiver routes
 
-The provider reaches the receiver only through bmo-chat's `ChatReceiverLink`, at the receiver's base address,
+The provider reaches the receiver only through bmo-chat's `ReceiverLinks`, at the receiver's base address,
 under the unit's key and, where that is refused, over a second link with the receiver's token. It holds no client
 of its own for the receiver.
 

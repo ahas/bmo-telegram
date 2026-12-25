@@ -15,7 +15,6 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::config::given;
-use crate::identity;
 use crate::machines::{Machines, NodeRuns, RunFailure};
 use crate::policy::{POLICY, fill};
 use crate::relations::AccountService;
@@ -323,7 +322,7 @@ impl People {
       format!("the road to people's nodes is not configured: {} not set", missing.join(", "))
     });
 
-    Self::over(config, Machines::new(AccountService::from_environment(), identity::data_root()))
+    Self::over(config, Machines::new(AccountService::from_environment(), bmo_chain::data_root()))
   }
 
   /// The road over `machines`, standing on `config`.

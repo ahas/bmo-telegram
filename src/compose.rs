@@ -5,12 +5,13 @@
 //! avatar's words go out behind its prefix, each part short enough to hold it (docs/telegram.md, 「The avatar」).
 
 use bmo_chat::{ChatMention, ChatSendResult};
-use telegram_dialect::format::{escape_html, markup_fault};
+use bmo_text::format::{escape_html, markup_fault};
 
 use crate::avatar::without_prefix;
-use telegram_dialect::js::units;
-use telegram_dialect::markdown::{Converted, convert_markdown, folded_markup, markdown_parts};
+use bmo_text::js::units;
+use bmo_text::markdown::Converted;
 use telegram_dialect::telegram::TEXT_LIMIT;
+use telegram_dialect::{convert_markdown, folded_markup, markdown_parts};
 
 /// One message's worth of words: the HTML it is sent as, where it carries marks the plain text does not and
 /// they are sound, and the plain text it is sent as otherwise or where Telegram refuses the markup.

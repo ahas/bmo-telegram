@@ -34,7 +34,6 @@ pub mod policy;
 pub mod provider;
 pub mod reader;
 pub mod reading;
-pub mod receiver_link;
 pub mod relations;
 pub mod renumbered;
 pub mod routes;

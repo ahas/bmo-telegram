@@ -112,8 +112,9 @@
   are nesting Telegram forbids.
 - **Fences** may also be three tildes, and the language named on the opening line becomes the
   block's. The fence lines disappear; an unclosed fence is a code block to the end of the text.
-- **Links.** An address that is not http or https does not become a link; the address is written
-  out after the text. The image mark also becomes a link.
+- **Links.** An address that is neither http or https nor a person's own, `tg://user?id=` and their
+  number, does not become a link; the address is written out after the text. The image mark also
+  becomes a link.
   - A bare address stays as characters, and Telegram shows it as a link on its own. Where a Korean
     letter follows it with no space, directly or after a bracket closing right behind it, it becomes a
     link ending before that letter and any bracket it did not open, since Telegram would read the

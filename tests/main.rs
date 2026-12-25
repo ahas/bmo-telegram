@@ -19,7 +19,6 @@ mod picture_sends;
 mod policy;
 mod quotes;
 mod reading;
-mod receiver_link;
 mod relations;
 mod renumbered;
 mod repository;

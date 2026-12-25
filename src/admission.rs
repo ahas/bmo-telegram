@@ -103,23 +103,11 @@ impl KeyedCallers {
   // `POST /callers/check` under the unit's key and, where the account service refuses that, without it.
   async fn verdict(&self, key: &str, relation: &str, object: &str) -> Result<Verdict, String> {
     let own = identity::key(self.data_root.as_deref());
-    let keyed = own.is_some();
-    let verdict = self.chain()?.keyed(own).check_caller(key, relation, object, None).await;
-    // The chain client says a refusal's status in these words and no other way.
-    let refused = |why: &String| {
-      [401, 403]
-        .iter()
-        .any(|status| *why == format!("the account service answered {status} to the caller check"))
-    };
-
-    match verdict {
-      Err(why) if keyed && refused(&why) => {
-        identity::ACCOUNT_SERVICE.say();
-
-        self.chain()?.check_caller(key, relation, object, None).await
-      }
-      other => other,
-    }
+    self
+      .chain()?
+      .keyed(own)
+      .check_caller_retried(key, relation, object, None, || identity::ACCOUNT_SERVICE.say())
+      .await
   }
 
   /// Whether the unit behind `key` holds `relation` on `object`.
