@@ -20,3 +20,7 @@ capabilities = ["room.tools"]
 
 [entry.hints]
 read_only = true
+
+# A supervisor that holds one room alone is not given this entry.
+[entry.facts]
+lists.beyond_room = {}
