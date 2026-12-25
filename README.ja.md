@@ -34,6 +34,7 @@ Telegram のチャットプロバイダー `bmo-telegram` です。ベースラ�
 | `docs/api.md` | プロバイダーの固定された公開 API:チャットプロトコルのルート、ワイヤー形式、ページ。同じ契約を機械可読な形にした `docs/openapi.json` |
 | `docs/boundary-api.md` | 境界:提供するルート、レシーバーと `agency/machines` への呼び出し、実行を介した接点、設定 |
 | `docs/telegram.md` | プロバイダー:宣言、ルームの読み方、各送信の動作、アカウントの声、`telegram-html` 方言 |
+| `docs/markup.md` | Telegram の HTML:有効な形式と、各 Markdown 記号の変換先 |
 | `docs/people.md` | 本人のアカウント:読むアカウント、それを使う呼び出し、ノードのプログラム、サインイン、番号 |
 | `docs/reader.md` | 常駐プログラム:読んで渡すもの、接続、履歴の走査、プロフィール画像、そして TypeScript である理由 |
 | `docs/tools.md` | ホステッドツール:エントリー、引数、誰のターンとして読むか、プロバイダーへの到達先 |

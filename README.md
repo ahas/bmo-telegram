@@ -35,6 +35,7 @@ deployed), `install.toml` (what installing it on a fresh machine needs, which `b
 | `docs/api.md` | The provider's fixed public API: the chat protocol's routes, its wire and its pages, and `docs/openapi.json`, the same contract in machine form |
 | `docs/boundary-api.md` | The boundary: the routes served, the calls made on the receiver and `agency/machines`, the seam over runs, the configuration |
 | `docs/telegram.md` | The provider: its declaration, how it reads a room, what each send does, the account's voice, the `telegram-html` dialect |
+| `docs/markup.md` | Telegram's HTML: what is valid in it and what each markdown mark becomes |
 | `docs/people.md` | A person's own account: the accounts read, the calls that take it, the program on the node, signing in, numbers |
 | `docs/reader.md` | The resident: what it reads and hands over, connecting, the history walk, profile pictures, and why it is TypeScript |
 | `docs/tools.md` | The hosted tool: its entry, arguments, whose turn it reads for, and where the provider is reached |

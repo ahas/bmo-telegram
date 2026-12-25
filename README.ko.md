@@ -34,6 +34,7 @@ Telegram 역할을 합니다. 지원하는 읽기 모드, 할 수 있는 일, �
 | `docs/api.md` | 프로바이더의 고정된 공개 API: 채팅 프로토콜의 라우트, 전송 형식, 페이지. 같은 계약을 기계가 읽는 형태로 담은 `docs/openapi.json` |
 | `docs/boundary-api.md` | 경계: 제공하는 라우트, 리시버와 `agency/machines` 에 대한 호출, 실행을 통한 접점, 설정 |
 | `docs/telegram.md` | 프로바이더: 선언, 방을 읽는 방식, 각 전송의 동작, 계정의 목소리, `telegram-html` 방언 |
+| `docs/markup.md` | Telegram의 HTML: 유효한 형식과 마크다운 표시가 각각 무엇이 되는지 |
 | `docs/people.md` | 사람 본인의 계정: 읽는 계정, 계정을 쓰는 호출, 노드의 프로그램, 로그인, 번호 |
 | `docs/reader.md` | 상주 프로그램: 읽고 넘기는 것, 연결, 기록 탐색, 프로필 사진, 그리고 TypeScript인 이유 |
 | `docs/tools.md` | 호스티드 도구: 진입점, 인자, 누구의 턴으로 읽는지, 프로바이더에 닿는 위치 |

@@ -613,7 +613,8 @@ the agent's by the avatar prefix, and the person's own words, in `human-reader`,
 
 ## The dialect: `telegram-html`
 
-The agent's markdown becomes Telegram's HTML. The dialect has:
+The agent's markdown becomes Telegram's HTML; what is valid there and what each mark becomes is
+`docs/markup.md`. The dialect has:
 
 | Member | Value |
 |---|---|

@@ -32,6 +32,7 @@ Telegram 聊天提供方 `bmo-telegram`。它通过基础库 `bmo-chat` 的聊�
 | `docs/api.md` | 提供方固定的公开 API:聊天协议的路由、线上格式和页面;以及以机器可读形式描述同一契约的 `docs/openapi.json` |
 | `docs/boundary-api.md` | 边界:提供的路由、对接收端和 `agency/machines` 的调用、经由运行的接缝，以及配置 |
 | `docs/telegram.md` | 提供方:声明、读取房间的方式、每种发送的行为、账号的声音，以及 `telegram-html` 方言 |
+| `docs/markup.md` | Telegram 的 HTML:哪些写法有效，以及各个 Markdown 标记变成什么 |
 | `docs/people.md` | 本人的账号:所读的账号、使用它的调用、节点上的程序、登录，以及编号 |
 | `docs/reader.md` | 常驻程序:所读和所交出的内容、连接、历史遍历、头像，以及为何使用 TypeScript |
 | `docs/tools.md` | 托管工具:入口、参数、为谁的回合读取，以及到达提供方的位置 |
