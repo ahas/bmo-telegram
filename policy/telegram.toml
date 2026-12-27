@@ -75,9 +75,9 @@ sticker_unset = "No sticker set is configured."
 # by.
 mode_down = "Telegram's {mode} mode is not running: {why}."
 mode_missing = "Telegram does not read by that mode"
-# A send in a person's own account of a {verb} it does not carry: it takes words, files, the typing mark, a
+# A send in a person's own account of a {verb} it does not carry: it takes words, files, a voice, the typing mark, a
 # delete, a reaction, a pin and an edit alone.
-owner_verb = "A person's own account sends only text, photos, albums, documents, audio, the typing mark, deletes, reactions, pins and edits, not {verb}."
+owner_verb = "A person's own account sends only text, photos, albums, documents, audio, voice messages, the typing mark, deletes, reactions, pins and edits, not {verb}."
 # A reaction or a pin, the {verb}, in the avatar's voice: it carries no words, so nothing could mark it as the
 # agent's rather than the person's own.
 avatar_unmarked = "A {verb} in the avatar's voice would carry no mark of the agent and read as the person's own, so the person's account does not make it."

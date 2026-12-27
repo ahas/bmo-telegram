@@ -1,9 +1,9 @@
 //! The bot account's files (docs/telegram.md, 「Sends」): what a sound's bytes are, read off their first bytes —
 //! the extension it is named with and the type it goes up under; Telegram wants OGG/Opus for a voice, which is
-//! what a synthesiser writes — and a document, an audio file and a voice sent, the voice with the reading
-//! actually spoken folded under it.
+//! what a synthesiser writes — and a document, an audio file and a voice sent, the voice with its caption or the
+//! reading actually spoken folded under it, and the files of a captioned send.
 
-use bmo_chat::FileBody;
+use bmo_chat::{ChatFailure, FileBody, FileItem};
 use regex::RegexBuilder;
 use reqwest::Body;
 use reqwest::multipart::{Form, Part as Field};
@@ -11,6 +11,9 @@ use serde_json::json;
 use telegram_dialect::telegram::transcript_parts;
 
 use crate::bot_api::{Answered, flood_wait, reply_field};
+use crate::compose::Part;
+use crate::owner::{Kind, kind_of, media_type};
+use crate::pictures::{Captioned, Media, tries};
 use crate::policy::POLICY;
 use crate::send::{Sent, Speaker, message_id, sent, turned_down};
 
@@ -54,6 +57,76 @@ struct Voiced<'a> {
   first: Option<&'a str>,
   shown: Option<&'a str>,
   reply_to: Option<i64>,
+}
+
+/// Why files did not go: Telegram turned them down, in its words where it said, or gave no answer.
+pub(crate) enum Unsent {
+  Refused(Option<String>),
+  Unanswered(ChatFailure),
+}
+
+// The method one file of a kind goes by, and the name it goes under there and in an album's media list.
+fn sent_as(kind: Kind) -> (&'static str, &'static str) {
+  match kind {
+    Kind::Audio => ("sendAudio", "audio"),
+    Kind::Video => ("sendVideo", "video"),
+    Kind::Photo | Kind::Animation | Kind::Document => ("sendDocument", "document"),
+  }
+}
+
+// The messages a call that went was answered with: an album's several, or the one.
+fn went_as(answered: &Answered) -> Vec<i64> {
+  let id = |message: &serde_json::Value| message.get("message_id").and_then(serde_json::Value::as_i64);
+
+  match &answered.result {
+    Some(serde_json::Value::Array(messages)) => messages.iter().filter_map(id).collect(),
+    Some(message) => id(message).into_iter().collect(),
+    None => Vec::new(),
+  }
+}
+
+// The method and form one try of a group of files goes up in: one file on its own, several as a media group.
+async fn files_form(
+  chat_id: i64,
+  group: &[&FileItem],
+  captioned: Captioned<'_>,
+  reply_to: Option<i64>,
+) -> Result<(&'static str, Form), ChatFailure> {
+  let mut form = reply_field(Form::new().text("chat_id", chat_id.to_string()), reply_to);
+  let (method, kind) = group
+    .first()
+    .map_or(sent_as(Kind::Document), |file| sent_as(kind_of(&file.mime, &file.name)));
+
+  if let [file] = group {
+    for (name, value) in captioned.fields() {
+      form = form.text(name, value);
+    }
+
+    return Ok((method, form.part(kind, item_part(file).await?)));
+  }
+
+  let media: Vec<Media> = (0..group.len())
+    .map(|at| Media::of(kind, format!("attach://f{at}"), (at == 0).then_some(captioned)))
+    .collect();
+
+  form = form.text("media", serde_json::to_string(&media)?);
+
+  for (at, file) in group.iter().enumerate() {
+    form = form.part(format!("f{at}"), item_part(file).await?);
+  }
+
+  Ok(("sendMediaGroup", form))
+}
+
+// A file of an album as a form's field, under its own name and type.
+async fn item_part(file: &FileItem) -> Result<Field, ChatFailure> {
+  let mut mime = media_type(&file.mime, &file.name);
+
+  if mime.is_empty() {
+    mime = "application/octet-stream".to_owned();
+  }
+
+  file_part(&file.bytes, &file.name, &mime).await
 }
 
 // The form one try of a voice goes up in, its caption read as the try asks for one or as the voice's own.
@@ -135,6 +208,53 @@ impl Speaker {
     Ok(sent(Some(went)))
   }
 
+  /// One album's worth of files of one kind, with the caption's markup and, where Telegram will not read it,
+  /// its plain text, a flood limit's wait taken as asked: the messages they went out as. Only an explicit
+  /// refusal of the caption is tried again, since files that may already have gone must not go twice.
+  pub(crate) async fn deliver_files(
+    &self,
+    chat_id: i64,
+    group: &[&FileItem],
+    caption: Option<&Part>,
+    reply_to: Option<i64>,
+  ) -> Result<Vec<i64>, Unsent> {
+    let mut captions = tries(caption).into_iter().peekable();
+
+    while let Some(&captioned) = captions.peek() {
+      let (method, form) = files_form(chat_id, group, captioned, reply_to)
+        .await
+        .map_err(|why| Unsent::Refused(Some(why.to_string())))?;
+      let answered = self
+        .call_form(method, form)
+        .await
+        .map_err(|why| Unsent::Unanswered(why.to_string().into()))?;
+
+      if answered.ok {
+        return Ok(went_as(&answered));
+      }
+
+      if let Some(wait) = flood_wait(&answered) {
+        tokio::time::sleep(wait).await;
+        continue;
+      }
+
+      let description = answered.description.as_deref().unwrap_or_default();
+
+      captions.next();
+
+      if captioned.html && answered.error_code == Some(400) && caption_refused(description) {
+        continue;
+      }
+
+      return Err(match turned_down(method, &answered) {
+        Ok(_) => Unsent::Refused(answered.description),
+        Err(why) => Unsent::Unanswered(why),
+      });
+    }
+
+    Err(Unsent::Refused(None))
+  }
+
   /// A file sent as a document under its own name.
   pub async fn document(
     &self,
@@ -162,9 +282,10 @@ impl Speaker {
     self.file("sendAudio", chat_id, field, "audio", reply_to).await
   }
 
-  /// A spoken line as a voice message, with the first part of the reading spoken as its caption and the rest as
-  /// quiet replies under it — its own caption the room reads only where no reading takes its place. A reading
-  /// that did not all go under a voice that went is the send's failure, naming the voice that went.
+  /// A spoken line as a voice message. Its own caption is what the room reads under it, the reading following as
+  /// quiet replies unless it says the same words; with no caption the first part of the reading is the caption
+  /// and the rest are the replies. A reading that did not all go under a voice that went is the send's failure,
+  /// naming the voice that went.
   pub async fn voice(
     &self,
     chat_id: i64,
@@ -175,9 +296,10 @@ impl Speaker {
   ) -> Sent {
     let (extension, mime) = audio_type(&sound_head(audio).await);
     let file_name = format!("voice.{extension}");
-    let mut parts = transcript.map(transcript_parts).unwrap_or_default();
-    let first = (!parts.is_empty()).then(|| parts.remove(0));
-    let shown = caption.filter(|caption| first.is_none() && !caption.trim().is_empty());
+    let shown = caption.filter(|caption| !caption.trim().is_empty());
+    let reading = transcript.filter(|read| shown.is_none_or(|shown| shown.trim() != read.trim()));
+    let mut parts = reading.map(transcript_parts).unwrap_or_default();
+    let first = (shown.is_none() && !parts.is_empty()).then(|| parts.remove(0));
     let voiced = Voiced {
       chat_id,
       audio,

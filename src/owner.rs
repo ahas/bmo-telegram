@@ -38,17 +38,21 @@ pub enum Kind {
   Document,
 }
 
-/// A file's kind: a JPEG or a PNG a photo, a GIF an animation, any other image a file kept whole, a video a
-/// video, a sound an audio, everything else a document.
-pub fn kind_of(mime: &str, name: &str) -> Kind {
+/// A file's media type in lower case: its own, or its name's where none came with it, empty where neither says.
+pub fn media_type(mime: &str, name: &str) -> String {
   let given = mime.trim().to_lowercase();
-  let guessed = if given.is_empty() {
+
+  if given.is_empty() {
     mime_guess::from_path(name).first_raw().unwrap_or_default().to_owned()
   } else {
     given
-  };
+  }
+}
 
-  match guessed.as_str() {
+/// A file's kind: a JPEG or a PNG a photo, a GIF an animation, any other image a file kept whole, a video a
+/// video, a sound an audio, everything else a document.
+pub fn kind_of(mime: &str, name: &str) -> Kind {
+  match media_type(mime, name).as_str() {
     "image/gif" => Kind::Animation,
     "image/jpeg" | "image/jpg" | "image/png" => Kind::Photo,
     video if video.starts_with("video/") => Kind::Video,
@@ -320,7 +324,7 @@ impl OwnerVoice<'_> {
   }
 
   /// One send in the person's account: words, a picture, a file, a sound or an album, each as the bot's send
-  /// would carry it, the typing mark, a delete, or a reaction, a pin or an edit in the person's own voice; any
+  /// would carry it, a voice as a sound under its caption or the words it says, the typing mark, a delete, or a reaction, a pin or an edit in the person's own voice; any
   /// other verb refused.
   pub async fn send(&self, request: &ChatSendRequest) -> Sent {
     let room = request.room_id;
@@ -366,6 +370,22 @@ impl OwnerVoice<'_> {
         })];
 
         self.album(room, &items, None, reply_to).await
+      }
+      ChatSend::Voice {
+        audio,
+        said,
+        caption,
+        ..
+      } => {
+        let (extension, mime) = audio_type(&sound_head(audio).await);
+        let items = [AlbumItem::File(FileItem {
+          name: format!("voice.{extension}"),
+          mime: mime.to_owned(),
+          bytes: audio.clone(),
+        })];
+        let words = caption.as_deref().filter(|caption| !caption.trim().is_empty()).unwrap_or(said);
+
+        self.album(room, &items, Some(words), reply_to).await
       }
       ChatSend::Typing { on } => self.typing(*on).await,
       ChatSend::Delete { message_id } => self.delete(room, *message_id).await,

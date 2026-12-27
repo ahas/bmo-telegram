@@ -1,7 +1,8 @@
 //! The bot account's pictures (docs/telegram.md, 「Sends」): a picture and an album, by address where Telegram
 //! fetches it and uploaded where it will not — a file under the picture root and a picture handed over inline
 //! go only uploaded — their caption in the dialect's markup, and a picture that did not go handed back with its
-//! reason. The bytes an upload carries are read and redrawn by `telegram-picture`.
+//! reason. The bytes an upload carries are read and redrawn by `telegram-picture`. An album's files that are no
+//! pictures follow them as `files` sends them.
 
 use std::path::Path;
 use std::time::Duration;
@@ -18,6 +19,8 @@ use telegram_picture::for_upload;
 
 use crate::bot_api::{Answered, flood_wait, reply_field, reply_parameters};
 use crate::compose::{Part, caption};
+use crate::files::Unsent;
+use crate::owner::{albums, kind_of, media_type};
 use crate::policy::POLICY;
 use crate::send::{Sent, Speaker, message_id, refused};
 
@@ -136,13 +139,13 @@ pub struct Redrawn {
 
 // A caption as one try sends it: its words and whether they are HTML.
 #[derive(Clone, Copy)]
-struct Captioned<'a> {
+pub(crate) struct Captioned<'a> {
   text: Option<&'a str>,
-  html: bool,
+  pub(crate) html: bool,
 }
 
 impl Captioned<'_> {
-  fn fields(&self) -> Vec<(&'static str, String)> {
+  pub(crate) fn fields(&self) -> Vec<(&'static str, String)> {
     let Some(text) = self.text else {
       return Vec::new();
     };
@@ -157,7 +160,7 @@ impl Captioned<'_> {
 }
 
 // The tries a caption is sent in: its marks where it carries any, then its plain text.
-fn tries(caption: Option<&Part>) -> Vec<Captioned<'_>> {
+pub(crate) fn tries(caption: Option<&Part>) -> Vec<Captioned<'_>> {
   let marked = caption.and_then(|caption| caption.markup.as_deref()).map(|markup| Captioned {
     text: Some(markup),
     html: true,
@@ -178,9 +181,9 @@ fn ways(by_address: bool) -> &'static [bool] {
   if by_address { &[false, true] } else { &[true] }
 }
 
-// One picture of an album in the media list it goes up in.
+// One picture or file of an album in the media list it goes up in.
 #[derive(Serialize)]
-struct Media<'a> {
+pub(crate) struct Media<'a> {
   #[serde(rename = "type")]
   kind: &'static str,
   media: String,
@@ -191,11 +194,11 @@ struct Media<'a> {
 }
 
 impl<'a> Media<'a> {
-  fn of(media: String, captioned: Option<Captioned<'a>>) -> Self {
+  pub(crate) fn of(kind: &'static str, media: String, captioned: Option<Captioned<'a>>) -> Self {
     let caption = captioned.and_then(|captioned| captioned.text);
 
     Self {
-      kind: "photo",
+      kind,
       media,
       caption,
       parse_mode: captioned.filter(|captioned| captioned.html && caption.is_some()).map(|_| "HTML"),
@@ -425,8 +428,9 @@ impl Speaker {
 
   /// Several pictures as one album — or as consecutive albums past Telegram's limit — with the caption on the
   /// first picture; one picture goes as a photo. A picture is never sent alone out of an album: what cannot go
-  /// in one is missed with why, and an album none of which goes is missed whole, nothing said in its place. The
-  /// message the first album went out as.
+  /// in one is missed with why, and a send none of which goes is missed whole, nothing said in its place. Files
+  /// that are no pictures follow in albums of their own kind, the caption and the reply on whatever goes out
+  /// first. The message that went out first.
   pub async fn album(
     &self,
     chat_id: i64,
@@ -437,14 +441,26 @@ impl Speaker {
     let root = self.sending.picture_root.as_deref();
     let mut missed: Vec<MissedPicture> = Vec::new();
     let mut sendable: Vec<Picture> = Vec::new();
+    let mut files: Vec<&FileItem> = Vec::new();
     let mut first: Option<i64> = None;
     let mut went_any = false;
     let part = markdown.map(caption);
 
     for item in items {
-      match Picture::of(root, item) {
-        Ok(picture) => sendable.push(picture),
-        Err(one) => missed.push(one),
+      match item {
+        AlbumItem::File(file) if !media_type(&file.mime, &file.name).starts_with("image/") => {
+          match file.bytes.size().await {
+            Ok(_) => files.push(file),
+            Err(why) => missed.push(MissedPicture {
+              address: file.name.clone(),
+              reason: POLICY.picture_failed(Some(&why.to_string())),
+            }),
+          }
+        }
+        _ => match Picture::of(root, item) {
+          Ok(picture) => sendable.push(picture),
+          Err(one) => missed.push(one),
+        },
       }
     }
 
@@ -487,6 +503,27 @@ impl Speaker {
           }
         }
       }
+    }
+
+    for group in albums(&files, |file| kind_of(&file.mime, &file.name), ALBUM_LIMIT) {
+      let caption = part.as_ref().filter(|_| !went_any);
+      let reply_to = reply_to.filter(|_| !went_any);
+      let fault = match self.deliver_files(chat_id, &group, caption, reply_to).await {
+        Ok(messages) => {
+          first = first.or(messages.first().copied());
+          went_any = true;
+          continue;
+        }
+        // With nothing out yet and no answer to say the files stayed, the send is a failure.
+        Err(Unsent::Unanswered(why)) if !went_any => return Err(why),
+        Err(Unsent::Unanswered(why)) => Some(why.to_string()),
+        Err(Unsent::Refused(why)) => why,
+      };
+
+      missed.extend(group.iter().map(|file| MissedPicture {
+        address: file.name.clone(),
+        reason: POLICY.picture_failed(fault.as_deref()),
+      }));
     }
 
     if went_any {
@@ -553,7 +590,9 @@ impl Speaker {
     let media: Vec<Media> = group
       .iter()
       .enumerate()
-      .map(|(index, picture)| Media::of(picture.address.clone(), (index == 0).then_some(captioned)))
+      .map(|(index, picture)| {
+        Media::of("photo", picture.address.clone(), (index == 0).then_some(captioned))
+      })
       .collect();
     let mut body = json!({ "chat_id": chat_id, "media": media });
 
@@ -613,7 +652,7 @@ impl Speaker {
     }
 
     let media: Vec<Media> = (0..fetched.len())
-      .map(|index| Media::of(format!("attach://p{index}"), (index == 0).then_some(captioned)))
+      .map(|index| Media::of("photo", format!("attach://p{index}"), (index == 0).then_some(captioned)))
       .collect();
     let media = serde_json::to_string(&media).map_err(|why| why.to_string())?;
     let mut went = Vec::new();

@@ -571,6 +571,29 @@ async fn the_owner_s_files_go_through_the_reader_a_document_kept_whole_whatever_
 }
 
 #[tokio::test]
+async fn the_owner_s_voice_message_goes_through_the_reader_as_one_sound_with_its_words() {
+  let up = standing(Some(true)).await;
+
+  up.provider.accounts().claims_basic(GROUP, ACCOUNT);
+  let voice = ChatSend::Voice {
+    audio: b"OggS sound".to_vec().into(),
+    said: "what is said".to_owned(),
+    caption: Some("the words".to_owned()),
+    transcript: None,
+  };
+
+  up.provider.send(act(GROUP, ChatVoice::HumanReader, voice)).await.unwrap();
+  assert!(up.bot.asked().is_empty());
+
+  let asked = up.asked.lock().unwrap().clone();
+
+  assert_eq!(asked.len(), 1);
+  assert_eq!(asked[0].1["files"][0]["name"], "voice.ogg");
+  assert_eq!(asked[0].1["files"][0]["mime"], "audio/ogg");
+  assert_eq!(asked[0].1["caption"], "the words");
+}
+
+#[tokio::test]
 async fn a_send_in_no_voice_or_the_bot_s_goes_by_the_bot_and_never_through_the_reader() {
   let up = standing(Some(true)).await;
 

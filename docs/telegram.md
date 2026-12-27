@@ -373,10 +373,10 @@ never offered again.
 |---|---|
 | `text` | the markdown in the dialect's markup, in as many messages as it takes, the first answering `replyTo` and quoting the send's `quotedPassage` (「Quotes」); folded where the send asks for a fold and the text is long enough for one (「The fold」); without a notification where `silent`; plain text where Telegram refuses the markup. A part that does not go ends the send there |
 | `photo` | a picture by web address, or by a file path under the picture root, tried by address first and uploaded where Telegram would not fetch it, redrawn for upload where Telegram would not take it as it is; the caption in the dialect's markup, and plain where Telegram refuses the markup. A picture that does not go is refused as `no-picture-sent` with why, and nothing is sent in its place |
-| `album` | pictures by address or handed over as files, up to ten to an album, a longer list split evenly so that no album holds one; the caption and `replyTo` with the first album; one picture left goes as a `photo`. Each picture that did not go is a `missed` picture with why, and nothing is sent in its place; where none of them went at all, the send is refused as `no-picture-sent` |
+| `album` | pictures by address or handed over as files, up to ten to an album, a longer list split evenly so that no album holds one; the caption and `replyTo` with the first album; one picture left goes as a `photo`. Each picture that did not go is a `missed` picture with why, and nothing is sent in its place; where none of them went at all, the send is refused as `no-picture-sent`. A file that is no image follows the pictures, one by `sendAudio`, `sendVideo` or `sendDocument` and several of a kind as a media group, the caption and `replyTo` with whatever goes out first |
 | `document` | a file with its name |
 | `audio` | a sound file with its name, under the type its first bytes read as |
-| `voice` | a voice note, the first part of the reading its caption as an expandable quote and the rest quiet replies under it, or its own caption where there is no reading; where Telegram refuses the caption, the voice goes again bare and the reading follows as messages under it. A reading that did not all go is the send's failure, naming the voice that went |
+| `voice` | a voice note with its own caption, the reading following as quiet replies unless it says the same words; with no caption, the first part of the reading is the caption as an expandable quote and the rest are the replies, and where Telegram refuses that caption the voice goes again bare and the reading follows under it. A reading that did not all go is the send's failure, naming the voice that went |
 | `sticker` | for an emoji, a sticker of the configured set that carries it, picked at random among them, refused where the set carries none; for an item, the sticker whose Telegram file id is the item's `id`, which asks for no set |
 | `reaction` | the emoji on the message; an empty emoji takes the reaction off |
 | `pin` | the message pinned, quietly where `silent`, or unpinned |
@@ -441,7 +441,7 @@ English lines of `policy/telegram.toml`, each the detail of a refusal by the cod
 | a send in a person's account that certainly put nothing out: its resident cannot be made to answer or has the account not connected, the message it answers cannot be looked up, or `agency/machines` was not reached | `not-ready` | none; the reason is written to the journal |
 | a start that names no account | `account-required` | `start_unnamed` |
 | a start that names an account and no messenger account of it | `account-unavailable` | `account_unnamed` |
-| a send in a person's account, in the person's voice or the avatar's, of a verb other than `text`, `photo`, `album`, `document`, `audio`, `typing`, `delete`, `reaction`, `pin` and `edit` | `platform` | `owner_verb` |
+| a send in a person's account, in the person's voice or the avatar's, of a verb other than `text`, `photo`, `album`, `document`, `audio`, `voice`, `typing`, `delete`, `reaction`, `pin` and `edit` | `platform` | `owner_verb` |
 | a `reaction` or a `pin` in the avatar's voice | `platform` | `avatar_unmarked` |
 | an `edit` in the avatar's voice | `unchangeable` | `avatar_edit` |
 | words or a file in the avatar's voice whose send names no prefix or a blank one | `platform` | `avatar_unprefixed` |
@@ -477,6 +477,7 @@ the bot's. A send that names no voice, or `bot-account`, goes as the bot's.
     text, its place in the message and its marks (「Quotes」).
   - **`photo`**, **`document`** and **`audio`**: the one file, a document kept whole as a file whatever its
     name, a sound under the type its first bytes read as, the photo's caption in the dialect's markup.
+  - **`voice`**: the sound as one audio file, its words the caption, or what it says where it has none.
   - **`album`**: files go as the albums Telegram takes: pictures and videos together, documents together,
     sounds together, a GIF alone, each album up to Telegram's ceiling, in the order their first file came. An
     item named by an address is read as a picture of the bot's is. The caption goes with the first album in

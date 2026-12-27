@@ -6,7 +6,7 @@ use crate::support;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use bmo_chat::{ChatSend, ChatSendResult, FileBody};
+use bmo_chat::{AlbumItem, ChatRefusal, ChatSend, ChatSendResult, FileBody, FileItem, MissedPicture};
 use bmo_telegram::policy::POLICY;
 use bmo_telegram::send::{Sending, sent};
 use serde_json::json;
@@ -206,4 +206,116 @@ async fn a_caption_of_its_own_is_read_in_the_room_and_a_reading_that_did_not_go_
         .to_owned()
     )
   );
+}
+
+fn captioned(files: &[(&str, &str, &[u8])]) -> ChatSend {
+  let items = files
+    .iter()
+    .map(|(name, mime, bytes)| {
+      AlbumItem::File(FileItem {
+        name: (*name).to_owned(),
+        mime: (*mime).to_owned(),
+        bytes: bytes.to_vec().into(),
+      })
+    })
+    .collect();
+
+  ChatSend::Album {
+    items,
+    caption: Some("the words".to_owned()),
+  }
+}
+
+#[tokio::test]
+async fn a_captioned_sound_or_document_goes_out_as_one_message_with_its_words() {
+  let bot = BotSends::new();
+  let speaker = speaker(bot.clone(), Sending::default()).await;
+
+  for (name, mime, bytes, method, field) in [
+    ("note.ogg", "audio/ogg", OGG, "sendAudio", "audio"),
+    ("notes.pdf", "application/pdf", DOCUMENT, "sendDocument", "document"),
+  ] {
+    bot.answering(|_| None);
+
+    assert_eq!(
+      send(&speaker, Some(41), captioned(&[(name, mime, bytes)])).await,
+      Ok(sent(Some(500))),
+      "{name}"
+    );
+    assert_eq!(bot.methods(), [method]);
+    assert_eq!(bot.bodies()[0]["caption"], "the words");
+    assert_eq!(bot.bodies()[0]["reply_parameters"]["message_id"], 41);
+    assert_eq!(bot.bodies()[0][field], json!({ "file": name, "type": mime, "sha": sha(bytes) }));
+  }
+
+  bot.answering(|_| None);
+  send(&speaker, None, captioned(&[("a.ogg", "audio/ogg", OGG), ("b.mp3", "audio/mpeg", MP3)]))
+    .await
+    .unwrap();
+  assert_eq!(bot.methods(), ["sendMediaGroup"]);
+  assert_eq!(
+    bot.bodies()[0]["media"],
+    json!([
+      { "type": "audio", "media": "attach://f0", "caption": "the words" },
+      { "type": "audio", "media": "attach://f1" },
+    ])
+  );
+}
+
+#[tokio::test]
+async fn a_file_telegram_will_not_take_is_refused_as_not_sent_and_is_asked_once() {
+  let bot = BotSends::new();
+  let speaker = speaker(bot.clone(), Sending::default()).await;
+
+  bot.answering(|_| Some(refusal(400, "Bad Request: file is too big")));
+
+  assert_eq!(
+    send(&speaker, None, captioned(&[("notes.pdf", "application/pdf", DOCUMENT)])).await,
+    Ok(ChatSendResult::Refused(ChatRefusal::NoPictureSent {
+      label: POLICY.telegram.label.clone(),
+      missed: vec![MissedPicture {
+        address: "notes.pdf".to_owned(),
+        reason: POLICY.picture_failed(Some("Bad Request: file is too big")),
+      }],
+    }))
+  );
+  assert_eq!(bot.methods(), ["sendDocument"]);
+}
+
+#[tokio::test]
+async fn a_file_beside_a_picture_that_did_not_go_carries_the_words_and_the_reply() {
+  let bot = BotSends::new();
+  let speaker = speaker(bot.clone(), Sending::default()).await;
+  let send_of =
+    captioned(&[("red.png", "image/png", b"no picture"), ("notes.pdf", "application/pdf", DOCUMENT)]);
+  let answered = send(&speaker, Some(41), send_of).await;
+
+  let Ok(ChatSendResult::Sent(went)) = answered else {
+    panic!("the file went: {answered:?}");
+  };
+
+  assert_eq!(went.message_id, Some(500));
+  assert_eq!(went.missed.iter().map(|one| one.address.as_str()).collect::<Vec<_>>(), ["red.png"]);
+  assert_eq!(bot.methods(), ["sendDocument"]);
+  assert_eq!(bot.bodies()[0]["caption"], "the words");
+  assert_eq!(bot.bodies()[0]["reply_parameters"]["message_id"], 41);
+}
+
+#[tokio::test]
+async fn a_voice_with_words_of_its_own_shows_them_and_its_reading_follows_only_where_it_says_more() {
+  let bot = BotSends::new();
+  let speaker = speaker(bot.clone(), Sending::default()).await;
+
+  send(&speaker, None, voice(Some("the words"), Some("what is read".to_owned())))
+    .await
+    .unwrap();
+  assert_eq!(bot.methods(), ["sendVoice", "sendMessage"]);
+  assert_eq!(bot.bodies()[0]["caption"], "the words");
+  assert_eq!(bot.bodies()[1]["reply_parameters"], json!({ "message_id": 500 }));
+
+  bot.answering(|_| None);
+  send(&speaker, None, voice(Some("the words"), Some("the words".to_owned())))
+    .await
+    .unwrap();
+  assert_eq!(bot.methods(), ["sendVoice"]);
 }
