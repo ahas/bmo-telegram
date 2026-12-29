@@ -17,6 +17,8 @@ use tempfile::tempdir;
 const OGG: &[u8] = &[0x4f, 0x67, 0x67, 0x53, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4];
 const MP3: &[u8] = &[0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0, 9, 9, 9];
 const DOCUMENT: &[u8] = b"#1337 inspection notes\n";
+// Bytes under a picture's name that no decoder reads, so a send that redrew them would fail.
+const PICTURE: &[u8] = b"BM made for the check";
 
 // A reading longer than a caption holds, so its first part is the caption and the rest a reply under it.
 fn reading() -> String {
@@ -246,6 +248,7 @@ async fn a_captioned_sound_or_document_goes_out_as_one_message_with_its_words() 
     assert_eq!(bot.bodies()[0]["caption"], "the words");
     assert_eq!(bot.bodies()[0]["reply_parameters"]["message_id"], 41);
     assert_eq!(bot.bodies()[0][field], json!({ "file": name, "type": mime, "sha": sha(bytes) }));
+    assert!(bot.bodies()[0].get("disable_content_type_detection").is_none(), "{name}");
   }
 
   bot.answering(|_| None);
@@ -260,6 +263,44 @@ async fn a_captioned_sound_or_document_goes_out_as_one_message_with_its_words() 
       { "type": "audio", "media": "attach://f1" },
     ])
   );
+}
+
+#[tokio::test]
+async fn a_picture_sent_as_a_file_keeps_its_bytes_and_is_not_read_by_telegram() {
+  let bot = BotSends::new();
+  let speaker = speaker(bot.clone(), Sending::default()).await;
+  let document = ChatSend::Document {
+    bytes: PICTURE.to_vec().into(),
+    file_name: "moving.gif".to_owned(),
+  };
+  let octets = "application/octet-stream";
+
+  for (name, sent_as) in
+    [("moving.gif", document), ("scan.bmp", captioned(&[("scan.bmp", octets, PICTURE)]))]
+  {
+    bot.answering(|_| None);
+
+    assert_eq!(send(&speaker, None, sent_as).await, Ok(sent(Some(500))), "{name}");
+    assert_eq!(bot.methods(), ["sendDocument"]);
+    assert_eq!(bot.bodies()[0]["disable_content_type_detection"], "true", "{name}");
+    assert_eq!(
+      bot.bodies()[0]["document"],
+      json!({ "file": name, "type": octets, "sha": sha(PICTURE) })
+    );
+  }
+
+  bot.answering(|_| None);
+  send(&speaker, None, captioned(&[("a.bmp", octets, PICTURE), ("b.bmp", octets, DOCUMENT)]))
+    .await
+    .unwrap();
+  assert_eq!(bot.methods(), ["sendMediaGroup"]);
+
+  let body = &bot.bodies()[0];
+
+  assert_eq!(body["media"][0]["type"], "document");
+  assert_eq!(body["media"][1]["type"], "document");
+  assert_eq!(body["f0"], json!({ "file": "a.bmp", "type": octets, "sha": sha(PICTURE) }));
+  assert_eq!(body["f1"], json!({ "file": "b.bmp", "type": octets, "sha": sha(DOCUMENT) }));
 }
 
 #[tokio::test]

@@ -74,6 +74,16 @@ fn sent_as(kind: Kind) -> (&'static str, &'static str) {
   }
 }
 
+// Telegram reads a single document's bytes and may make a picture something other than a file, so that is
+// turned off for a picture's name (docs/telegram.md, 「Sends」).
+fn kept_as_file(form: Form, name: &str) -> Form {
+  if media_type("", name).starts_with("image/") {
+    form.text("disable_content_type_detection", "true")
+  } else {
+    form
+  }
+}
+
 // The messages a call that went was answered with: an album's several, or the one.
 fn went_as(answered: &Answered) -> Vec<i64> {
   let id = |message: &serde_json::Value| message.get("message_id").and_then(serde_json::Value::as_i64);
@@ -100,6 +110,10 @@ async fn files_form(
   if let [file] = group {
     for (name, value) in captioned.fields() {
       form = form.text(name, value);
+    }
+
+    if method == "sendDocument" {
+      form = kept_as_file(form, &file.name);
     }
 
     return Ok((method, form.part(kind, item_part(file).await?)));
@@ -188,16 +202,9 @@ pub(crate) async fn sound_head(body: &FileBody) -> Vec<u8> {
 }
 
 impl Speaker {
-  // A file sent as `field` by `method`: the message it went out as, or Telegram's refusal.
-  async fn file(
-    &self,
-    method: &str,
-    chat_id: i64,
-    field: Field,
-    name: &'static str,
-    reply_to: Option<i64>,
-  ) -> Sent {
-    let form = reply_field(Form::new().text("chat_id", chat_id.to_string()), reply_to).part(name, field);
+  // A file's form sent by `method`: the message it went out as, or Telegram's refusal.
+  async fn file(&self, method: &str, chat_id: i64, form: Form, reply_to: Option<i64>) -> Sent {
+    let form = reply_field(form.text("chat_id", chat_id.to_string()), reply_to);
     let answered = self.call_form(method, form).await?;
     let Some(went) = message_id(&answered) else {
       return turned_down(method, &answered);
@@ -265,7 +272,9 @@ impl Speaker {
   ) -> Sent {
     let field = file_part(bytes, file_name, "application/octet-stream").await?;
 
-    self.file("sendDocument", chat_id, field, "document", reply_to).await
+    let form = kept_as_file(Form::new().part("document", field), file_name);
+
+    self.file("sendDocument", chat_id, form, reply_to).await
   }
 
   /// A sound sent as a file the room can play and download, under the type its bytes read as.
@@ -279,7 +288,7 @@ impl Speaker {
     let (_, mime) = audio_type(&sound_head(audio).await);
     let field = file_part(audio, file_name, mime).await?;
 
-    self.file("sendAudio", chat_id, field, "audio", reply_to).await
+    self.file("sendAudio", chat_id, Form::new().part("audio", field), reply_to).await
   }
 
   /// A spoken line as a voice message. Its own caption is what the room reads under it, the reading following as
