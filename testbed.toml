@@ -13,7 +13,7 @@ setup = ["cd reader && bun install --frozen-lockfile"]
 dir = "tools"
 
 [check]
-quick = ["layout", "names", "dependencies", "cargo-profile", "shared-versions", "personal-data"]
+quick = ["layout", "names", "dependencies", "cargo-profile", "shared-versions", "personal-data", "rules"]
 # The marks of another script a web address ends before, and the address the test reads.
 korean_ledger = "korean-ledger.json"
 base_libraries = ["bmo-app-picture", "bmo-text", "bmo-app-attach", "bmo-app-transport", "bmo-chain", "bmo-chat", "bmo-chat-client", "bmo-ui", "receiver-client"]
@@ -25,6 +25,14 @@ repository = "bmo-chat"
 [check.shared_versions.exceptions.reqwest]
 reason = "A file goes up to the Bot API as a multipart form, which reqwest's multipart feature builds; the shared line has no multipart body."
 line = 'reqwest = { version = "0.13.5", features = ["json", "multipart", "query", "stream"] }'
+
+# The Korean word for a room is the one bmo-web's WORDING.md names; the two older words are refused.
+[[check.rule]]
+id = "korean-room-word"
+files = ["**/ko.json", "**/ko.toml", "**/ko.yaml", "**/ko/**", "README.ko.md"]
+except = ["**/vendor/**", "**/tests/**", "**/fixtures/**"]
+line = '\x{CC44}\x{D305}\x{BC29}|(^|[^\p{Hangul}])\x{BC29}($|[^\x{BC95}\x{C2DD}\x{D5A5}\x{C9C0}\x{C5B8}\x{AE08}\x{BB38}\x{C548}\x{CE68}\x{C1A1}\x{C5B4}\x{D574}])'
+why = "Write the room as bmo-web's WORDING.md names it in Korean."
 
 # No Cargo static step is declared. The testbed's own Cargo workspace check formats and lints every member,
 # every target compiled, through its Cargo verb in the shared build directory wherever a change marks a crate,

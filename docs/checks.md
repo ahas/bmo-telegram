@@ -1,8 +1,8 @@
 # The repository checks
 
 `tests/repository.rs` holds the checks that span the repository and runs with the root package's tests. The
-layout, names and personal-data checks are the testbed's, enabled in the declaration, and run with the quick
-checks.
+layout, names, personal-data and rules checks are the testbed's, enabled in the declaration, and run with the
+quick checks. The declaration's one rule holds the Korean pack and README to one word for a room.
 
 - **Dependencies.** No package of the workspace depends on a `bmo-*` package but the base libraries,
   `bmo-app-attach`, `bmo-app-picture`, `bmo-app-transport`, `bmo-chain`, `bmo-chat`, `bmo-chat-client`, `bmo-text` and `bmo-ui`, and the receiver's published
