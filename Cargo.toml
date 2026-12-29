@@ -44,8 +44,8 @@ sha2 = "0.10.9"
 telegram-dialect = { path = "dialect" }
 telegram-picture = { path = "picture" }
 thiserror = "2.0.18"
-tokio = { version = "1.53.3", features = ["fs", "io-std", "io-util", "macros", "net", "process", "rt", "rt-multi-thread", "signal", "sync", "test-util", "time"] }
-toml = { version = "0.8.23", default-features = false, features = ["parse"] }
+tokio = { version = "1.54.1", features = ["fs", "io-std", "io-util", "macros", "net", "process", "rt", "rt-multi-thread", "signal", "sync", "test-util", "time"] }
+toml = "1.2.3"
 unicode-segmentation = "1.12.0"
 url = "2.5.8"
 
