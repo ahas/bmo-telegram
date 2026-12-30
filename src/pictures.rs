@@ -22,7 +22,7 @@ use crate::compose::{Part, caption};
 use crate::files::Unsent;
 use crate::owner::{albums, kind_of, media_type};
 use crate::policy::POLICY;
-use crate::send::{Sent, Speaker, message_id, refused};
+use crate::send::{Sent, Speaker, account_turned_down, message_id, refused};
 
 /// Whether an address is one a reader in the room can open: a page on the web, and nothing on this machine.
 pub fn is_web_address(address: &str) -> bool {
@@ -214,27 +214,38 @@ fn file_field(redrawn: Redrawn, name: String) -> Result<Field, String> {
     .map_err(|why| why.to_string())
 }
 
-// Why one try of an album did not go, and the wait Telegram asked for where its flood limit refused it.
+// Why a picture or an album did not go: Telegram takes nothing of this account's in the room, in its words, or the
+// last try failed, with why where Telegram said.
+enum Unwent {
+  Account(String),
+  Fault(Option<String>),
+}
+
+// Why one try of an album did not go, the wait Telegram asked for where its flood limit refused it, and Telegram's
+// words where it turned the account down.
 struct Tried {
   why: String,
   wait: Option<Duration>,
+  account: Option<String>,
 }
 
 impl From<String> for Tried {
   fn from(why: String) -> Self {
-    Self { why, wait: None }
+    Self {
+      why,
+      wait: None,
+      account: None,
+    }
   }
 }
 
 // The messages an album went out as, or the refusal.
-fn album_messages(answered: &Answered) -> Result<Vec<i64>, Tried> {
+fn album_messages(method: &str, answered: &Answered) -> Result<Vec<i64>, Tried> {
   let Some(result) = answered.result.as_ref().filter(|_| answered.ok) else {
     return Err(Tried {
-      why: answered
-        .description
-        .clone()
-        .unwrap_or_else(|| "sendMediaGroup refused the album".to_owned()),
+      why: answered.description.clone().unwrap_or_else(|| format!("{method} refused the album")),
       wait: flood_wait(answered),
+      account: account_turned_down(method, answered).map(str::to_owned),
     });
   };
 
@@ -348,7 +359,8 @@ impl Speaker {
           missed: Vec::new(),
         }))
       }
-      Err(fault) => Ok(none_went(vec![MissedPicture {
+      Err(Unwent::Account(words)) => Ok(refused(POLICY.unwritable(&words))),
+      Err(Unwent::Fault(fault)) => Ok(none_went(vec![MissedPicture {
         address: address.to_owned(),
         reason: POLICY.picture_failed(fault.as_deref()),
       }])),
@@ -363,7 +375,7 @@ impl Speaker {
     picture: &Picture,
     caption: Option<&Part>,
     reply_to: Option<i64>,
-  ) -> Result<i64, Option<String>> {
+  ) -> Result<i64, Unwent> {
     let mut fault: Option<String> = None;
 
     for captioned in tries(caption) {
@@ -377,14 +389,20 @@ impl Speaker {
         match tried {
           Ok(answered) => match message_id(&answered) {
             Some(went) => return Ok(went),
-            None => fault = answered.description,
+            None => {
+              if let Some(words) = account_turned_down("sendPhoto", &answered) {
+                return Err(Unwent::Account(words.to_owned()));
+              }
+
+              fault = answered.description;
+            }
           },
           Err(why) => fault = Some(why),
         }
       }
     }
 
-    Err(fault)
+    Err(Unwent::Fault(fault))
   }
 
   async fn photo_by_address(
@@ -470,7 +488,8 @@ impl Speaker {
           first = Some(went);
           went_any = true;
         }
-        Err(fault) => {
+        Err(Unwent::Account(words)) => return Ok(refused(POLICY.unwritable(&words))),
+        Err(Unwent::Fault(fault)) => {
           missed.push(MissedPicture {
             address: one.address.clone(),
             reason: POLICY.picture_failed(fault.as_deref()),
@@ -495,7 +514,13 @@ impl Speaker {
             first = first.or(messages.first().copied());
             went_any = true;
           }
-          Err(fault) => {
+          Err(Unwent::Account(words)) if !went_any => return Ok(refused(POLICY.unwritable(&words))),
+          Err(unwent) => {
+            let fault = match unwent {
+              Unwent::Account(words) => Some(words),
+              Unwent::Fault(fault) => fault,
+            };
+
             missed.extend(group.iter().map(|picture| MissedPicture {
               address: picture.address.clone(),
               reason: POLICY.picture_failed(fault.as_deref()),
@@ -518,6 +543,8 @@ impl Speaker {
         Err(Unsent::Unanswered(why)) if !went_any => return Err(why),
         Err(Unsent::Unanswered(why)) => Some(why.to_string()),
         Err(Unsent::Refused(why)) => why,
+        Err(Unsent::Account(words)) if !went_any => return Ok(refused(POLICY.unwritable(&words))),
+        Err(Unsent::Account(words)) => Some(words),
       };
 
       missed.extend(group.iter().map(|file| MissedPicture {
@@ -548,7 +575,7 @@ impl Speaker {
     group: &[Picture],
     caption: Option<&Part>,
     reply_to: Option<i64>,
-  ) -> Result<(Vec<i64>, Vec<usize>), Option<String>> {
+  ) -> Result<(Vec<i64>, Vec<usize>), Unwent> {
     let by_address = group.iter().all(Picture::by_address);
     let mut fault: Option<String> = None;
 
@@ -566,6 +593,10 @@ impl Speaker {
             Err(Tried {
               wait: Some(wait), ..
             }) => tokio::time::sleep(wait).await,
+            Err(Tried {
+              account: Some(words),
+              ..
+            }) => return Err(Unwent::Account(words)),
             Err(tried) => {
               fault = Some(tried.why);
               break;
@@ -575,7 +606,7 @@ impl Speaker {
       }
     }
 
-    Err(fault)
+    Err(Unwent::Fault(fault))
   }
 
   // The album sent by address: Telegram fetches every picture itself, and one it cannot fetch fails the whole
@@ -602,7 +633,7 @@ impl Speaker {
 
     let answered = self.call("sendMediaGroup", &body).await.map_err(|why| why.to_string())?;
 
-    Ok((album_messages(&answered)?, (0..group.len()).collect()))
+    Ok((album_messages("sendMediaGroup", &answered)?, (0..group.len()).collect()))
   }
 
   // The album sent as uploaded bytes: every picture is redrawn first, so one that cannot be fetched, or is not
@@ -642,6 +673,7 @@ impl Speaker {
         Some(went) => Ok((vec![went], vec![at])),
         None => Err(Tried {
           wait: flood_wait(&answered),
+          account: account_turned_down("sendPhoto", &answered).map(str::to_owned),
           why: answered.description.unwrap_or_else(|| "sendPhoto refused the picture".to_owned()),
         }),
       };
@@ -666,6 +698,6 @@ impl Speaker {
 
     let answered = self.call_form("sendMediaGroup", form).await.map_err(|why| why.to_string())?;
 
-    Ok((album_messages(&answered)?, went))
+    Ok((album_messages("sendMediaGroup", &answered)?, went))
   }
 }

@@ -6,10 +6,14 @@
 use std::collections::BTreeMap;
 
 use crate::support;
-use bmo_chat::ChatProvider;
+use bmo_chat::{ChatMembersResult, ChatProvider};
 use bmo_telegram::echoes::OwnerAct;
+use bmo_telegram::provider::TelegramProvider;
 use serde_json::json;
-use support::speaking::{BotSends, ROOM, post_send, provider_served, provider_served_with_bots, refusal};
+use support::TOKEN;
+use support::speaking::{
+  BOT, BotSends, ROOM, post_send, provider_served, provider_served_with_bots, refusal,
+};
 
 fn bots() -> BTreeMap<String, String> {
   BTreeMap::from([("agent-a".to_owned(), "222:own-bot".to_owned())])
@@ -64,8 +68,103 @@ async fn a_supervisors_bot_turned_down_is_the_answer_and_never_the_services_bot(
 
   let (status, answer) = post_send(&base, words("agent-a")).await;
 
-  assert_ne!(status, 201, "{answer}");
+  assert_eq!(answer["code"], "read-only", "{status} {answer}");
   assert_eq!(senders(&bot), ["bot222:own-bot".to_owned()]);
+}
+
+fn photo() -> serde_json::Value {
+  json!({ "roomId": ROOM, "kind": "photo", "fields": { "imageUrl": "https://pictures.example/1.jpg" },
+    "speaker": "agent-a" })
+}
+
+fn album() -> serde_json::Value {
+  let mut send = album_of_ten(Some("agent-a"));
+
+  send["fields"]["items"].as_array_mut().unwrap().truncate(2);
+  send
+}
+
+/// A send the account itself may not make in the room is `read-only`, in Telegram's words, after one call.
+#[tokio::test]
+async fn a_send_the_account_may_not_make_in_the_room_is_read_only_after_one_call() {
+  let bot = BotSends::new();
+  let (base, _) = provider_served_with_bots(bot.clone(), Default::default(), &bots()).await;
+
+  for (code, description) in [
+    (403, "Forbidden: bot was kicked from the supergroup chat"),
+    (400, "Bad Request: not enough rights to send text messages to the chat"),
+  ] {
+    for send in [words("agent-a"), photo(), album()] {
+      bot.answering(move |_| Some(refusal(code, description)));
+
+      let (_, answer) = post_send(&base, send).await;
+
+      assert_eq!(answer["code"], "read-only", "{answer}");
+      assert!(answer.to_string().contains(description), "{answer}");
+      assert_eq!(bot.methods().len(), 1, "{:?}", bot.methods());
+    }
+  }
+}
+
+#[tokio::test]
+async fn a_refusal_of_one_message_or_one_kind_is_not_read_as_the_account_s() {
+  let bot = BotSends::new();
+  let (base, _) = provider_served_with_bots(bot.clone(), Default::default(), &bots()).await;
+  let typing = json!({ "roomId": ROOM, "kind": "typing", "fields": { "on": true }, "speaker": "agent-a" });
+
+  for (code, description, send, refused_as) in [
+    (400, "Bad Request: can't parse entities", words("agent-a"), "platform"),
+    (
+      400,
+      "Bad Request: not enough rights to send photos to the chat",
+      photo(),
+      "no-picture-sent",
+    ),
+    (403, "Forbidden: bot was kicked from the supergroup chat", typing, "platform"),
+  ] {
+    bot.answering(move |_| Some(refusal(code, description)));
+
+    let (_, answer) = post_send(&base, send).await;
+
+    assert_eq!(answer["code"], refused_as, "{description}: {answer}");
+  }
+}
+
+// The numbers the provider lists as the room's members, or why the listing failed.
+async fn listed(provider: &TelegramProvider) -> Result<Vec<i64>, String> {
+  match provider.members(ROOM).await.map_err(|why| why.to_string())? {
+    ChatMembersResult::Listed(members) => {
+      Ok(members.into_iter().filter_map(|member| member.person).collect())
+    }
+    ChatMembersResult::Unheld { reason } => Err(reason),
+    ChatMembersResult::Refused(why) => Err(format!("{why:?}")),
+  }
+}
+
+/// Each bot's place in a group is its own answer: one that never spoke is listed, one put out is not, even where
+/// another list still names it, and with no list and a bot's answer missing the listing fails rather than saying
+/// nobody is there.
+#[tokio::test]
+async fn the_members_of_a_group_hold_each_bot_as_telegram_answers_that_bot() {
+  let bot = BotSends::new();
+  let (_, provider) = provider_served_with_bots(bot.clone(), Default::default(), &bots()).await;
+  let out = json!({ "ok": true, "result": { "status": "kicked" } });
+
+  assert_eq!(listed(&provider).await, Ok(vec![222, BOT]));
+
+  bot.answering(|asked| {
+    (asked.method == "getChatAdministrators")
+      .then(|| json!({ "ok": true, "result": [{ "status": "administrator", "user": { "id": 222 } }] }))
+  });
+  bot.membership("222:own-bot", out.clone());
+  assert_eq!(listed(&provider).await, Ok(vec![BOT]));
+
+  bot.answering(|_| None);
+  bot.membership(TOKEN, refusal(403, "Forbidden: bot was kicked from the supergroup chat"));
+  assert!(listed(&provider).await.unwrap_err().contains("neither the bot"));
+
+  bot.membership("222:own-bot", refusal(500, "Internal Server Error"));
+  assert!(listed(&provider).await.unwrap_err().contains("did not say"));
 }
 
 // "An act in the supervisor's own name ... is that bot's alone: its refusal is the answer"

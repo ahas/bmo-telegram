@@ -21,6 +21,40 @@ pub fn still_member(answer: &Value) -> bool {
   }
 }
 
+/// Where a bot stands in a group or a channel, as it asks Telegram of itself.
+pub enum Membership {
+  In(ChatMember),
+  Out,
+}
+
+/// Whether the bot behind `api`, numbered `me`, is in a group or a channel. None where Telegram gave no answer
+/// either way.
+pub async fn own_membership(api: &BotApi, chat_id: i64, me: i64) -> Option<Membership> {
+  let answer = api
+    .answered("getChatMember", &json!({ "chat_id": chat_id, "user_id": me }))
+    .await
+    .ok()?;
+
+  match (answer.ok, answer.error_code) {
+    (true, _) => Some(match answer.result.filter(still_member) {
+      Some(member) => Membership::In(named(me, member.get("user"))),
+      None => Membership::Out,
+    }),
+    // The chat is not one the bot has, or the bot is not or no longer a member.
+    (false, Some(400 | 403)) => Some(Membership::Out),
+    _ => None,
+  }
+}
+
+// A member under their number, named as Telegram tells the user, and by the number where it tells no name.
+fn named(id: i64, user: Option<&Value>) -> ChatMember {
+  ChatMember {
+    person: Some(id),
+    name: user.map(name_of).filter(|name| !name.is_empty()).unwrap_or_else(|| id.to_string()),
+    status_message: None,
+  }
+}
+
 /// The name Telegram shows for a user: their first and last name, else their handle, else their number.
 pub fn name_of(user: &Value) -> String {
   let part = |key: &str| user.get(key).and_then(Value::as_str).filter(|part| !part.is_empty());
@@ -63,6 +97,13 @@ pub fn merged(lists: impl IntoIterator<Item = Vec<ChatMember>>) -> Vec<ChatMembe
     .collect()
 }
 
+/// Why a group's administrators were not read, and whether Telegram turned the bot down for them.
+#[derive(Debug)]
+pub struct Unread {
+  pub why: String,
+  pub shut_out: bool,
+}
+
 /// A group's or a channel's members as the bot account tells them: its administrators, then each of `senders`
 /// Telegram says is still in it, in their order. The administrators unread is a failure with Telegram's words;
 /// a sender Telegram does not answer for is left out.
@@ -70,11 +111,8 @@ pub async fn group_members(
   api: &BotApi,
   chat_id: i64,
   senders: &BTreeSet<i64>,
-) -> Result<Vec<ChatMember>, String> {
-  let administrators: Vec<Value> = api
-    .call("getChatAdministrators", &json!({ "chat_id": chat_id }))
-    .await
-    .map_err(|why| format!("Telegram gave no administrators: {why}"))?;
+) -> Result<Vec<ChatMember>, Unread> {
+  let administrators = administrators_of(api, chat_id).await?;
   let administrators: Vec<ChatMember> =
     administrators.iter().filter_map(|one| one.get("user").and_then(member_of)).collect();
   let listed: HashSet<i64> = administrators.iter().filter_map(|member| member.person).collect();
@@ -91,6 +129,25 @@ pub async fn group_members(
   Ok(administrators.into_iter().chain(still).collect())
 }
 
+async fn administrators_of(api: &BotApi, chat_id: i64) -> Result<Vec<Value>, Unread> {
+  let unread = |why: String, shut_out: bool| Unread {
+    why: format!("Telegram gave no administrators: {why}"),
+    shut_out,
+  };
+  let answered = api
+    .answered("getChatAdministrators", &json!({ "chat_id": chat_id }))
+    .await
+    .map_err(|why| unread(why, false))?;
+  let Some(result) = answered.result.filter(|_| answered.ok) else {
+    let code = answered.error_code.unwrap_or_default();
+    let why = format!("{} ({code})", answered.description.unwrap_or_default());
+
+    return Err(unread(why, matches!(code, 400 | 403)));
+  };
+
+  serde_json::from_value(result).map_err(|why| unread(why.to_string(), false))
+}
+
 // A person as a member of a chat where Telegram says they are still in it; none where they left, were removed,
 // or Telegram does not know them there.
 async fn still_in(api: &BotApi, chat_id: i64, person: i64) -> Option<ChatMember> {
@@ -105,16 +162,8 @@ async fn still_in(api: &BotApi, chat_id: i64, person: i64) -> Option<ChatMember>
 /// A one-to-one of the bot's: its person, named as Telegram tells the bot, and the bot itself, `me`. A name
 /// Telegram does not tell stands as the number.
 pub async fn private_members(api: &BotApi, person: i64, me: i64) -> Vec<ChatMember> {
-  let named = |id: i64, user: Option<Value>| ChatMember {
-    person: Some(id),
-    name: user
-      .map(|user| name_of(&user))
-      .filter(|name| !name.is_empty())
-      .unwrap_or_else(|| id.to_string()),
-    status_message: None,
-  };
   let person_user = api.call::<Value>("getChat", &json!({ "chat_id": person })).await.ok();
   let bot_user = api.call::<Value>("getMe", &json!({})).await.ok();
 
-  vec![named(person, person_user), named(me, bot_user)]
+  vec![named(person, person_user.as_ref()), named(me, bot_user.as_ref())]
 }

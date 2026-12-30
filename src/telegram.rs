@@ -21,7 +21,7 @@ use crate::file_ids::FileIds;
 use crate::gather::Gatherer;
 use crate::kinds::Message;
 use crate::lines::Lines;
-use crate::members::{group_members, private_members, still_member};
+use crate::members::{Membership, group_members, own_membership, private_members, still_member};
 use crate::own_numbers::OwnNumbers;
 use crate::policy::POLICY;
 use crate::reader::Fetcher;
@@ -63,6 +63,7 @@ struct Update {
   message: Option<Value>,
   edited_message: Option<Value>,
   message_reaction: Option<Value>,
+  my_chat_member: Option<Value>,
 }
 
 /// A person's reactions on a message as a reaction update tells them (docs/telegram.md, 「Reading a room」): the
@@ -225,38 +226,37 @@ impl Telegram {
       return present;
     }
 
-    match self.ask_presence(chat_id).await {
-      Some(present) => {
-        self
-          .presence
-          .lock()
-          .unwrap_or_else(PoisonError::into_inner)
-          .insert(chat_id, (present, Instant::now()));
+    match own_membership(&self.api, chat_id, self.me()).await {
+      Some(membership) => {
+        let present = matches!(membership, Membership::In(_));
+
+        self.keep_presence(chat_id, present);
         present
       }
       None => self.has_seen(chat_id),
     }
   }
 
-  // Telegram asked whether the bot is a member of a group or a channel. Null where Telegram gave no answer
-  // either way.
-  async fn ask_presence(&self, chat_id: i64) -> Option<bool> {
-    let answer = self
-      .api
-      .answered("getChatMember", &json!({ "chat_id": chat_id, "user_id": self.me() }))
-      .await
-      .ok()?;
+  /// Whether Telegram says the bot is in a group or a channel, kept from now.
+  pub(crate) fn keep_presence(&self, chat_id: i64, present: bool) {
+    self
+      .presence
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .insert(chat_id, (present, Instant::now()));
+  }
 
-    match (answer.ok, answer.error_code) {
-      (true, _) => Some(answer.result.as_ref().is_some_and(still_member)),
-      // The chat is not one the bot has, or the bot is not or no longer a member.
-      (false, Some(400 | 403)) => Some(false),
-      _ => None,
+  // The bot's own membership of a group or a channel as Telegram told it changed.
+  fn membership_changed(&self, change: &Value) {
+    let Some(chat_id) = change["chat"]["id"].as_i64() else { return };
+
+    if self.private_room_of(chat_id).is_none() {
+      self.keep_presence(chat_id, still_member(&change["new_chat_member"]));
     }
   }
 
-  // A message the bot account read in a room lets go of what Telegram last said of the bot there.
-  fn forget_presence(&self, chat_id: i64) {
+  /// What Telegram last said of the bot in a room let go of, so it is asked again.
+  pub(crate) fn forget_presence(&self, chat_id: i64) {
     self.presence.lock().unwrap_or_else(PoisonError::into_inner).remove(&chat_id);
   }
 
@@ -270,7 +270,15 @@ impl Telegram {
   pub async fn bot_members(&self, chat_id: i64) -> Result<Vec<ChatMember>, String> {
     match self.private_room_of(chat_id) {
       Some(person) => Ok(private_members(&self.api, person, self.me()).await),
-      None => group_members(&self.api, chat_id, &self.seen.senders_of(chat_id)).await,
+      None => group_members(&self.api, chat_id, &self.seen.senders_of(chat_id))
+        .await
+        .map_err(|unread| {
+          if unread.shut_out {
+            self.forget_presence(chat_id);
+          }
+
+          unread.why
+        }),
     }
   }
 
@@ -576,6 +584,11 @@ impl Telegram {
       return;
     }
 
+    if let Some(change) = update.my_chat_member.as_ref() {
+      self.membership_changed(change);
+      return;
+    }
+
     let handled = match (update.message, update.edited_message) {
       (Some(message), _) => self.message(receiver.clone(), message).await,
       (None, Some(edited)) => self.edited(receiver.clone(), edited).await,
@@ -611,7 +624,7 @@ impl Telegram {
 
     loop {
       for update in self
-        .updates(offset, &["message", "edited_message", "message_reaction"], "telegram")
+        .updates(offset, &["message", "edited_message", "message_reaction", "my_chat_member"], "telegram")
         .await
       {
         offset = Some(update.update_id + 1);

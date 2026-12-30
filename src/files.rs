@@ -15,7 +15,7 @@ use crate::compose::Part;
 use crate::owner::{Kind, kind_of, media_type};
 use crate::pictures::{Captioned, Media, tries};
 use crate::policy::POLICY;
-use crate::send::{Sent, Speaker, message_id, sent, turned_down};
+use crate::send::{Sent, Speaker, account_turned_down, message_id, sent, turned_down};
 
 /// The extension and the type of a sound, by its first bytes; OGG where none other matches.
 pub fn audio_type(bytes: &[u8]) -> (&'static str, &'static str) {
@@ -59,9 +59,11 @@ struct Voiced<'a> {
   reply_to: Option<i64>,
 }
 
-/// Why files did not go: Telegram turned them down, in its words where it said, or gave no answer.
+/// Why files did not go: Telegram turned them down, in its words where it said, or takes nothing of this account's
+/// in the room, or gave no answer.
 pub(crate) enum Unsent {
   Refused(Option<String>),
+  Account(String),
   Unanswered(ChatFailure),
 }
 
@@ -251,6 +253,10 @@ impl Speaker {
 
       if captioned.html && answered.error_code == Some(400) && caption_refused(description) {
         continue;
+      }
+
+      if let Some(words) = account_turned_down(method, &answered) {
+        return Err(Unsent::Account(words.to_owned()));
       }
 
       return Err(match turned_down(method, &answered) {

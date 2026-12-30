@@ -719,13 +719,21 @@ async fn a_room_s_members_are_both_accounts_lists_made_one() {
   assert_eq!(status, 200);
   assert_eq!(
     room["members"],
-    json!([member(OWNER, "Owner"), member(PERSON, "Someone"), member(LATE, "Late")])
+    json!([
+      member(OWNER, "Owner"),
+      member(PERSON, "Someone"),
+      member(LATE, "Late"),
+      member(BOT, &BOT.to_string())
+    ])
   );
   assert!(served.seen.senders_of(ROOM).contains(&LATE));
 
   let (status, bot_room) = asked_get(&served.base, &format!("/rooms/{BOT_ROOM}/members")).await;
 
-  assert_eq!((status, bot_room["members"].clone()), (200, json!([member(PERSON, "Someone")])));
+  assert_eq!(
+    (status, bot_room["members"].clone()),
+    (200, json!([member(PERSON, "Someone"), member(BOT, &BOT.to_string())]))
+  );
 
   let (status, unheld) = asked_get(&served.base, &format!("/rooms/{LEFT_ROOM}/members")).await;
 

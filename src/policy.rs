@@ -69,6 +69,7 @@ pub struct Platform {
   pub gone_descriptions: Vec<String>,
   pub unchanged_description: String,
   pub caption_refused_descriptions: Vec<String>,
+  pub unwritable_descriptions: Vec<String>,
 }
 
 /// The provider's own reasons, each the detail of a `platform` refusal.
@@ -267,6 +268,14 @@ impl Policy {
     ChatRefusal::ReadOnly {
       label: self.telegram.label.clone(),
       detail: self.refusals.read_only.clone(),
+    }
+  }
+
+  /// A message Telegram takes from this account in this room no more, in Telegram's own description.
+  pub fn unwritable(&self, description: &str) -> ChatRefusal {
+    ChatRefusal::ReadOnly {
+      label: self.telegram.label.clone(),
+      detail: description.to_owned(),
     }
   }
 

@@ -54,6 +54,8 @@ pub type Answer = Box<dyn Fn(&Asked) -> Option<Value> + Send + Sync>;
 pub struct BotSends {
   asked: Mutex<Vec<Asked>>,
   answer: Mutex<Answer>,
+  // What each bot is answered when it asks whether it is in a room, by its path segment; a member where none is set.
+  memberships: Mutex<BTreeMap<String, Value>>,
   next: Mutex<i64>,
 }
 
@@ -82,6 +84,7 @@ impl BotSends {
     Arc::new(Self {
       asked: Mutex::default(),
       answer: Mutex::new(Box::new(|_| None)),
+      memberships: Mutex::default(),
       next: Mutex::new(500),
     })
   }
@@ -91,6 +94,11 @@ impl BotSends {
     *self.answer.lock().unwrap() = Box::new(answer);
     *self.next.lock().unwrap() = 500;
     self.asked.lock().unwrap().clear();
+  }
+
+  /// What the bot under `token` is answered from now when it asks whether it is in a room.
+  pub fn membership(&self, token: &str, answer: Value) {
+    self.memberships.lock().unwrap().insert(format!("bot{token}"), answer);
   }
 
   pub fn asked(&self) -> Vec<Asked> {
@@ -224,7 +232,10 @@ pub async fn bot_sends(stand_in: Arc<BotSends>) -> String {
 
       // Whether the bot is in a room is no send: the bot is a member of every group the sends go to.
       if method == "getChatMember" {
-        return Json(json!({ "ok": true, "result": { "status": "member" } })).into_response();
+        let kept = stand_in.memberships.lock().unwrap().get(&bot).cloned();
+
+        return Json(kept.unwrap_or_else(|| json!({ "ok": true, "result": { "status": "member" } })))
+          .into_response();
       }
 
       let uploaded = request

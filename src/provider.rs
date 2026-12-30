@@ -8,7 +8,7 @@ mod chat_read;
 
 pub use chat_read::{ReadAnswer, ReaderCandidate};
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -27,8 +27,9 @@ use telegram_dialect::TelegramHtml;
 use tokio::task::{JoinHandle, JoinSet};
 
 use crate::accounts::{Accounts, basic_group};
+use crate::bot_api::BotApi;
 use crate::kept_avatars::KeptAvatars;
-use crate::members::merged;
+use crate::members::{Membership, merged, own_membership};
 use crate::owner::{OwnerVoice, not_ready};
 use crate::people::{NotDone, node_of};
 use crate::policy::POLICY;
@@ -312,6 +313,29 @@ impl TelegramProvider {
     }
 
     Some(client.members(chat).await)
+  }
+
+  // Where each of the provider's bots, its own and every supervisor's, stands in a group, each asking Telegram of
+  // itself, under its number; the service's own bot's answer is its presence there.
+  async fn own_memberships(&self, room: i64) -> BTreeMap<i64, Option<Membership>> {
+    let mut apis: BTreeMap<i64, BotApi> =
+      self.bots.values().filter_map(|bot| Some((bot.identity()?, bot.api.clone()))).collect();
+
+    apis.insert(self.telegram.me(), self.telegram.api().clone());
+
+    let numbers: Vec<i64> = apis.keys().copied().collect();
+    let memberships = asked_each(&numbers, move |me| {
+      let api = apis.get(&me).cloned();
+
+      async move { own_membership(&api?, room, me).await }
+    })
+    .await;
+
+    if let Some(Some(membership)) = memberships.get(&self.telegram.me()) {
+      self.telegram.keep_presence(room, matches!(membership, Membership::In(_)));
+    }
+
+    memberships
   }
 
   // Whether the bot is in each of `chat_ids`, Telegram asked `ASKED_AT_ONCE` rooms at a time; a room whose asking
@@ -830,8 +854,9 @@ impl ChatProvider for TelegramProvider {
   }
 
   // A room's members (docs/telegram.md, 「The members of a room」): everyone an account that read the room lists,
-  // then whoever the bot account can tell is still there. Where none gave any, the room's members are not held,
-  // for the reason of each that tried.
+  // then whoever the bot account can tell is still there, and in a group each of the provider's bots by its own
+  // answer. Where none gave any, the room's members are not held, for the reason of each that tried; where a bot's
+  // answer is missing too, the listing fails, since the bot may be there.
   async fn members(&self, room_id: i64) -> Result<ChatMembersResult, ChatFailure> {
     // A supervisor's one-to-one holds its person and the supervisor's bot.
     if let Some(dm) = self.dm_rooms.of_room(room_id) {
@@ -851,6 +876,21 @@ impl ChatProvider for TelegramProvider {
 
     let mut lists = Vec::new();
     let mut unread = Vec::new();
+    let mut here = Vec::new();
+    let mut gone = HashSet::new();
+    let mut unanswered = false;
+
+    if room_id < 0 && self.one_to_one_of(room_id).is_none() {
+      for (bot, membership) in self.own_memberships(room_id).await {
+        match membership {
+          Some(Membership::In(member)) => here.push(member),
+          Some(Membership::Out) => {
+            gone.insert(bot);
+          }
+          None => unanswered = true,
+        }
+      }
+    }
 
     match self.account_members(room_id).await {
       Some(Ok(listed)) => lists.push(listed),
@@ -865,7 +905,11 @@ impl ChatProvider for TelegramProvider {
       }
     }
 
-    if lists.is_empty() {
+    if lists.is_empty() && here.is_empty() {
+      if unanswered {
+        return Err(format!("Telegram did not say which bots are in room {room_id}").into());
+      }
+
       let reason = if unread.is_empty() {
         format!("neither the bot nor a connected account that read it is in room {room_id}")
       } else {
@@ -875,7 +919,13 @@ impl ChatProvider for TelegramProvider {
       return Ok(ChatMembersResult::Unheld { reason });
     }
 
-    Ok(ChatMembersResult::Listed(merged(lists)))
+    lists.push(here);
+
+    let mut members = merged(lists);
+
+    members.retain(|member| member.person.is_none_or(|person| !gone.contains(&person)));
+
+    Ok(ChatMembersResult::Listed(members))
   }
 
   // A conversation started by the account the call names, never by the bot, which cannot start a one-to-one
@@ -973,7 +1023,7 @@ impl ChatProvider for TelegramProvider {
 
     match request.mode {
       None | Some(ChatVoice::BotAccount) => {
-        self
+        let sent = self
           .speaker
           .send(
             request.room_id,
@@ -981,7 +1031,13 @@ impl ChatProvider for TelegramProvider {
             request.quoted_passage.as_deref(),
             &request.send,
           )
-          .await
+          .await?;
+
+        if matches!(sent, ChatSendResult::Refused(ChatRefusal::ReadOnly { .. })) {
+          self.telegram.forget_presence(request.room_id);
+        }
+
+        Ok(sent)
       }
       Some(other) => Ok(refused(POLICY.mode_down(&wire_name(&other), None))),
     }

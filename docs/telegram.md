@@ -73,6 +73,8 @@ many read a message are heard by the people's accounts alone (「Typing and pres
   lists.
 - **For a group or a channel** Telegram is asked once and its answer stands for ten minutes; a message the bot
   account reads in a room lets go of the answer kept for it, so a room the bot has just joined is asked again.
+  Telegram telling the bot its own membership changed replaces the answer at once, and administrators refused it or
+  a send refused `read-only` let go of it.
   Where Telegram cannot be asked, a room the provider has seen stands as the bot's.
 - **What Telegram says of a room is kept, so asking of a room again asks Telegram nothing.** A room's title as
   Telegram tells the bot stands for ten minutes, and the list of an account's chats for one minute. Where Telegram
@@ -136,13 +138,18 @@ Telegram does.
   account read the room, the senders of the room's last two hundred lines as the account reads them. So a member
   Telegram leaves out of the account's list is still found once they have spoken. A one-to-one of the bot's is its
   person and the bot.
+- **In a group or a channel each of the provider's bots, its own and every supervisor's, is asked of itself,** with
+  its own token: one that is there is listed whether or not it ever spoke, and one that left, was removed or is
+  refused the question is taken out, whatever another list says. A bot with no answer is neither added nor taken
+  out.
 - **The account's list comes first, in Telegram's order, then whoever the bot told that it did not.** A person
   is named by their first and last name; where they have none, by `@` and their handle; where they have no handle,
   by their number, and by nothing where Telegram gives the bot no number either. No status line is given.
 - **A sender the bot account reads is named** by their first and last name, and where they have none, by their
   handle, and where they have none, by their number.
-- **A room neither the bot nor a connected account is in, or whose members none could read,** is answered
-  `not-found` with the reason of each that tried, so the receiving side says the provider holds none of them.
+- **A room none of the provider's bots nor a connected account is in, or whose members none could read,** is
+  answered `not-found` with the reason of each that tried, so the receiving side says the provider holds none of
+  them. Where nothing was listed and a bot's own answer is missing, the listing fails instead.
 
 ### Contacts and starting a conversation
 
@@ -191,6 +198,8 @@ Telegram does.
   「The receiving side, as a provider sees it」): the bot account asks for reaction updates beside messages, and
   each names the message by the bot account's own number and the person by theirs, with every emoji they have on
   it now, a custom emoji left out. Telegram tells a bot of reactions only in a room where it is an administrator.
+- **The bot account asks for its own membership updates too** (`my_chat_member`), and takes a group's or a
+  channel's new status as whether it is in that room.
 - **The rooms the bot account listens to** are every room whose number the chat protocol carries whole, within the integers JavaScript counts exactly. A message from any other room has its
   words handed over and nothing else: no file, no picture and no expression is gathered.
 - **What a message carries beyond words** is handed over as a placeholder in the text, the platform's English
@@ -367,7 +376,9 @@ what it asked — any answer of its in the 400s but its flood limit — is refus
 reason; a send about a message Telegram no longer has, or will never let change again, is refused and marked
 `gone`. A send Telegram could not answer at all — no answer, a connection that broke, its flood limit where
 the verb does not wait it out, or its own fault — is the send's failure, in the protocol's error shape, and is
-never offered again.
+never offered again. A message Telegram refuses for the account itself, not for what it carries — any 403, or a
+400 saying there is no such room or no right to write there (`unwritable_descriptions`) — is refused `read-only`;
+the typing mark and the acts on a message standing are not.
 
 | Verb | What goes out |
 |---|---|
@@ -448,6 +459,7 @@ English lines of `policy/telegram.toml`, each the detail of a refusal by the cod
 | an `edit` in a person's voice of a line that is not their own | `unchangeable` | `not_own_line` |
 | a send in any voice but a person's own into a room the bot is not in, the avatar's but where the account it names reads the room (「The rooms」), and a send into a person's one-to-one for another account | `read-only` | `read_only` |
 | a `typing` send in the bot's voice, or naming none, that names an account | `platform` | `typing_account` |
+| a message Telegram refuses a bot for the account itself (above), nothing of the send having gone | `read-only` | Telegram's own description |
 | any other refusal Telegram gives | `platform` | Telegram's own description |
 | every picture of a send missed | `no-picture-sent` | each picture with its reason, below |
 

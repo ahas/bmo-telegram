@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bmo_chat::{ChatFailure, ChatRefusal, ChatSend, ChatSendResult, ChatSent, ChatSticker};
+use regex::RegexBuilder;
 use serde_json::{Value, json};
 
 use crate::bot_api::{Answered, BotApi, kept_alive};
@@ -60,9 +61,35 @@ pub fn refused(refusal: ChatRefusal) -> ChatSendResult {
   ChatSendResult::Refused(refusal)
 }
 
+/// Telegram's words where it turned a message's sending down for the account itself: the bot is out of the room,
+/// or may not write there.
+pub fn account_turned_down<'a>(method: &str, answered: &'a Answered) -> Option<&'a str> {
+  // The typing mark is no message.
+  let sends = method.starts_with("send") && method != "sendChatAction";
+  let description = answered.description.as_deref().unwrap_or("no description");
+  let about_account = match answered.error_code {
+    Some(403) => true,
+    Some(400) => unwritable(description),
+    _ => false,
+  };
+
+  (sends && !answered.ok && about_account).then_some(description)
+}
+
+fn unwritable(description: &str) -> bool {
+  RegexBuilder::new(&POLICY.telegram.unwritable_descriptions.join("|"))
+    .case_insensitive(true)
+    .build()
+    .is_ok_and(|unwritable| unwritable.is_match(description))
+}
+
 /// What a call Telegram did not take comes to: a refusal in Telegram's own words where it turned the call down
 /// for what it asked, and the send's failure where it could not answer it — its flood limit, or its own fault.
 pub fn turned_down(method: &str, answered: &Answered) -> Sent {
+  if let Some(description) = account_turned_down(method, answered) {
+    return Ok(refused(POLICY.unwritable(description)));
+  }
+
   let description = answered.description.as_deref().unwrap_or("no description");
 
   match answered.error_code {
@@ -307,7 +334,7 @@ impl Speaker {
 
           let answered = self.send_pinned(&marked, pinned, quoted).await?;
 
-          if message_id(&answered).is_some() {
+          if message_id(&answered).is_some() || account_turned_down("sendMessage", &answered).is_some() {
             answered
           } else {
             self.send_pinned(&plain, pinned, quoted).await?
@@ -315,7 +342,10 @@ impl Speaker {
         }
       };
       let Some(went) = message_id(&answered) else {
-        if quoted.is_some() && turned_down_for_asking(&answered) {
+        if quoted.is_some()
+          && turned_down_for_asking(&answered)
+          && account_turned_down("sendMessage", &answered).is_none()
+        {
           return Ok(Said::QuoteRefused);
         }
 

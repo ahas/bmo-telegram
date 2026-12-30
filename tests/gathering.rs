@@ -473,3 +473,30 @@ async fn a_group_the_bot_leaves_or_that_moves_hands_over_the_leaving_and_reads_o
   assert_eq!((word["roomId"].clone(), word["text"].clone()), (json!(after), json!("are you there")));
   assert_eq!(account.receiver.handed.lock().unwrap().len(), 2);
 }
+
+#[tokio::test]
+async fn a_bot_told_it_was_put_out_of_a_group_is_not_in_it_at_once() {
+  let mut account = account(None).await;
+  let room = -150_i64;
+  let from = json!({ "id": OWNER, "is_bot": false, "first_name": "Tester" });
+  let group = json!({ "id": room, "type": "group", "title": "Group" });
+  let bot = json!({ "id": 7_000_000_001_i64, "is_bot": true, "first_name": "Helper" });
+
+  // The room has been seen, which stands for the bot's presence while Telegram gives no answer.
+  *account.api.updates.lock().unwrap() = Some(json!([
+    { "update_id": 700, "message": { "message_id": 2, "date": 1_760_000_002, "chat": group, "from": from, "left_chat_member": bot } },
+    { "update_id": 701, "my_chat_member": { "chat": group, "from": from, "date": 1_760_000_003,
+      "old_chat_member": { "status": "member", "user": bot }, "new_chat_member": { "status": "kicked", "user": bot, "until_date": 0 } } },
+    { "update_id": 702, "message": { "message_id": 1, "date": 1_760_000_004, "chat": { "id": -151, "type": "group", "title": "Other" },
+      "from": from, "text": "are you there" } }
+  ]));
+
+  let telegram = Arc::new(account.telegram);
+  let reading = tokio::spawn(telegram.clone().read(account.receiver.clone()));
+
+  next(&mut account.heard).await;
+  next(&mut account.heard).await;
+  reading.abort();
+
+  assert!(!telegram.bot_in(room).await);
+}

@@ -69,7 +69,7 @@ async fn an_audio_file_goes_under_the_type_its_bytes_read_as_and_a_refused_file_
   assert_eq!(bot.bodies()[0]["audio"]["type"], "audio/mpeg");
 
   bot.answering(|asked| {
-    (asked.method == "sendDocument").then(|| refusal(400, "Bad Request: chat not found"))
+    (asked.method == "sendDocument").then(|| refusal(400, "Bad Request: file is too big"))
   });
 
   let rejected = ChatSend::Document {
@@ -79,7 +79,7 @@ async fn an_audio_file_goes_under_the_type_its_bytes_read_as_and_a_refused_file_
 
   assert_eq!(
     send(&speaker, None, rejected).await,
-    Ok(ChatSendResult::Refused(POLICY.refused("Bad Request: chat not found")))
+    Ok(ChatSendResult::Refused(POLICY.refused("Bad Request: file is too big")))
   );
 }
 

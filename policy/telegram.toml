@@ -21,6 +21,9 @@ unchanged_description = "message is not modified"
 # How Telegram describes a voice's caption it will not take — markup it cannot read, or one too long — read
 # without regard to case; the voice then goes again with its reading as messages under it.
 caption_refused_descriptions = ["parse entities", "caption.*too long"]
+# How Telegram describes, beside any 403, that the account may not write in the room — it has no such room, or no
+# right to write there — read without regard to case. A right to send one kind of file alone is not among them.
+unwritable_descriptions = ["chat not found", "have no write access", "not enough rights to send text messages", "CHAT_WRITE_FORBIDDEN", "CHAT_SEND_PLAIN_FORBIDDEN"]
 
 # A person's own account, reached on their node (docs/people.md).
 [people]
