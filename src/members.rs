@@ -25,6 +25,8 @@ pub fn still_member(answer: &Value) -> bool {
 pub enum Membership {
   In(ChatMember),
   Out,
+  /// Telegram takes the bot's token no more, so it says nothing of any room.
+  TokenRefused,
 }
 
 /// Whether the bot behind `api`, numbered `me`, is in a group or a channel. None where Telegram gave no answer
@@ -42,6 +44,7 @@ pub async fn own_membership(api: &BotApi, chat_id: i64, me: i64) -> Option<Membe
     }),
     // The chat is not one the bot has, or the bot is not or no longer a member.
     (false, Some(400 | 403)) => Some(Membership::Out),
+    (false, Some(401 | 404)) => Some(Membership::TokenRefused),
     _ => None,
   }
 }

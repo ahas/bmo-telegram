@@ -331,8 +331,10 @@ impl TelegramProvider {
     })
     .await;
 
-    if let Some(Some(membership)) = memberships.get(&self.telegram.me()) {
-      self.telegram.keep_presence(room, matches!(membership, Membership::In(_)));
+    match memberships.get(&self.telegram.me()) {
+      Some(Some(Membership::In(_))) => self.telegram.keep_presence(room, true),
+      Some(Some(Membership::Out)) => self.telegram.keep_presence(room, false),
+      _ => {}
     }
 
     memberships
@@ -855,8 +857,8 @@ impl ChatProvider for TelegramProvider {
 
   // A room's members (docs/telegram.md, 「The members of a room」): everyone an account that read the room lists,
   // then whoever the bot account can tell is still there, and in a group each of the provider's bots by its own
-  // answer. Where none gave any, the room's members are not held, for the reason of each that tried; where a bot's
-  // answer is missing too, the listing fails, since the bot may be there.
+  // answer. Where none gave any, the room's members are not held, for the reason of each that tried. A bot's answer
+  // missing fails the listing, since a list without it would read as the bot having left.
   async fn members(&self, room_id: i64) -> Result<ChatMembersResult, ChatFailure> {
     // A supervisor's one-to-one holds its person and the supervisor's bot.
     if let Some(dm) = self.dm_rooms.of_room(room_id) {
@@ -878,7 +880,6 @@ impl ChatProvider for TelegramProvider {
     let mut unread = Vec::new();
     let mut here = Vec::new();
     let mut gone = HashSet::new();
-    let mut unanswered = false;
 
     if room_id < 0 && self.one_to_one_of(room_id).is_none() {
       for (bot, membership) in self.own_memberships(room_id).await {
@@ -887,7 +888,8 @@ impl ChatProvider for TelegramProvider {
           Some(Membership::Out) => {
             gone.insert(bot);
           }
-          None => unanswered = true,
+          Some(Membership::TokenRefused) => {}
+          None => return Err(format!("Telegram did not say whether each bot is in room {room_id}").into()),
         }
       }
     }
@@ -906,10 +908,6 @@ impl ChatProvider for TelegramProvider {
     }
 
     if lists.is_empty() && here.is_empty() {
-      if unanswered {
-        return Err(format!("Telegram did not say which bots are in room {room_id}").into());
-      }
-
       let reason = if unread.is_empty() {
         format!("neither the bot nor a connected account that read it is in room {room_id}")
       } else {

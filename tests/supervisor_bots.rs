@@ -93,6 +93,7 @@ async fn a_send_the_account_may_not_make_in_the_room_is_read_only_after_one_call
   for (code, description) in [
     (403, "Forbidden: bot was kicked from the supergroup chat"),
     (400, "Bad Request: not enough rights to send text messages to the chat"),
+    (400, "Bad Request: need administrator rights in the channel chat"),
   ] {
     for send in [words("agent-a"), photo(), album()] {
       bot.answering(move |_| Some(refusal(code, description)));
@@ -142,8 +143,7 @@ async fn listed(provider: &TelegramProvider) -> Result<Vec<i64>, String> {
 }
 
 /// Each bot's place in a group is its own answer: one that never spoke is listed, one put out is not, even where
-/// another list still names it, and with no list and a bot's answer missing the listing fails rather than saying
-/// nobody is there.
+/// another list still names it, and a bot's answer missing fails the listing rather than leaving the bot out.
 #[tokio::test]
 async fn the_members_of_a_group_hold_each_bot_as_telegram_answers_that_bot() {
   let bot = BotSends::new();
@@ -160,11 +160,14 @@ async fn the_members_of_a_group_hold_each_bot_as_telegram_answers_that_bot() {
   assert_eq!(listed(&provider).await, Ok(vec![BOT]));
 
   bot.answering(|_| None);
-  bot.membership(TOKEN, refusal(403, "Forbidden: bot was kicked from the supergroup chat"));
-  assert!(listed(&provider).await.unwrap_err().contains("neither the bot"));
-
   bot.membership("222:own-bot", refusal(500, "Internal Server Error"));
   assert!(listed(&provider).await.unwrap_err().contains("did not say"));
+
+  bot.membership("222:own-bot", refusal(401, "Unauthorized"));
+  assert_eq!(listed(&provider).await, Ok(vec![BOT]));
+
+  bot.membership(TOKEN, refusal(403, "Forbidden: bot was kicked from the supergroup chat"));
+  assert!(listed(&provider).await.unwrap_err().contains("neither the bot"));
 }
 
 // "An act in the supervisor's own name ... is that bot's alone: its refusal is the answer"

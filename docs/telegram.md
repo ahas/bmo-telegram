@@ -140,8 +140,9 @@ Telegram does.
   person and the bot.
 - **In a group or a channel each of the provider's bots, its own and every supervisor's, is asked of itself,** with
   its own token: one that is there is listed whether or not it ever spoke, and one that left, was removed or is
-  refused the question is taken out, whatever another list says. A bot with no answer is neither added nor taken
-  out.
+  refused the question is taken out, whatever another list says. A bot's answer missing fails the whole listing,
+  since a list without it would read as the bot having left; a bot whose token Telegram takes no more is passed
+  over.
 - **The account's list comes first, in Telegram's order, then whoever the bot told that it did not.** A person
   is named by their first and last name; where they have none, by `@` and their handle; where they have no handle,
   by their number, and by nothing where Telegram gives the bot no number either. No status line is given.
@@ -149,7 +150,7 @@ Telegram does.
   handle, and where they have none, by their number.
 - **A room none of the provider's bots nor a connected account is in, or whose members none could read,** is
   answered `not-found` with the reason of each that tried, so the receiving side says the provider holds none of
-  them. Where nothing was listed and a bot's own answer is missing, the listing fails instead.
+  them.
 
 ### Contacts and starting a conversation
 

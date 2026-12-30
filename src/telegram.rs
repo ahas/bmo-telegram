@@ -226,15 +226,14 @@ impl Telegram {
       return present;
     }
 
-    match own_membership(&self.api, chat_id, self.me()).await {
-      Some(membership) => {
-        let present = matches!(membership, Membership::In(_));
+    let present = match own_membership(&self.api, chat_id, self.me()).await {
+      Some(Membership::In(_)) => true,
+      Some(Membership::Out) => false,
+      Some(Membership::TokenRefused) | None => return self.has_seen(chat_id),
+    };
 
-        self.keep_presence(chat_id, present);
-        present
-      }
-      None => self.has_seen(chat_id),
-    }
+    self.keep_presence(chat_id, present);
+    present
   }
 
   /// Whether Telegram says the bot is in a group or a channel, kept from now.
