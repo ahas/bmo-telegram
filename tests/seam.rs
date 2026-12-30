@@ -3,6 +3,7 @@
 //! request came from, over an in-memory receiver.
 
 use crate::support;
+use bmo_app_testing::HeldPort;
 
 use std::sync::{Arc, Mutex};
 
@@ -65,9 +66,7 @@ async fn serve(router: Router) -> u16 {
 
 // A port nothing listens on.
 async fn closed_port() -> u16 {
-  let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a loopback port");
-
-  listener.local_addr().expect("a bound address").port()
+  HeldPort::take().number
 }
 
 // A reader with its account connected, that answers each route as the reader does and keeps what it is asked.

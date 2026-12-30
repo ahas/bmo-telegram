@@ -1,6 +1,7 @@
 //! The service started with nothing filling `agency/machines`: the bot account's conversation goes both ways, a
 //! message handed to the receiver and an answer sent back into its room.
 
+use bmo_app_testing::HeldPort;
 use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -129,7 +130,7 @@ async fn with_no_machines_the_service_starts_and_the_bot_hears_and_answers() {
   let data_root = home.path().join("data");
   std::fs::create_dir_all(data_root.join("env/identity")).unwrap();
   std::fs::write(data_root.join("env/identity/telegram.token"), "unit-key\n").unwrap();
-  let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+  let port = HeldPort::take().number;
 
   let mut service = Command::new(env!("CARGO_BIN_EXE_bmo-telegram"))
     .arg("serve")

@@ -4,6 +4,7 @@
 //! calls in a person's account answered through its resident, their one-to-ones each a room of their own.
 
 use crate::support;
+use bmo_app_testing::HeldPort;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
@@ -352,8 +353,8 @@ async fn machines(root: &std::path::Path, port: Option<u16>) -> Machines {
 async fn a_run_is_known_unsent_only_where_no_connection_was_made() {
   let answering =
     support::serve(Router::new().fallback(|| async { StatusCode::INTERNAL_SERVER_ERROR })).await;
-  // A port that was bound and let go again, so nothing answers on it.
-  let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+  // A held port, so nothing answers on it.
+  let closed = HeldPort::take().number;
 
   for (port, unsent) in [(closed, true), (answering, false)] {
     let root = tempfile::tempdir().unwrap();

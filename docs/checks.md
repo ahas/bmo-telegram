@@ -5,7 +5,7 @@ layout, names, personal-data and rules checks are the testbed's, enabled in the 
 quick checks. The declaration's one rule holds the Korean pack and README to one word for a room.
 
 - **Dependencies.** No package of the workspace depends on a `bmo-*` package but the base libraries,
-  `bmo-app-attach`, `bmo-app-picture`, `bmo-app-transport`, `bmo-chain`, `bmo-chat`, `bmo-chat-client`, `bmo-text` and `bmo-ui`, and the receiver's published
+  `bmo-app-attach`, `bmo-app-picture`, `bmo-app-testing` (tests alone), `bmo-app-transport`, `bmo-chain`, `bmo-chat`, `bmo-chat-client`, `bmo-text` and `bmo-ui`, and the receiver's published
   client `receiver-client`. The testbed's `dependencies` check holds it. What this provider uses of a shared
   crate of the single repository this one was separated from lives in a crate of this repository under a name
   of its own.

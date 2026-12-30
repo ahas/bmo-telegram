@@ -19,6 +19,8 @@ axum = { version = "0.8.9", features = ["macros", "multipart", "ws"] }
 dotenvy = "0.15.7"
 # The base library the road between units of one machine is taken by: the socket beside a port.
 bmo-app-attach = { path = "../../base/app-sdk/crates/attach" }
+# The port a test leaves unanswered is held until its process ends.
+bmo-app-testing = { path = "../../base/app-sdk/crates/testing" }
 bmo-app-transport = { path = "../../base/app-sdk/crates/transport" }
 # The account service's client: the unit's relations declared and a caller's key checked.
 bmo-chain = { path = "../../base/chat/chain" }
@@ -86,6 +88,7 @@ toml.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+bmo-app-testing.workspace = true
 # The seam's tests serve fakes of the reader and the receiver; the sends' stand-in of the Bot API reads the
 # forms a file goes up in.
 axum.workspace = true
