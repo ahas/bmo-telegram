@@ -5,6 +5,9 @@ install = 1
 
 restart = "systemctl --user restart bmo-telegram.service"
 
+# The bot's token and the app registration are had from Telegram, which may take a while.
+later = true
+
 [[needs]]
 build = true
 check = 'test -x "$HOME/.bun/bin/bun"'
